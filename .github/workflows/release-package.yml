@@ -9,6 +9,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: release-package-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   build-and-smoke:
     name: Build and validate Windows executable
@@ -37,7 +41,10 @@ jobs:
 
       - name: Install Inno Setup compiler
         shell: pwsh
-        run: choco install innosetup --yes --no-progress
+        run: |
+          if (-not (Get-Command iscc -ErrorAction SilentlyContinue) -and -not (Test-Path 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe')) {
+            choco install innosetup --yes --no-progress
+          }
 
       - name: Install backend development environment
         run: |

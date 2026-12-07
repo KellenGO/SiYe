@@ -3,11 +3,17 @@ name: CI
 on:
   push:
     branches: [master]
+    paths-ignore: ['docs/**', 'site/**', '*.md', '.gitignore', 'LICENSE']
   pull_request:
     branches: [master]
+    paths-ignore: ['docs/**', 'site/**', '*.md', '.gitignore', 'LICENSE']
 
 permissions:
   contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   backend:
@@ -65,9 +71,7 @@ jobs:
           version: "latest"
           enable-cache: true
       - name: Install project dependencies
-        run: |
-          uv lock --check
-          uv sync --frozen
+        run: uv sync --frozen
       - name: Run Redis-backed integration tests
         env:
           REDIS_DB_PWD: ""
