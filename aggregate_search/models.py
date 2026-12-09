@@ -251,15 +251,6 @@ class SearchJobRequest(BaseModel):
         return v
 
 
-class SearchJobStatus(BaseModel):
-    job_id: str
-    overall: OverallStatus
-    keyword: str
-    created_at: str
-    completed_at: Optional[str] = None
-    platforms: Dict[str, PlatformResult] = Field(default_factory=dict)
-
-
 # ── Worker protocol models ─────────────────────────────────────────────
 
 class WorkerRequest(BaseModel):

@@ -9,7 +9,7 @@ from contextlib import AsyncExitStack
 from urllib.parse import parse_qs, urlsplit
 
 from .material_contract import MAX_SECTION_CHARS, public_url
-from .public_network import public_get
+from .public_network import public_get_json
 from .result_hydration import ResultHydrator
 from .research_transcription import TranscriptionService, asr_python, media_too_large
 from .research_ocr import OcrService
@@ -697,7 +697,7 @@ class MaterialCollector(ResultHydrator):
                 urls = douyin_caption_urls(detail) + urls
             for url in urls:
                 if isinstance(url, str):
-                    data = await self.request(public_get, url if not url.startswith("//") else "https:" + url, json_response=True)
+                    data = await self.request(public_get_json, url if not url.startswith("//") else "https:" + url)
                     entries = subtitle_entries(data)
                     if entries:
                         return component("ok", entries=entries)
@@ -718,7 +718,7 @@ class MaterialCollector(ResultHydrator):
                 if not url:
                     incomplete = True
                     continue
-                data = await self.request(public_get, "https:" + url if url.startswith("//") else url, json_response=True)
+                data = await self.request(public_get_json, "https:" + url if url.startswith("//") else url)
                 entries.extend({**row, "part": part.get("page", 1)} for row in subtitle_entries(data))
             except Exception as error:
                 if not entries:

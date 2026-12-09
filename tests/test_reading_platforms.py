@@ -160,7 +160,7 @@ async def test_xhs_browser_response_is_identity_checked(collector, monkeypatch):
         "items": [{"note_card": {"note_id": NOTE, "desc": "正文"}}]}}})
     async def browser_page(*args):
         return page
-    from api.services.research_platforms import ResearchBrowserProvider
+    from api.services.platform_browser import ResearchBrowserProvider
     monkeypatch.setattr(ResearchBrowserProvider, "page", browser_page)
     async def fail(*args):
         raise AcquisitionError("restricted", 403)

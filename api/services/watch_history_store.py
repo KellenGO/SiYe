@@ -227,10 +227,3 @@ def get_history_store() -> ViewHistoryStore:
             if _store is None:
                 _store = ViewHistoryStore()
     return _store
-
-
-def reset_history_store() -> None:
-    """Drop the cached instance（测试用）。"""
-    global _store
-    with _store_lock:
-        _store = None

@@ -19,7 +19,7 @@ from api.routers.research import research_router, get_research_config, get_resea
 from api.services.research_config import ResearchConfig, protect_key
 from api.services.research_jobs import ResearchJobs, task_environment
 from api.services.research_materials import material, normalize_comments, component, subtitle_entries, MaterialCollector
-from api.services.public_network import public_target, page_text
+from api.services.public_network import public_target
 from api.services.spaces_store import SpacesStore, get_spaces_store
 
 
@@ -104,7 +104,6 @@ async def test_web_rejects_mixed_public_private_dns(monkeypatch):
     monkeypatch.setattr(asyncio.get_running_loop(), "getaddrinfo", resolve)
     with pytest.raises(ValueError):
         await public_target("https://example.com")
-    assert page_text("<html><head><title>T</title></head><body><script>secret</script><p>正文</p></body></html>") == ("T", "正文")
 
 
 @pytest.mark.asyncio
@@ -273,7 +272,7 @@ async def test_web_rechecks_redirect_destinations(monkeypatch):
     monkeypatch.setattr(module, "public_target", target)
     monkeypatch.setattr(module.httpx, "AsyncClient", lambda **kwargs: original(transport=httpx.MockTransport(redirect), **kwargs))
     with pytest.raises(ValueError, match="private"):
-        await module.public_get("https://example.com")
+        await module.public_get_json("https://example.com")
     assert calls == ["https://example.com", "http://127.0.0.1/secret"]
 
 

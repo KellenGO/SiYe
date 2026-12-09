@@ -10,7 +10,7 @@ from tenacity import Future, RetryError
 
 from api.services import accounts, research_materials as materials
 from api.services.research_diagnostics import AcquisitionError
-from api.services.research_platforms import ResearchBrowserProvider, browser_json
+from api.services.platform_browser import ResearchBrowserProvider, browser_json
 from tests.fixtures.browser import FakeBrowserContext, FakePage, FakePlaywright, douyin_test_context
 
 
@@ -432,9 +432,9 @@ async def test_douyin_native_captions_are_read_from_sticker_and_feed_fields(monk
     collector = materials.MaterialCollector()
     fetched = []
 
-    async def request(method, url, **kwargs):
+    async def request(method, url):
         fetched.append(url)
-        assert kwargs == {"json_response": True}
+        assert method is materials.public_get_json
         return {"utterances": [{"start_time": 0, "end_time": 1500, "text": "第一句"}]}
 
     monkeypatch.setattr(collector, "request", request)

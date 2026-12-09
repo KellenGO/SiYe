@@ -26,7 +26,6 @@ from aggregate_search.models import (
     GroupedSource,
     PlatformResult,
     SearchJobRequest,
-    SearchJobStatus,
     WorkerRequest,
     WorkerEvent,
     PLATFORM_SLUGS,

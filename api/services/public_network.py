@@ -1,12 +1,12 @@
-"""Public-page reader with bounded responses and pinned public DNS targets."""
+"""Public network access with bounded responses and pinned public DNS targets."""
 
 import asyncio
 import ipaddress
+import json
 import socket
 from urllib.parse import urljoin, urlsplit, urlunsplit
 
 import httpx
-from parsel import Selector
 
 
 async def public_target(url: str) -> tuple[str, str]:
@@ -28,7 +28,7 @@ async def public_target(url: str) -> tuple[str, str]:
     return urlunsplit((parsed.scheme, netloc, parsed.path or "/", parsed.query, "")), host
 
 
-async def public_get(url: str, *, json_response=False):
+async def public_get_json(url: str):
     async with httpx.AsyncClient(timeout=15, trust_env=False, follow_redirects=False) as client:
         for _ in range(6):
             pinned, host = await public_target(url)
@@ -47,49 +47,5 @@ async def public_get(url: str, *, json_response=False):
                     if size > 2 * 1024 * 1024:
                         raise ValueError("网页超过 2 MB，未完整读取")
                     chunks.append(chunk)
-                data = b"".join(chunks)
-                if json_response:
-                    import json
-                    return json.loads(data)
-                content_type = response.headers.get("content-type", "")
-                if "html" not in content_type and not content_type.startswith("text/"):
-                    raise ValueError("仅支持文字网页，不读取音视频或文件")
-                return url, data.decode(response.encoding or "utf-8", errors="replace")
+                return json.loads(b"".join(chunks))
     raise ValueError("网页跳转次数过多")
-
-
-def page_text(html: str) -> tuple[str, str]:
-    selector = Selector(text=html)
-    title = selector.css("title::text").get() or "网页"
-    selector.xpath("//script|//style|//nav|//footer|//noscript").drop()
-    text = "\n".join(part.strip() for part in selector.xpath("//body//text()").getall() if part.strip())
-    return title, text
-
-
-async def search_public(query: str) -> list[dict]:
-    """Public HTML search; no model vendor-specific search capability or key."""
-    from urllib.parse import parse_qs, urlencode
-
-    if not isinstance(query, str) or not query.strip() or len(query) > 300:
-        raise ValueError("搜索问题无效")
-    _, html = await public_get("https://html.duckduckgo.com/html/?" + urlencode({"q": query}))
-    results = []
-    for row in Selector(text=html).css(".result"):
-        link = row.css(".result__a")
-        url = link.attrib.get("href", "")
-        if url.startswith("//"):
-            url = "https:" + url
-        url = parse_qs(urlsplit(url).query).get("uddg", [url])[0]
-        try:
-            await public_target(url)
-        except (ValueError, OSError):
-            continue
-        title = "".join(link.xpath(".//text()").getall()).strip()
-        snippet = "".join(row.css(".result__snippet").xpath(".//text()").getall()).strip()
-        if title and url not in {item["url"] for item in results}:
-            results.append({"url": url, "title": title[:200], "snippet": snippet[:1200]})
-        if len(results) >= 5:
-            break
-    if not results:
-        raise ValueError("公开搜索暂时不可用")
-    return results
