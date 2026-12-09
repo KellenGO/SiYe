@@ -98,11 +98,5 @@ jobs:
         run: npm run test:search
       - name: Build frontend
         run: npm run build
-      - name: Run lint when configured
-        shell: bash
-        run: |
-          if [ -x node_modules/.bin/eslint ]; then
-            npm run lint
-          else
-            echo "eslint is not configured as a webui dependency; skipping lint."
-          fi
+      - name: Lint frontend
+        run: npm run lint
