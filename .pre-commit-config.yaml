@@ -8,22 +8,13 @@ repos:
       # Python file header copyright check
       - id: check-file-headers
         name: Check Python file headers
-        entry: python3 tools/file_header_manager.py --check
+        entry: python tools/file_header_manager.py --check
         language: system
         types: [python]
         pass_filenames: true
         stages: [pre-commit]
 
-      # Auto-fix Python file headers
-      - id: add-file-headers
-        name: Add copyright headers to Python files
-        entry: python3 tools/file_header_manager.py
-        language: system
-        types: [python]
-        pass_filenames: true
-        stages: [pre-commit]
-
-  # Standard pre-commit hooks (optional, can be enabled later)
+  # Standard pre-commit hooks
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v4.5.0
     hooks:

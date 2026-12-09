@@ -136,11 +136,6 @@ venv.bak/
 # Rope project settings
 .ropeproject
 
-# mkdocs documentation（上游文档站已移除）
-# 注意：site/ 现在是推广落地页（手写静态文件 + 截图资源），必须被 git 跟踪，
-# 否则 GitHub Pages 工作流拿不到内容，所以这里不再忽略整个目录。
-# 如果以后重新引入 mkdocs，请改用 mkdocs.yml 的 site_dir 指向别的目录。
-
 # mypy
 .mypy_cache/
 .dmypy.json
@@ -178,7 +173,7 @@ webui/node_modules
 webui/dist/
 
 # 本地运行/构建产物（都可重新生成，绝不提交）
-# release/ 由 scripts/package_windows.py 生成；dist/、build/ 由 PyInstaller 生成
+# release/ 可能含旧打包产物；dist/、build/ 用于当前构建
 /release/
 /dist/
 /build_pyi/
@@ -186,8 +181,6 @@ webui/dist/
 .uv-cache/
 .uv-python/
 
-# other gitignore
-.venv
 .refer
 
 agent_zone

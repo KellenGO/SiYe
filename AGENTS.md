@@ -1,102 +1,18 @@
-# AGENTS.md — 先读这里
+# 四野仓库协作指南
 
-给所有在这个仓库里干活的 agent（人或 AI）的入口。先读 [当前协作状态](docs/collaboration.md)，再按 [功能地图](docs/index.md) 读取本任务相关 wiki；不要把历史聊天或旧交接当成当前仓库事实。
+四野是 Windows 上的本地跨平台搜索工具。后端为 FastAPI，前端为 React，平台访问由 Playwright 支持。项目入口、目录和运行命令见 [仓库地图](docs/repository-map.md)，功能边界见 [功能地图](docs/index.md)。
 
-## 多会话协作
+## 开工与协作
 
-1. 新任务、接手和上下文压缩后，核对 `git status --short`、`git log -8 --oneline`、`git worktree list`、当前分支与 HEAD；按需查看相关提交、未提交 diff 和功能 wiki。以当前代码与 Git 为准，不要求用户重讲已有历史。
-2. 写入前在主工作区 [协作状态](docs/collaboration.md) 登记任务 ID、负责人/会话、实际 worktree、分支、起始 HEAD 与修改范围。一个 worktree 同时只有一个写入负责人；范围重叠先核实归属，其他执行者只读或使用独立 worktree。只读路由、评估无需占用文件，也不要擅自创建会话或派遣 agent。
-3. 改动范围、负责人或集成状态变化时更新登记；长任务在改共享文件和提交前重新核对状态。表格只是可见的协调约定，不是自动文件锁，也不会通知旧会话。不同 worktree 的同名文件不会自动同步；支线读取主工作区记录，主工作区已有写入负责人时由其串行更新公共记录，支线在自身提交中交代任务 ID，集成者汇总仍需接手的事项。
-4. 提交前复查 HEAD、status 与相关 diff；不覆盖、不丢弃、不顺手提交他人的改动，只暂存自己负责的文件。完成后移除当前任务行；普通已完成任务由清楚的提交信息和 Git 历史定位。仅在有未完成事项、特殊验证限制或难从代码与 wiki 看出的关键发现时，留下简短交接并标明提交、是否已集成和下一步。暂停或阻塞必须写清未提交文件归属。
+- 开工、接手或恢复上下文后，核对 `git status --short`、`git log -8 --oneline`、`git worktree list`、当前分支和 HEAD。阅读 [协作状态](docs/collaboration.md) 和相关功能文档。
+- 写入前在主工作区的协作状态登记任务 ID、负责人、实际 worktree、分支、起始 HEAD 和修改范围。每个 worktree 同时只有一个写入负责人。范围重叠时先确认归属，范围或状态变化时更新登记。只读检查无需登记。
+- 提交前复查 HEAD、状态和 diff，只暂存本任务的改动。结构重构和行为变更分开提交。并行分支涉及共同文件时，先在功能分支合入 `master` 并通过全量测试，再快进 `master`。
+- 完成后移除当前任务行。阻塞或有未完成事项时，记录文件归属、验证限制和下一步。
 
-可选的只读任务路由者可以整理目标、约束、验收和待核实假设，但执行者须重新核对仓库；模型、推理等级和是否规划不写成仓库硬规则。功能现状写功能 wiki，长期取舍写 decisions，用户可感知变化写 CHANGELOG；协作状态只写接手必需的信息，不重复代码、测试输出或完整任务流水。
+## 修改与验证
 
-## 这个项目是什么
-
-「四野」：本地运行的中文社交平台聚合搜索工具。FastAPI 后端（`api/`）+ React 前端（`webui/`）
-+ Playwright 抓取（`aggregate_search/`、`media_platform/`）。默认监听 `127.0.0.1:8080`，
-用使用者本人的登录态去搜小红书 / 抖音 / B站 / 知乎。打包成两个 EXE 分发。
-
-## 文档各管什么
-
-| 位置 | 用途 | 更新时机 |
-|---|---|---|
-| `docs/collaboration.md` | 当前写入归属、未完成交接 | 接手前必须核对；完成后可删旧状态 |
-| `docs/features/*.md` | 当前功能行为与边界 | 行为变化时更新对应一份 |
-| `docs/decisions/` | 仍有价值的取舍原因 | 有重要取舍时更新 |
-| `CHANGELOG.md` | 用户可感知的版本变化 | 不记 agent 施工过程 |
-| `.workbuddy/memory/` | 本机可选笔记（不入库） | 不能作为跨会话交接依据 |
-
-- 想了解某个功能，**读 `docs/features/<功能>.md`**，不要靠翻流水账。
-- **一个功能一个文件**：行为或边界变了才更新对应那一份。
-- **别在 wiki 里复述代码**（签名、字段表、配置项一律不写）——只写从代码里读不出来的东西。
-- 重要的取舍写进 `docs/decisions/`。
-
-## 完成定义（DoD）——说"干完了"之前逐条过
-
-改完任何功能，**在把任务标记为完成之前**必须满足：
-
-- [ ] 相关测试通过（后端 `pytest --basetemp=.tmp_pytest_xxx`；前端 tsc + 测试）。
-      本机具体命令见 `docs/features/search-experience.md` 的「测试怎么跑」。
-- [ ] **更新 `docs/features/<功能>.md`**：入口变了改「代码入口」，做法变了改「关键决定」，
-      修掉或新发现的坑改「已知坑 / 边界」。
-      （纯内部重构、对外行为没变就跳过——别为了改而改。）
-      **「代码入口」里不要写行号**（必漂移），只写文件路径 + 函数名。
-- [ ] 做了重要且长期有效的取舍 → 在 `docs/decisions/` 加一条（背景 / 选项 / 决定 / 后果 + 状态），
-      格式照 `docs/decisions/2026-09-14-登录方式取舍.md`。
-- [ ] 加了新功能 → 在 `docs/index.md` 加一行，并按 `docs/features/_TEMPLATE.md` 新建一份。
-- [ ] 用户可感知变化更新 `CHANGELOG.md`；纯内部或文档调整不为凑记录而添加条目。
-- [ ] **改动已经提交**（见「硬规则」里那条"不许跨会话留未提交"）。
-- [ ] **协作状态已收尾**：释放已完成任务的修改范围；有未完成或接手关键信息时留简短交接。
-- [ ] **施工过程没有写进代码注释**：不要往代码里加 `Round 12`、`第 3 轮`、`Phase 4.2`
-      这类"我是第几轮做的"标记 —— 那是 **commit message 的内容，不是代码的内容**。
-      它对新读者零信息量，却在 67 个文件里累积了 200+ 处噪音。
-      （存量不专门清理，**改到哪清到哪**；新写的代码一律不加。）
-
-`tests/test_docs_wiki.py` 会守住**结构**（索引链接、必备小节、地图与文件一一对应），
-以及**「代码入口」里写的文件是否真的存在**（2026-09-14 起）——
-后者能自动抓住改名/移动后的文档漂移。它**不检查内容是否写对**、
-也不检查"某个功能是不是压根没文档"，所以上面这份清单是**收尾动作，不是建议**。
-
-## 写测试时的约定
-
-- **假浏览器对象只有一处**：`tests/fixtures/browser.py` 里的
-  `FakeBrowserContext` / `FakePage` / `FakePlaywright` 是超集替身，各测试原先的差异
-  都做成了构造参数（预设 page、`navigated` 后换 cookie、`strict_closed` 关闭后读 cookie 抛错、
-  `evaluate_result` 指定 evaluate 返回值、`goto_urls`/`goto_args` 记录导航）。
-  **新写测试不要再抄一份 `_FakeCtx`/`_FakePW`** —— 2026-09-15 之前 9 个文件各有一份。
-  带业务行为的假件（`_FakeDouYinClient`、`_FakeCrawler` 等）留在各自测试里，那些是被测逻辑本身。
-- 拼错 i18n 键不会有运行时错误（i18next 直接把键名渲染出去），所以
-  `tests/test_webui_ui_contract.py` 里有键存在性与多语言对齐的守卫。
-
-## 硬规则
-
-- **绝不提交 `data/`、`browser_data/`**：`data/` 是本机收藏库与日志，`browser_data/` 是各平台登录
-  profile（**含 cookie**）。发布包必须排除，`scripts/package_exe.py` 会校验并拒绝。
-- 需要写库的测试一律用临时目录，别碰真实用户数据。
-- **不许跨会话留下未提交的改动**：收工前要么提交，要么在交付说明里写清"为什么不能提交、下一手该拿它怎么办"。
-  长期挂着的未提交改动是**多 agent 协作里最贵的债** —— 下一个 agent（或下一次会话的自己）
-  读到的是一份"半成品事实"，而它看起来和已完成的工作一模一样。
-- **结构化重构与行为改动分船**：把"搬函数边界 / 抽公共层 / 改名"单独做成一个分支或至少一个独立提交，
-  不要和行为改动混在一起。分开之后，与别人并行改动撞车时冲突会停在**文本级**；
-  混在一起就变成**语义级**冲突 —— git 只会说"这两个 hunk 撞了"，帮不上忙。
-
-## 并行改动与合并
-
-实际负责人和范围只在 `docs/collaboration.md` 登记；不要用固定目录名或干净的 `git status` 推断某路径无人工作。支线开工前检查本 worktree 是否干净；主工作区不混入两个来源的未提交改动。
-
-**历史上最容易撞车的文件**（改它们之前先确认对方没有在改）：
-`api/routers/search.py`、`api/services/accounts.py`、`api/services/search_job_manager.py`、
-`api/services/favorites_job_manager.py`、`media_platform/xhs/client.py`、`webui/src/components/accounts/AccountsPage.tsx`。
-
-**并发改同一批文件时，约定"结构按重构方、行为按改动方"来解冲突**，
-并且合并方向固定为：**在功能分支上 `git merge master`，解完跑全量测试，绿了再快进合回 master**。
-这样 master 全程可发布。
-
-## 本机环境
-
-运行命令、临时目录和构建工具的本机注意事项见 [仓库地图](docs/repository-map.md#本机环境)。
-
-## 多 worktree 运行
-
-实际路径与分支以 `git worktree list` 为准；worktree 共用 Git 元数据，但各自有独立 HEAD 和工作文件，同一分支不能在两个 worktree 同时检出。不要在有未提交改动的 worktree 上做 prune、reset 等清理。启动入口与目录职责见 [仓库地图](docs/repository-map.md)。并行运行时用 `SIYE_PORT` 分配不同端口；产品默认 8080，浏览器扩展目前只支持 8080。
+- **保护本机数据。** 禁止提交 `data/`、`browser_data/`，发布包须排除两者。测试和本机验收使用临时数据目录。
+- 后端运行 `.venv/Scripts/python.exe -m pytest --basetemp=.tmp_pytest_<唯一名称>`。前端在 `webui/` 运行 `npm run test:search`、`npm run build` 和 `npm run lint`。按改动范围选取回归检查。
+- 有关浏览器的测试复用 `tests/fixtures/browser.py`；修改公共文案时同步两种 locale。
+- 功能行为或边界变化时更新 `docs/features/` 对应文档，代码入口写文件路径和函数名。新增功能补充 `docs/index.md`。长期取舍记在 `docs/decisions/`，用户可感知变化记在 `CHANGELOG.md`。
+- 提交已验证的本任务改动。无法提交时交代原因和接手方式。施工轮次和任务记录写入提交信息。

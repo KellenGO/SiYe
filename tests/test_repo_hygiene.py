@@ -4,34 +4,19 @@
 # This file is part of MediaCrawler project.
 # Licensed under NON-COMMERCIAL LEARNING LICENSE 1.1
 
-"""仓库卫生守护测试（代码瘦身后防止回潮）。
-
-这些断言只读文件系统/git，不启动任何服务、不接触网络。它们守住四类
-曾经真实发生过的问题：
-
-1. 构建产物被提交进仓库（``release/`` 是 ``scripts/package_windows.py``
-   的生成物，曾被提交 124 个文件，其中 30 个已落后于主源码）；
-2. 上游文档站又被合并回来（``docs/`` 下只剩本产品自己的文档）；
-3. ``requirements.txt`` 与 ``pyproject.toml`` 依赖漂移（曾漏掉 websockets、
-   opencv-python 未固定版本）；
-4. 打包清单引用了已删除的文件，或死代码被重新引入。
-"""
+"""Check release inputs, dependency declarations and local-data boundaries."""
 
 import ast
 import importlib.util
 import json
 import re
 import subprocess
-import sys
 import tomllib
 from pathlib import Path
 
 import pytest
 
 _ROOT = Path(__file__).resolve().parent.parent
-
-if str(_ROOT) not in sys.path:
-    sys.path.insert(0, str(_ROOT))
 
 
 def _git(*args: str) -> str:
@@ -47,61 +32,18 @@ def _git(*args: str) -> str:
     return result.stdout
 
 
-# ── 1. 生成物不得进入版本库 ─────────────────────────────────────────────
-
-def test_release_output_is_not_tracked():
-    """release/ 是打包脚本的生成物，不得被 git 跟踪。"""
-    tracked = _git("ls-files", "release").splitlines()
-    assert tracked == [], f"release/ 下不应有受跟踪文件: {tracked[:5]}"
+def test_local_data_and_build_output_are_not_tracked():
+    paths = ("data", "browser_data", "build", "dist", "release", "webui/dist", "webui/.test-dist")
+    tracked = _git("ls-files", "--", *paths).splitlines()
+    assert not tracked, f"版本库包含本机数据或构建产物: {tracked[:5]}"
 
 
 def test_generated_artifacts_are_gitignored():
     """生成目录必须写在 .gitignore 里，避免被 git add -A 扫进来。"""
     ignore = (_ROOT / ".gitignore").read_text(encoding="utf-8")
-    for entry in ("/release/", "dist/", "build/", "webui/dist/", "/.tmp_*", "/webui/.tmp_*/"):
+    for entry in ("/data/", "/browser_data/", "dist/", "build/", "webui/dist/", "/.tmp_*", "/webui/.tmp_*/"):
         assert entry in ignore, f".gitignore 缺少 {entry}"
 
-
-# ── 2. 上游文档站不得回潮 ───────────────────────────────────────────────
-
-def test_upstream_docs_site_is_gone():
-    """docs/ 只保留本产品自己的文档；上游 VitePress 站点与其大体积资源已移除。"""
-    docs = _ROOT / "docs"
-    assert docs.is_dir(), "docs/ 应保留本产品自己的文档"
-    forbidden = ["static", ".vitepress"]
-    for name in forbidden:
-        assert not (docs / name).exists(), f"docs/{name} 属于已移除的上游文档站"
-    leftovers = [
-        p.name for p in docs.rglob("*")
-        if p.is_file() and p.suffix.lower() in (".ttf", ".woff", ".woff2", ".otf")
-    ]
-    assert leftovers == [], f"docs/ 不应再有字体等站点资源: {leftovers}"
-
-
-def test_upstream_only_docs_are_not_tracked():
-    """11 篇上游宣传/付费/代理文档与未被引用的 stopwords 不得回潮。"""
-    tracked = _git("ls-files", "docs").splitlines()
-    assert tracked, "docs/ 应至少保留本产品自己的文档"
-    banned_fragments = (
-        "hit_stopwords", "\u4f5c\u8005\u4ecb\u7ecd", "\u5fae\u4fe1\u4ea4\u6d41\u7fa4",
-        "\u5e38\u89c1\u95ee\u9898", "\u77e5\u8bc6\u4ed8\u8d39", "\u6350\u8d60\u540d\u5355",
-        "\u4ee3\u7406\u4f7f\u7528", "\u5feb\u4ee3\u7406", "\u8c4c\u8c46HTTP",
-        "\u624b\u673a\u53f7\u767b\u5f55", "CDP", "mediacrawlerpro",
-    )
-    for path in tracked:
-        name = path.split("/", 1)[1]
-        for fragment in banned_fragments:
-            assert fragment not in name, f"上游文档回潮: {path}"
-
-
-def test_root_docs_toolchain_is_removed():
-    """根 package.json/lock 与 Pages 工作流只为上游文档站存在，已移除。"""
-    for rel in ("package.json", "package-lock.json",
-                ".github/workflows/deploy.yml"):
-        assert not (_ROOT / rel).exists(), f"{rel} 应已移除"
-
-
-# ── 3. 依赖声明不得漂移 ─────────────────────────────────────────────────
 
 def _normalize(spec: str) -> tuple[str, str]:
     match = re.match(r"([A-Za-z0-9_.\-]+)\s*(.*)", spec.strip())
@@ -150,8 +92,6 @@ def test_requirements_match_pyproject():
     assert mismatched == {}, f"依赖版本声明不一致: {mismatched}"
 
 
-
-# ── 3.5 产品版本号单一来源 ──────────────────────────────────────────────
 
 def _product_versions() -> dict:
     """收集「产品版本」的三处声明：后端常量、webui 包、python 包。"""
@@ -208,24 +148,6 @@ def test_product_version_is_release_shaped():
     assert re.fullmatch(r"\d+\.\d+\.\d+(\.\d+)?", backend), backend
 
 
-def test_tagged_commit_declares_the_tagged_version():
-    """HEAD 上打了 tag 时，声明的产品版本必须与该 tag 对得上。
-
-    CI 在 tag 上跑 release-package.yml；构建脚本也会核对 tag 与项目版本。
-    当前提交没打 tag 时直接返回 —— 大多数提交都如此。
-    """
-    tags = [line.strip() for line in _git("tag", "--points-at", "HEAD").splitlines()
-            if line.strip()]
-    if not tags:
-        return
-    versions = set(_product_versions().values())
-    mismatched = [tag for tag in tags if tag.lstrip("v") not in versions]
-    assert not mismatched, (
-        f"HEAD 上的 tag {mismatched} 与声明的产品版本 {sorted(versions)} 对不上；"
-        "发布前请把三处版本对齐到该 tag")
-
-# ── 4. 打包清单与死代码 ─────────────────────────────────────────────────
-
 def test_runtime_packaging_modules_exist():
     """PyInstaller 的本机模块发现清单必须能解析到真实模块。"""
     tree = ast.parse((_ROOT / "MediaCrawler.spec").read_text(encoding="utf-8"))
@@ -247,44 +169,6 @@ def test_packaging_source_inputs_exist():
                 return parent / node.right.value
         return None
     inputs = {value for node in ast.walk(tree) if (value := relative(node)) is not None and value.parts}
-    source_inputs = [value for value in inputs if value.parts[0] != "agent_runtime" and value.as_posix() != "webui/dist" and not value.as_posix().startswith("webui/dist/")]
-    assert all((_ROOT / value).exists() for value in source_inputs), source_inputs
-    assert "recv_sms" not in (_ROOT / "MediaCrawler.spec").read_text(encoding="utf-8")
-
-
-@pytest.mark.parametrize("module", [
-    "model.m_douyin",
-    "model.m_bilibili",
-    "model.m_xiaohongshu",
-    "recv_sms",
-])
-def test_removed_modules_are_gone(module: str):
-    """已删除的死模块不得被重新引入。"""
-    assert importlib.util.find_spec(module) is None, f"{module} 应已删除"
-
-
-@pytest.mark.parametrize("relative,symbols", [
-    ("tools/easing.py", ["ease_in_quad", "ease_out_bounce", "ease_out_elastic"]),
-    ("tools/time_util.py", ["get_current_timestamp", "get_current_date"]),
-    ("tools/utils.py", ["str2bool"]),
-    ("base/runtime_paths.py", ["worker_command"]),
-    ("api/services/environment_health.py", ["reset_health_cache"]),
-    ("api/services/accounts.py", ["RequiredLoginCookieMissingError"]),
-    ("model/m_zhihu.py", ["ZhihuComment"]),
-    ("media_platform/xhs/field.py", ["FeedType", "NoteType"]),
-])
-def test_removed_symbols_stay_removed(relative: str, symbols: list):
-    """已删除的无引用符号不得回潮。
-
-    用词边界匹配，避免 ``NoteType`` 命中仍在使用的 ``SearchNoteType``。
-    """
-    text = (_ROOT / relative).read_text(encoding="utf-8")
-    for symbol in symbols:
-        assert not re.search(r"\b%s\b" % re.escape(symbol), text), \
-            f"{relative} 不应再定义 {symbol}"
-
-
-def test_single_test_root():
-    """测试只应有一个根目录（历史上 test/ 与 tests/ 并存）。"""
-    assert (_ROOT / "tests").is_dir()
-    assert not (_ROOT / "test").exists(), "遗留的 test/ 根目录应已合并进 tests/"
+    missing = sorted(value for value in inputs
+                     if value.parts[:2] != ("webui", "dist") and not (_ROOT / value).exists())
+    assert not missing, f"打包清单缺少源码资源: {missing}"

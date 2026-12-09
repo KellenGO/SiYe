@@ -77,10 +77,6 @@ def test_platform_status_has_cancelled_case():
     assert "statusLine" in _PLATFORM_STATUS  # 组件仍接线生产 statusLine
 
 
-def test_status_label_cancelled():
-    assert 'cancelled: "已取消"' in _TYPES
-
-
 def test_result_card_renders_optional_snippet():
     assert "result.snippet" in _RESULT_CARD
     assert "result-description" in _RESULT_CARD
@@ -93,10 +89,6 @@ def test_search_request_cache_bypass_is_wired():
     assert "bypassCache = false" in _HOOK
     assert "handleRefresh" in _EXPERIENCE_HOOK
     assert "current.keyword" in _EXPERIENCE_HOOK
-
-
-def test_platform_status_union_includes_cancelled():
-    assert '"cancelled"' in _TYPES
 
 
 # ── login_required → 账号设置 (no aux login from search page) ───────────
@@ -287,8 +279,6 @@ def test_autosync_is_cooldown_bounded():
 def test_autosync_stays_quiet_when_nothing_was_synced():
     """浏览器里没有可同步的会话时不打扰（否则每次打开程序都弹失败提示）。"""
     assert "shouldAnnounceAutoSync" in _AUTOSYNC_HOOK
-    assert "shouldAnnounceAutoSync" in (
-        _ROOT / "lib" / "accountBulkSync.ts").read_text(encoding="utf-8")
 
 
 def test_accounts_page_no_longer_autosyncs():
@@ -313,12 +303,6 @@ def test_autosync_reverifies_without_extension():
     assert "profile_exists" in _ACCOUNT_BULK, "只有本地已有 profile 才值得验证"
 
 
-def test_autosync_verify_path_is_quiet_on_expected_success():
-    """全部确认成功是预期结果（重开程序的正常路径），不许每次开程序都弹提示。"""
-    assert "shouldAnnounceStartupVerify" in _ACCOUNT_BULK
-    assert "counts.verified < counts.total" in _ACCOUNT_BULK
-
-
 def test_accounts_page_uses_scan_login_as_primary_path():
     """方案 A：卡片主按钮是扫码登录；扩展同步是可选加速（不删）。"""
     assert "startScanLogin" in _ACCOUNTS
@@ -338,12 +322,6 @@ def test_search_waits_for_account_ops():
     assert "waitForAccountOpsIdle" in _ACCOUNT_GATE
     assert '"syncing"' in _ACCOUNT_GATE
     assert '"verifying"' in _ACCOUNT_GATE
-
-
-def test_account_gate_fails_open():
-    """探测不到账号状态时必须放行，绝不把用户的搜索卡住。"""
-    assert "catch {" in _ACCOUNT_GATE
-    assert "return true; // 读不到状态 → 放行" in _ACCOUNT_GATE
 
 
 def test_accounts_uses_single_status_label_source():

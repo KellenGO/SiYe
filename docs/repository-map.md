@@ -51,49 +51,7 @@ V1.2 发布状态与尚待验收的边界见 [发布检查](releases/v1.2.0.md)�
 
 ## 本机环境
 
-- **bash 里跑 npm 会被拦，PowerShell 里完全不会。** 真正被拦的是 `wsl.exe`（安全中心的程序黑名单）：
-  bash 执行 `npm` 会解析到无扩展名的 Unix shell 脚本（`C:\Program Files\nodejs\npm`，与
-  `npm.cmd` / `npm.ps1` 并列），进而触发 WSL，于是报 "PROGRAM BLOCKED BY SECURITY POLICY"。
-  **PowerShell 里 npm 是好的**：`npm --version` = 10.9.7、`npm view <pkg> version` 能连 registry、
-  `npm install --save-dev <pkg>` 也能跑。所以前端命令**用 PowerShell 跑就行**，
-  不必绕 node 绝对路径。`scripts/build_exe.ps1` 是 .ps1，里面的 `npm ci` / `npm run build` 同样没事。
-- **同一个根因让 bash 工具基本不可用**：WorkBuddy 的 bash shim
-  `shell-runtime-bash-env.sh` 第 3 行 `dirname` 就失败，PATH 整个是坏的，
-  于是 `grep` / `find` / `head` 全部 "command not found"。**排查环境时别指望 bash，用 PowerShell。**
-- **pytest 写不进系统 Temp**，必须带项目内临时目录：`--basetemp=.tmp_pytest_xxx`。
-  **而且每次都要换新的子目录**（`--basetemp=.tmp_pytest_run/r<时间戳>`，父目录先建好）——
-  复用同一目录会触发沙箱的 safe-delete 批量保护，报成上百个 setup ERROR 的**假回归**。
-- **全量 pytest 会超过命令的默认超时（120 秒）**：套件已经涨到 1000+ 个用例，
-  实测一批就要 107 秒，**整跑会在跑到 80% 左右被掐断，而且看不到任何失败信息**
-  （表现为 exit 1 + 输出停在半路，很容易误判成"某个测试崩了"）。
-  两个办法：跑的时候显式给更长的 timeout，或者**按文件分两批跑**
-  （用 `--ignore=<后半批文件>` 跑前半，再单独跑后半），合起来覆盖全部用例。
-  `.tmp_*` 已在受跟踪的 `.gitignore` 里，临时脚本不会被误提交。
-- **shell 会 mangle 带斜杠的参数**：`git branch feat/x` 会静默失败并报 `fatal: invalid reference`。
-  **可靠做法：用 Python `subprocess.run(['git', ...])` 调 git**（这一轮全程这么做，稳定），
-  分支名用连字符。
-- **Bash 工具的双引号里不要出现反引号**：bash 会当命令替换执行、静默吃掉内容。
-  复杂脚本一律用 Write 落盘再跑。
-- Python 用 `.venv/Scripts/python.exe`（该 venv 由 uv 建，原本没有 pip）。
-- Windows 临时 worktree 不用目录联接（junction）共享主工作区的 `.venv/` 或 `webui/node_modules/`：归档／清理可能删除链接目标。各 worktree 使用独立开发依赖；已有共享链接须先分离并确认目标完整，再归档。
-- **前端 `src/lib` 之间的 import 必须带 `.js` 后缀**（编译产物是原生 ESM）：
-  `tsc` 不会报错，只有 `run-compiled-tests.mjs` 会以 `ERR_MODULE_NOT_FOUND` 暴露。
-- **`git pull/push` 需要本机代理 `127.0.0.1:7890` 在跑**（git 里配了 `http.proxy`）；
-  代理没起时会报 "Failed to connect to github.com port 443"。离线时用
-  `git bundle create <项目外的路径>.bundle <branch>` 做本地备份。
-- **代理起来了 push 仍可能失败**：`credential.helper` 里有 `manager`（Git Credential Manager），
-  它在无交互环境会尝试弹窗、然后 git **静默返回 128 且不打印任何错误**（`git ls-remote` 却正常，
-  因为读操作不要凭据 —— 很容易误判成网络问题）。可靠推法是绕开它、直接用 gh 的 token：
-
-  ```powershell
-  $t = (gh auth token).Trim()
-  git push "https://$t@github.com/<owner>/<repo>.git" <branch>
-  ```
-
-  另外 **PowerShell 下 git 的 stderr 会被转成 ErrorRecord**，`git ... 2>&1 | Out-File` 经常拿到空文件，
-  排查时先把结果存进变量（`$r = git ... 2>&1`）再写文件。`cmd /c` 在本工具里被禁，别指望它。
-- **agent 沙箱里 `refs/remotes/**` 可能写不进去**：`git fetch` 会报成功，
-  但 `git branch -vv` 里上游仍显示 `[origin/xxx: gone]`、`git rev-parse origin/master` 报
-  `fatal: Needed a single revision`。**这是沙箱的限制，不是仓库损坏**（对照实验：写到
-  `refs/tags/` 能持久、Python 直接写文件也成功，只有 `refs/remotes` 被丢弃）。
-  要拉取更新就用 `git fetch origin <branch>` + `git merge FETCH_HEAD`，别依赖 remote-tracking ref。
+- 用 PowerShell 运行项目命令。后端可直接使用 `.venv/Scripts/python.exe`，前端在 `webui/` 下运行 `npm ci`、`npm run test:search`、`npm run build` 和 `npm run lint`。
+- pytest 在项目内使用独立临时目录，如 `--basetemp=.tmp_pytest_search`。每次运行选一个新名字。旧缓存没有读取权限时，加 `-p no:cacheprovider`。
+- 前端参与 Node 测试的相对导入使用 `.js` 后缀。测试通过 TypeScript 编译后按原生 ESM 运行。
+- 每个 worktree 使用独立的依赖目录。多份源码同时运行时以 `SIYE_PORT` 分配端口，浏览器登录扩展仅连接默认 8080。
