@@ -8,6 +8,7 @@
 
 | 任务 ID | 负责人 / 会话 | worktree / 分支 / 起始 HEAD | 修改范围 | 状态 / 下一步 |
 |---|---|---|---|---|
+| AI-MODE-20261209 | Antigravity / 核心 AI 模式改造 | `C:/Users/Kellen/Desktop/MediaCrawler-main` / `master` / `baad97b` | 移除空间/扩展/ASR，新增内建 AI 模式（前后端/配置/测试/文档），优化知乎/B站/抖音拉取 | 进行中：阶段一清理 |
 
 ## 待接手事项
 
