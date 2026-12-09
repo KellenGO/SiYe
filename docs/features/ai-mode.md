@@ -1,0 +1,36 @@
+# 核心 AI 模式
+
+## 一句话
+
+保留极简首页搜索框，在其右侧提供 Google 风格的「AI 模式」二合一入口：框内有字时直接基于勾选的四平台内容检索并流式生成带可点击原帖引用的回答（类似小红书“点点”，扩展到小红书 / 抖音 / B站 / 知乎四平台），框内留空时打开 AI 对话与本机历史页；模型配置内建于「设置 · AI 模型」。
+
+## 代码入口
+
+| 职责 | 位置 |
+|---|---|
+| 本机 AI 配置、DPAPI 加密与旧配置兼容 | `api/services/ai_config.py`（`AiConfig`） |
+| OpenAI 兼容 HTTP JSON / SSE 客户端 | `api/services/ai_llm.py`（`chat_json`、`stream_chat`、`test_connection`） |
+| 本机对话与来源快照持久化 | `api/services/ai_store.py`（`AiStore`） |
+| 五阶段四平台编排（拆词 → 搜索 → 精选 → 深读 → 流式回答） | `api/services/ai_mode.py`（`AiModeService`） |
+| 本机 AI 接口（含流式 SSE） | `api/routers/ai.py`（`ai_router`） |
+| 前端接口与流式订阅、Markdown 引用解析 | `webui/src/lib/aiApi.ts`、`webui/src/lib/aiMarkdown.ts`、`webui/src/hooks/useAiMode.ts` |
+| 首页搜索框右侧「AI 模式」入口 | `webui/src/components/search/SearchBar.tsx`、`webui/src/components/search/SearchPage.tsx` |
+| 全页 AI 对话、过程时间线、来源抽屉与历史栏 | `webui/src/components/ai/AiModePage.tsx`、`webui/src/components/ai/AiAnswerView.tsx` |
+| 设置页 AI 模型配置 | `webui/src/components/accounts/AiSettings.tsx`、`webui/src/components/accounts/AccountsPage.tsx` |
+
+## 关键决定
+
+- **纯四平台边界**：AI 模式只检索与读取用户勾选的小红书、抖音、B站、知乎四个社区平台内容，不混合泛网页搜索。
+- **二合一首页入口与纯净结果页**：仅在首页大搜索框右侧展示「AI 模式」按钮；框空点击进入 `#/ai` 对话与历史页，框有字点击直接发起提问。普通搜索结果页不插入 AI 切换按钮。
+- **轻量化 Agentic 流程**：首轮由模型将自然语言问题拆成 1–3 个平台短词，复用现有搜索任务通道拉取候选，筛选至多 6 条高价值内容后并发跨平台深读正文、热门评论（至多 25 条）、原生字幕与小红书图文 OCR（至多 12 张，移除耗时的本地视频 ASR），流式生成带 `[S1]` 可点击引用与延伸追问建议的回答。多轮追问时先判断是否需补搜，已有资料足够时直接复用已读内容作答。
+- **内建配置与老用户兼容**：移除独立插件和扩展管理页，模型配置移入「设置 · AI 模型」；密钥使用 Windows DPAPI（CurrentUser）加密存放在用户数据目录 `ai-config.json`，首次读取时兼容旧版 `research-ai.json`。
+
+## 已知坑 / 边界
+
+- 平台正文、评论与字幕受各平台登录态与风控限制，未登录或受限平台会在过程中如实提示，不编造未读来源。
+- 全局同一时间只允许运行一个 AI 模式任务（并发请求返回 409），支持随时取消并保留已取得来源。
+
+## 测试怎么跑
+
+- 后端：`.venv/Scripts/python.exe -m pytest tests/test_ai_mode.py tests/test_local_origin_guard.py tests/test_webui_ui_contract.py tests/test_docs_wiki.py --basetemp=.tmp_pytest_aimode/ai`
+- 前端：`webui/` 目录执行 `npm run test:search`、`npm run lint`、`npm run build`。

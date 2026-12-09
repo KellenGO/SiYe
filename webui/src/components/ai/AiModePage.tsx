@@ -1,0 +1,648 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  AlertTriangle,
+  ArrowLeft,
+  ArrowUp,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  Copy,
+  History,
+  Loader2,
+  MessageSquarePlus,
+  RotateCcw,
+  Search,
+  Settings,
+  Sparkles,
+  Square,
+  Trash2,
+} from "lucide-react";
+import { toast } from "sonner";
+import { useTranslation } from "react-i18next";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { LocalContentDrawer } from "@/components/favorites/LocalContentDrawer";
+import { useBookmarks } from "@/hooks/useBookmarks";
+import { useAiConfig, useAiMode } from "@/hooks/useAiMode";
+import type { AiSource, AiStep, AiTurn } from "@/lib/aiApi";
+import { PLATFORM_SLUGS } from "@/lib/platformMeta";
+import { readPlatformPref, writePlatformPref } from "@/lib/searchExperience";
+import { PLATFORM_COLORS, PLATFORM_LABELS, type PlatformSlug, type UnifiedSearchResult } from "@/types/search";
+import { AiAnswerView } from "./AiAnswerView";
+
+export interface PendingAiPrompt {
+  id: number;
+  question: string;
+  platforms: PlatformSlug[];
+}
+
+interface AiModePageProps {
+  conversationId: string | null;
+  pendingPrompt: PendingAiPrompt | null;
+  onConsumePendingPrompt: () => void;
+  onSelectConversation: (convId: string | null) => void;
+  onBackHome: () => void;
+  onOpenAiSettings: () => void;
+}
+
+const STARTER_PROMPTS = [
+  "预算 3000 买哪款家用咖啡机适合新手、好清洗不踩坑？",
+  "去成都玩三天两夜，有哪些不累又地道的小众路线和美食避坑？",
+  "最近想买人体工学椅，千元档哪几款真实口碑最好、有哪些槽点？",
+  "新手学剪辑选剪映还是达芬奇？大家实际用下来差别大吗？",
+];
+
+function formatCompactCount(value?: number): string | null {
+  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) return null;
+  if (value >= 10000) return `${(value / 10000).toFixed(1).replace(/\.0$/, "")}w`;
+  return String(value);
+}
+
+function StepTimeline({ steps, queries }: { steps: AiStep[]; queries: string[] }) {
+  const [open, setOpen] = useState(() => steps.some((s) => s.status === "running" || s.status === "failed"));
+  const hasRunning = steps.some((s) => s.status === "running");
+
+  useEffect(() => {
+    if (hasRunning) setOpen(true);
+  }, [hasRunning]);
+
+  if (!steps.length) return null;
+  const activeStep = [...steps].reverse().find((s) => s.status === "running") || steps[steps.length - 1];
+
+  return (
+    <div className="ai-process-card">
+      <button
+        type="button"
+        className="ai-process-toggle"
+        aria-expanded={open}
+        onClick={() => setOpen((v) => !v)}
+      >
+        {hasRunning ? (
+          <Loader2 className="w-3.5 h-3.5 animate-spin text-brand" />
+        ) : (
+          <Sparkles className="w-3.5 h-3.5 text-brand" />
+        )}
+        <span className="ai-process-summary">
+          {hasRunning ? `${activeStep.label}${activeStep.detail ? ` · ${activeStep.detail}` : ""}` : "已查阅四平台资料"}
+          {queries.length > 0 && !hasRunning ? `（${queries.join(" / ")}）` : ""}
+        </span>
+        {open ? <ChevronDown className="w-3.5 h-3.5 ml-auto" /> : <ChevronRight className="w-3.5 h-3.5 ml-auto" />}
+      </button>
+      {open && (
+        <ul className="ai-process-steps">
+          {steps.map((step) => (
+            <li key={step.key} className={`ai-process-step is-${step.status}`}>
+              <span className="ai-step-dot" aria-hidden="true">
+                {step.status === "running" ? (
+                  <Loader2 className="w-3 h-3 animate-spin" />
+                ) : step.status === "completed" ? (
+                  <Check className="w-3 h-3" />
+                ) : (
+                  "!"
+                )}
+              </span>
+              <span className="ai-step-label">{step.label}</span>
+              {step.detail && <span className="ai-step-detail">{step.detail}</span>}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+export function AiModePage({
+  conversationId,
+  pendingPrompt,
+  onConsumePendingPrompt,
+  onSelectConversation,
+  onBackHome,
+  onOpenAiSettings,
+}: AiModePageProps) {
+  const { t } = useTranslation();
+  const library = useBookmarks();
+  const { data: config } = useAiConfig();
+  const {
+    conversations,
+    searchQuery,
+    setSearchQuery,
+    activeConv,
+    loadingConv,
+    activeRun,
+    isRunning,
+    error,
+    setError,
+    ask,
+    retry,
+    stop,
+    removeConversation,
+  } = useAiMode(conversationId);
+
+  const [historyOpen, setHistoryOpen] = useState(true);
+  const [draft, setDraft] = useState("");
+  const [selectedPlatforms, setSelectedPlatforms] = useState<Set<PlatformSlug>>(() => {
+    const saved = typeof window !== "undefined" ? readPlatformPref(window.localStorage) : [];
+    return new Set(saved.length ? saved : PLATFORM_SLUGS);
+  });
+  const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [drawerResult, setDrawerResult] = useState<UnifiedSearchResult | null>(null);
+  const drawerFallbackFocus = useRef<HTMLDivElement>(null);
+  const chatEndRef = useRef<HTMLDivElement>(null);
+  const lastConsumedPromptId = useRef<number | null>(null);
+
+  const togglePlatform = useCallback((p: PlatformSlug) => {
+    setSelectedPlatforms((prev) => {
+      const next = new Set(prev);
+      if (next.has(p)) {
+        if (next.size <= 1) return prev;
+        next.delete(p);
+      } else {
+        next.add(p);
+      }
+      if (typeof window !== "undefined") {
+        writePlatformPref(window.localStorage, Array.from(next));
+      }
+      return next;
+    });
+  }, []);
+
+  // Sync platform pills when loading an existing conversation
+  useEffect(() => {
+    if (activeConv?.platforms?.length) {
+      setSelectedPlatforms(new Set(activeConv.platforms));
+    }
+  }, [activeConv?.id, activeConv?.platforms]);
+
+  // Execute pending question handed over from the Home search bar
+  useEffect(() => {
+    if (!pendingPrompt || lastConsumedPromptId.current === pendingPrompt.id) return;
+    lastConsumedPromptId.current = pendingPrompt.id;
+    const platforms = pendingPrompt.platforms.length ? pendingPrompt.platforms : Array.from(selectedPlatforms);
+    setSelectedPlatforms(new Set(platforms));
+    onConsumePendingPrompt();
+    void ask(pendingPrompt.question, platforms, null).then((run) => {
+      if (run) {
+        onSelectConversation(run.conversation_id);
+      }
+    });
+  }, [pendingPrompt, selectedPlatforms, onConsumePendingPrompt, ask, onSelectConversation]);
+
+  // Keep view scrolled near latest streaming output
+  useEffect(() => {
+    if (activeRun?.status === "running") {
+      chatEndRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+    }
+  }, [activeRun?.answer, activeRun?.steps.length, activeRun?.status]);
+
+  const sendQuestion = useCallback(
+    async (text: string, convIdOverride?: string | null) => {
+      const trimmed = text.trim();
+      if (!trimmed || isRunning) return;
+      const platforms = Array.from(selectedPlatforms);
+      if (!platforms.length) {
+        toast.info(t("onboarding.emptyPlatformPrompt"));
+        return;
+      }
+      setDraft("");
+      const run = await ask(trimmed, platforms, convIdOverride === undefined ? activeConv?.id ?? null : convIdOverride);
+      if (run && run.conversation_id !== conversationId) {
+        onSelectConversation(run.conversation_id);
+      }
+    },
+    [isRunning, selectedPlatforms, ask, activeConv?.id, conversationId, onSelectConversation, t],
+  );
+
+  const handleCopyAnswer = useCallback(async (turn: AiTurn, sources: AiSource[]) => {
+    const usedRefs = new Set(turn.source_refs || []);
+    const refs = sources.filter((s) => !usedRefs.size || usedRefs.has(s.ref));
+    const refsText = refs.length
+      ? "\n\n参考来源：\n" + refs.map((s) => `[${s.ref}] ${s.title} (${PLATFORM_LABELS[s.platform] || s.platform}) ${s.url}`).join("\n")
+      : "";
+    try {
+      await navigator.clipboard.writeText(`${turn.answer}${refsText}`);
+      toast.success(t("ai.copied"));
+    } catch {
+      toast.error(t("ai.copyFailed"));
+    }
+  }, [t]);
+
+  const confirmDeleteConv = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    try {
+      await removeConversation(deleteTarget);
+      if (conversationId === deleteTarget) {
+        onSelectConversation(null);
+      }
+      setDeleteTarget(null);
+    } catch (err) {
+      toast.error(String(err));
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  // Merge active streaming run over persisted turns so the UI updates seamlessly
+  const renderedTurns: AiTurn[] = useMemo(() => {
+    const base = activeConv?.turns ? [...activeConv.turns] : [];
+    if (!activeRun || (activeConv && activeConv.id !== activeRun.conversation_id)) {
+      return base;
+    }
+    const idx = base.findIndex((t) => t.id === activeRun.turn_id);
+    const liveTurn: AiTurn = {
+      id: activeRun.turn_id,
+      question: activeRun.question,
+      platforms: activeRun.platforms,
+      status: activeRun.status,
+      queries: activeRun.queries,
+      steps: activeRun.steps,
+      source_refs: activeRun.sources.map((s) => s.ref),
+      answer: activeRun.answer,
+      followups: activeRun.followups,
+      error: activeRun.error,
+      created_at: activeRun.created_at,
+      completed_at: activeRun.completed_at,
+    };
+    if (idx >= 0) {
+      base[idx] = liveTurn;
+    } else {
+      base.push(liveTurn);
+    }
+    return base;
+  }, [activeConv, activeRun]);
+
+  const allSources: AiSource[] = useMemo(() => {
+    if (activeRun && (!activeConv || activeConv.id === activeRun.conversation_id)) {
+      return activeRun.sources;
+    }
+    return activeConv?.sources || [];
+  }, [activeConv, activeRun]);
+
+  const isConfigured = config ? config.configured : true;
+
+  return (
+    <div className="ai-mode-shell preview-container" ref={drawerFallbackFocus} tabIndex={-1}>
+      <ConfirmDialog
+        open={deleteTarget !== null}
+        title={t("ai.deleteConvTitle")}
+        description={t("ai.deleteConvDesc")}
+        confirmLabel={t("ai.deleteConvConfirm")}
+        danger
+        busy={deleting}
+        onConfirm={() => void confirmDeleteConv()}
+        onCancel={() => setDeleteTarget(null)}
+      />
+
+      {drawerResult && (
+        <LocalContentDrawer
+          result={drawerResult}
+          library={library}
+          fallbackFocus={drawerFallbackFocus}
+          onClose={() => setDrawerResult(null)}
+        />
+      )}
+
+      {/* Left collapsible history sidebar */}
+      <aside className={`ai-history-sidebar ${historyOpen ? "is-open" : "is-collapsed"}`} aria-label={t("ai.historyTitle")}>
+        <div className="ai-history-head">
+          <button
+            type="button"
+            className="btn primary small ai-new-chat-btn"
+            disabled={isRunning}
+            onClick={() => {
+              setError("");
+              onSelectConversation(null);
+            }}
+          >
+            <MessageSquarePlus className="w-4 h-4" />
+            {t("ai.newChat")}
+          </button>
+        </div>
+
+        <div className="ai-history-search">
+          <Search className="w-3.5 h-3.5" aria-hidden="true" />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder={t("ai.searchHistory")}
+            aria-label={t("ai.searchHistory")}
+          />
+        </div>
+
+        <div className="ai-history-list">
+          {conversations.length === 0 ? (
+            <p className="ai-history-empty">{t("ai.noHistory")}</p>
+          ) : (
+            conversations.map((item) => {
+              const isActive = (activeConv?.id || conversationId) === item.id;
+              return (
+                <div key={item.id} className={`ai-history-item ${isActive ? "active" : ""}`}>
+                  <button
+                    type="button"
+                    className="ai-history-open"
+                    disabled={isRunning && !isActive}
+                    onClick={() => onSelectConversation(item.id)}
+                  >
+                    <span className="ai-history-title" title={item.title}>{item.title}</span>
+                    <span className="ai-history-meta">
+                      <span className="ai-history-dots">
+                        {(item.platforms || []).map((p) => (
+                          <i key={p} style={{ backgroundColor: PLATFORM_COLORS[p] || "#4ca4dc" }} />
+                        ))}
+                      </span>
+                      <span>{item.turn_count} 轮</span>
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    className="ai-history-delete"
+                    aria-label={`删除对话 ${item.title}`}
+                    disabled={isRunning && isActive}
+                    onClick={() => setDeleteTarget(item.id)}
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              );
+            })
+          )}
+        </div>
+      </aside>
+
+      {/* Main conversation workspace */}
+      <section className="ai-chat-main">
+        <header className="ai-chat-topbar">
+          <button type="button" className="text-link" onClick={onBackHome}>
+            <ArrowLeft className="w-4 h-4" />
+            {t("search.backToHome")}
+          </button>
+          <button
+            type="button"
+            className="btn small"
+            onClick={() => setHistoryOpen((v) => !v)}
+            aria-pressed={historyOpen}
+          >
+            <History className="w-3.5 h-3.5" />
+            {historyOpen ? t("ai.hideHistory") : t("ai.showHistory")}
+          </button>
+          <h1 className="ai-chat-title">
+            {activeConv?.title || t("ai.modeTitle")}
+          </h1>
+          <button type="button" className="btn small" onClick={onOpenAiSettings}>
+            <Settings className="w-3.5 h-3.5" />
+            {t("ai.modelSettings")}
+          </button>
+        </header>
+
+        {!isConfigured && (
+          <div className="ai-config-banner" role="alert">
+            <AlertTriangle className="w-4 h-4 flex-shrink-0" />
+            <span>{t("ai.setupRequired")}</span>
+            <button type="button" className="btn small primary" onClick={onOpenAiSettings}>
+              {t("ai.goConfigure")}
+            </button>
+          </div>
+        )}
+
+        {error && (
+          <div className="ai-error-banner" role="alert">
+            <AlertTriangle className="w-4 h-4 flex-shrink-0" />
+            <span>{error}</span>
+          </div>
+        )}
+
+        <div className="ai-chat-scroll">
+          {loadingConv && renderedTurns.length === 0 ? (
+            <div className="ai-empty-state">
+              <Loader2 className="w-6 h-6 animate-spin text-brand" />
+              <p>{t("action.loading")}</p>
+            </div>
+          ) : renderedTurns.length === 0 ? (
+            <div className="ai-welcome-box">
+              <div className="ai-welcome-badge">
+                <Sparkles className="w-4 h-4" />
+                <span>{t("ai.modeBadge")}</span>
+              </div>
+              <h2>{t("ai.welcomeHeading")}</h2>
+              <p>{t("ai.welcomeDesc")}</p>
+
+              <div className="ai-starter-grid">
+                {STARTER_PROMPTS.map((prompt) => (
+                  <button
+                    key={prompt}
+                    type="button"
+                    className="ai-starter-card"
+                    disabled={isRunning || !isConfigured}
+                    onClick={() => void sendQuestion(prompt, null)}
+                  >
+                    <span>{prompt}</span>
+                    <ArrowUp className="w-4 h-4 ai-starter-arrow" />
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : (
+            <div className="ai-turn-list">
+              {renderedTurns.map((turn, tIndex) => {
+                const isLast = tIndex === renderedTurns.length - 1;
+                const turnStreaming = turn.status === "running";
+                const turnRefSet = new Set(turn.source_refs || []);
+                const turnSources = turnRefSet.size
+                  ? allSources.filter((s) => turnRefSet.has(s.ref))
+                  : isLast
+                    ? allSources
+                    : [];
+
+                return (
+                  <article key={turn.id} className="ai-turn">
+                    <div className="ai-user-bubble-row">
+                      <div className="ai-user-bubble">
+                        <p>{turn.question}</p>
+                        <div className="ai-turn-platforms">
+                          {(turn.platforms || []).map((p) => (
+                            <span key={p} className="ai-turn-platform-tag">
+                              <i style={{ backgroundColor: PLATFORM_COLORS[p] || "#4ca4dc" }} />
+                              {PLATFORM_LABELS[p] || p}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="ai-assistant-block">
+                      <StepTimeline steps={turn.steps || []} queries={turn.queries || []} />
+
+                      {turnSources.length > 0 && (
+                        <div className="ai-sources-strip" aria-label={t("ai.sourcesLabel")}>
+                          {turnSources.map((src) => {
+                            const likes = formatCompactCount(src.metrics?.like_count);
+                            const comments = formatCompactCount(src.metrics?.comment_count);
+                            return (
+                              <button
+                                key={src.ref}
+                                type="button"
+                                className="ai-source-card"
+                                onClick={() => setDrawerResult(src.result)}
+                              >
+                                <div className="ai-source-card-top">
+                                  <span className="ai-source-ref">{src.ref}</span>
+                                  <span className="ai-source-platform">
+                                    <i style={{ backgroundColor: PLATFORM_COLORS[src.platform] || "#4ca4dc" }} />
+                                    {PLATFORM_LABELS[src.platform] || src.platform}
+                                  </span>
+                                </div>
+                                <div className="ai-source-card-title">{src.title || "查看原帖"}</div>
+                                <div className="ai-source-card-meta">
+                                  <span className="truncate">{src.author || "作者"}</span>
+                                  {(likes || comments) && (
+                                    <span>
+                                      {likes ? `赞 ${likes}` : ""}
+                                      {likes && comments ? " · " : ""}
+                                      {comments ? `评 ${comments}` : ""}
+                                    </span>
+                                  )}
+                                </div>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+
+                      {turn.answer ? (
+                        <AiAnswerView
+                          content={turn.answer}
+                          sources={allSources}
+                          streaming={turnStreaming}
+                          onSelectSource={(src) => setDrawerResult(src.result)}
+                        />
+                      ) : turnStreaming ? (
+                        <div className="ai-thinking-line">
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                          <span>{t("ai.generating")}</span>
+                        </div>
+                      ) : turn.status === "cancelled" ? (
+                        <p className="ai-turn-notice">{t("ai.cancelledNotice")}</p>
+                      ) : turn.error ? (
+                        <p className="ai-turn-error">{turn.error}</p>
+                      ) : null}
+
+                      {!turnStreaming && (
+                        <div className="ai-turn-actions">
+                          {turn.answer && (
+                            <button
+                              type="button"
+                              className="btn small"
+                              onClick={() => void handleCopyAnswer(turn, allSources)}
+                            >
+                              <Copy className="w-3.5 h-3.5" />
+                              {t("ai.copyAnswer")}
+                            </button>
+                          )}
+                          {activeConv && (
+                            <button
+                              type="button"
+                              className="btn small"
+                              disabled={isRunning}
+                              onClick={() => void retry(activeConv.id, turn.id)}
+                            >
+                              <RotateCcw className="w-3.5 h-3.5" />
+                              {t("ai.retryTurn")}
+                            </button>
+                          )}
+                        </div>
+                      )}
+
+                      {isLast && !turnStreaming && (turn.followups || []).length > 0 && (
+                        <div className="ai-followups" aria-label={t("ai.followupsLabel")}>
+                          {turn.followups.map((q) => (
+                            <button
+                              key={q}
+                              type="button"
+                              className="ai-followup-chip"
+                              disabled={isRunning}
+                              onClick={() => void sendQuestion(q)}
+                            >
+                              <span>{q}</span>
+                              <ChevronRight className="w-3.5 h-3.5" />
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </article>
+                );
+              })}
+              <div ref={chatEndRef} />
+            </div>
+          )}
+        </div>
+
+        {/* Fixed bottom composer */}
+        <form
+          className="ai-composer"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void sendQuestion(draft);
+          }}
+        >
+          <div className="ai-composer-platforms" aria-label={t("search.scope")}>
+            {PLATFORM_SLUGS.map((p) => {
+              const active = selectedPlatforms.has(p);
+              return (
+                <button
+                  key={p}
+                  type="button"
+                  className="platform-choice"
+                  aria-pressed={active}
+                  disabled={isRunning}
+                  onClick={() => togglePlatform(p)}
+                >
+                  <i className="pd" style={{ backgroundColor: PLATFORM_COLORS[p] }} />
+                  {PLATFORM_LABELS[p]}
+                  <span className="check">{active ? "✓" : ""}</span>
+                </button>
+              );
+            })}
+          </div>
+          <div className="ai-composer-box">
+            <textarea
+              rows={2}
+              value={draft}
+              maxLength={500}
+              disabled={isRunning}
+              placeholder={renderedTurns.length > 0 ? t("ai.followupPlaceholder") : t("ai.composerPlaceholder")}
+              onChange={(e) => setDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                  e.preventDefault();
+                  void sendQuestion(draft);
+                }
+              }}
+            />
+            {isRunning ? (
+              <button
+                type="button"
+                className="ai-composer-stop"
+                onClick={() => void stop()}
+                aria-label={t("ai.stop")}
+              >
+                <Square className="w-4 h-4" />
+                <span>{t("ai.stop")}</span>
+              </button>
+            ) : (
+              <button
+                type="submit"
+                className="ai-composer-send"
+                disabled={!draft.trim() || !isConfigured}
+                aria-label={t("ai.send")}
+              >
+                <ArrowUp className="w-4 h-4" />
+              </button>
+            )}
+          </div>
+        </form>
+      </section>
+    </div>
+  );
+}

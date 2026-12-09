@@ -9,6 +9,8 @@ import { AccountAutoSync } from '@/components/accounts/AccountAutoSync'
 import { GettingStarted } from '@/components/help/GettingStarted'
 import { useOnboarding } from '@/hooks/useOnboarding'
 import { useTranslation } from 'react-i18next'
+import type { PlatformSlug } from '@/types/search'
+import type { PendingAiPrompt } from '@/components/ai/AiModePage'
 
 // 非搜索页按需加载，搜索主页面保持同步加载。
 const AccountsPage = lazy(() =>
@@ -19,6 +21,9 @@ const FavoritesPage = lazy(() =>
 )
 const HistoryPage = lazy(() =>
   import('@/components/history/HistoryPage').then((m) => ({ default: m.HistoryPage }))
+)
+const AiModePage = lazy(() =>
+  import('@/components/ai/AiModePage').then((m) => ({ default: m.AiModePage }))
 )
 const HelpPage = lazy(() =>
   import('@/components/help/HelpPage').then((m) => ({ default: m.HelpPage }))
@@ -35,17 +40,22 @@ function PageLoading() {
 
 type FavoritesSection = 'local' | 'remote'
 
-function routeFromHash(): { view: ViewMode; settings: SettingsSection; favorites: FavoritesSection; home: boolean } {
+function routeFromHash(): { view: ViewMode; settings: SettingsSection; favorites: FavoritesSection; home: boolean; aiConvId: string | null } {
   const path = window.location.hash.replace(/^#/, '') || '/'
-  if (path.startsWith('/favorites/remote')) return { view: 'favorites', settings: 'search', favorites: 'remote', home: false }
-  if (path.startsWith('/favorites')) return { view: 'favorites', settings: 'search', favorites: 'local', home: false }
-  if (path.startsWith('/settings/accounts')) return { view: 'accounts', settings: 'accounts', favorites: 'local', home: false }
-  if (path.startsWith('/settings/appearance')) return { view: 'accounts', settings: 'appearance', favorites: 'local', home: false }
-  if (path.startsWith('/settings')) return { view: 'accounts', settings: 'search', favorites: 'local', home: false }
-  if (path.startsWith('/history')) return { view: 'history', settings: 'search', favorites: 'local', home: false }
-  if (path.startsWith('/help')) return { view: 'help', settings: 'search', favorites: 'local', home: false }
-  if (path.startsWith('/search')) return { view: 'search', settings: 'search', favorites: 'local', home: false }
-  return { view: 'search', settings: 'search', favorites: 'local', home: true }
+  if (path === '/ai' || path.startsWith('/ai/')) {
+    const convId = path.startsWith('/ai/') ? path.slice(4).split('/')[0] || null : null
+    return { view: 'ai', settings: 'search', favorites: 'local', home: false, aiConvId: convId }
+  }
+  if (path.startsWith('/favorites/remote')) return { view: 'favorites', settings: 'search', favorites: 'remote', home: false, aiConvId: null }
+  if (path.startsWith('/favorites')) return { view: 'favorites', settings: 'search', favorites: 'local', home: false, aiConvId: null }
+  if (path.startsWith('/settings/accounts')) return { view: 'accounts', settings: 'accounts', favorites: 'local', home: false, aiConvId: null }
+  if (path.startsWith('/settings/ai')) return { view: 'accounts', settings: 'ai', favorites: 'local', home: false, aiConvId: null }
+  if (path.startsWith('/settings/appearance')) return { view: 'accounts', settings: 'appearance', favorites: 'local', home: false, aiConvId: null }
+  if (path.startsWith('/settings')) return { view: 'accounts', settings: 'search', favorites: 'local', home: false, aiConvId: null }
+  if (path.startsWith('/history')) return { view: 'history', settings: 'search', favorites: 'local', home: false, aiConvId: null }
+  if (path.startsWith('/help')) return { view: 'help', settings: 'search', favorites: 'local', home: false, aiConvId: null }
+  if (path.startsWith('/search')) return { view: 'search', settings: 'search', favorites: 'local', home: false, aiConvId: null }
+  return { view: 'search', settings: 'search', favorites: 'local', home: true, aiConvId: null }
 }
 
 function AppContent() {
@@ -77,6 +87,9 @@ function AppContent() {
     if (viewMode === 'search') setSearchVisited(true)
   }, [viewMode])
   const [favoritesSection, setFavoritesSection] = useState<FavoritesSection>(initialRoute.favorites)
+  const [aiConvId, setAiConvId] = useState<string | null>(initialRoute.aiConvId)
+  const [pendingAiPrompt, setPendingAiPrompt] = useState<PendingAiPrompt | null>(null)
+  const pendingAiSeq = useRef(0)
   const [homeRoute, setHomeRoute] = useState(initialRoute.home)
   const [searchHome, setSearchHome] = useState(initialRoute.home)
   const lastSearchHome = useRef(initialRoute.home)
@@ -95,6 +108,7 @@ function AppContent() {
       setViewMode(route.view)
       setSettingsSection(route.settings)
       setFavoritesSection(route.favorites)
+      setAiConvId(route.aiConvId)
       setHomeRoute(route.home)
     }
     window.addEventListener('hashchange', syncRoute)
@@ -106,6 +120,8 @@ function AppContent() {
     // 只比较 hash 会走进"已在该路由"分支，homeRoute 永远翻不过来。
     const nextHash = mode === 'accounts'
       ? `/settings/${section || settingsSection}`
+      : mode === 'ai'
+        ? '/ai'
       : mode === 'favorites'
         ? '/favorites/local'
         : mode === 'history'
@@ -120,11 +136,31 @@ function AppContent() {
       setViewMode(route.view)
       setSettingsSection(route.settings)
       setFavoritesSection(route.favorites)
+      setAiConvId(route.aiConvId)
       setHomeRoute(route.home)
     } else {
       window.location.hash = nextHash
     }
   }
+
+  const openAiMode = useCallback(() => {
+    window.location.hash = '/ai'
+  }, [])
+
+  const askAiFromHome = useCallback((question: string, platforms: PlatformSlug[]) => {
+    const id = ++pendingAiSeq.current
+    setPendingAiPrompt({ id, question, platforms })
+    window.location.hash = '/ai'
+  }, [])
+
+  const selectAiConversation = useCallback((convId: string | null) => {
+    const targetHash = convId ? `#/ai/${convId}` : '#/ai'
+    if (window.location.hash !== targetHash) {
+      window.location.hash = convId ? `/ai/${convId}` : '/ai'
+    } else {
+      setAiConvId(convId)
+    }
+  }, [])
 
   const showSearchResultsRoute = () => {
     setHomeRoute(false)
@@ -168,11 +204,20 @@ function AppContent() {
             {!onboarding.preferenceSaved && <p role="status" className="guide-storage-warning">{t("onboarding.storageUnavailable")}</p>}
             {/* 引导高亮按实际坐标定位，期间不对搜索容器做位移。 */}
             {(searchVisited || viewMode === 'search') && <div hidden={viewMode !== 'search'} className={onboarding.step === null && animatedView === 'search' && viewMode === 'search' ? 'app-page-enter' : undefined}>
-              <SearchPage active={viewMode === 'search'} homeRequested={homeRoute} onViewChange={rememberSearchView} onSearchStarted={showSearchResultsRoute} onNavigateAccounts={() => navigate('accounts', 'accounts')} />
+              <SearchPage active={viewMode === 'search'} homeRequested={homeRoute} onViewChange={rememberSearchView} onSearchStarted={showSearchResultsRoute} onNavigateAccounts={() => navigate('accounts', 'accounts')} onAskAi={askAiFromHome} onOpenAiMode={openAiMode} />
             </div>}
             <Suspense fallback={<PageLoading />}>
               {viewMode !== 'accounts' && viewMode !== 'search' && <div key={viewMode} className={animatedView === viewMode ? 'app-page-enter' : undefined}>
-                {viewMode === 'favorites' ? (
+                {viewMode === 'ai' ? (
+                  <AiModePage
+                    conversationId={aiConvId}
+                    pendingPrompt={pendingAiPrompt}
+                    onConsumePendingPrompt={() => setPendingAiPrompt(null)}
+                    onSelectConversation={selectAiConversation}
+                    onBackHome={() => { lastSearchHome.current = true; navigate('search') }}
+                    onOpenAiSettings={() => navigate('accounts', 'ai')}
+                  />
+                ) : viewMode === 'favorites' ? (
                   <FavoritesPage activeTab={favoritesSection} onTabChange={changeFavoritesSection} onNavigateAccounts={() => navigate('accounts', 'accounts')} />
                 ) : viewMode === 'help' ? (
                   <HelpPage onShowDisclaimer={handleShowDisclaimer} onStartGuide={() => onboarding.goTo(0)} />

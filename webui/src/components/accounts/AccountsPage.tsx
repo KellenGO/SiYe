@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import axios from "axios";
 import { toast } from "sonner";
 import { useQueryClient } from "@tanstack/react-query";
-import { Check, Loader2, RefreshCw, Trash2, ExternalLink, Plug, ShieldCheck, ChevronDown, ChevronRight, Palette, SlidersHorizontal, UserRound, QrCode } from "lucide-react";
+import { Check, Loader2, RefreshCw, Trash2, ExternalLink, Plug, ShieldCheck, ChevronDown, ChevronRight, Palette, SlidersHorizontal, Sparkles, UserRound, QrCode } from "lucide-react";
 import { PLATFORM_LABELS, PLATFORM_COLORS } from "@/types/search";
 import type { PlatformSlug } from "@/types/search";
 import { invalidateAccounts, useAccounts } from "@/hooks/useAccounts";
@@ -54,6 +54,7 @@ import {
 import type { SettingsSection } from "@/components/layout/Header";
 import { SearchSettings } from "./SearchSettings";
 import { AppearanceSettings } from "./AppearanceSettings";
+import { AiSettings } from "./AiSettings";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 
 const API_BASE = ACCOUNTS_API_BASE;
@@ -556,11 +557,13 @@ export function AccountsPage({ activeSection, onSectionChange, onNavigateHelp }:
           {settingsIndicator && <span className="settings-nav-indicator" aria-hidden="true" style={{ width: settingsIndicator.width, height: settingsIndicator.height, transform: `translate(${settingsIndicator.left}px, ${settingsIndicator.top}px)` }} />}
           <button type="button" className={activeSection === "search" ? "active" : ""} data-indicator-active={activeSection === "search"} onClick={() => onSectionChange("search")}><SlidersHorizontal />搜索设置</button>
           <button type="button" className={activeSection === "accounts" ? "active" : ""} data-indicator-active={activeSection === "accounts"} onClick={() => onSectionChange("accounts")}><UserRound />账号与登录</button>
+          <button type="button" className={activeSection === "ai" ? "active" : ""} data-indicator-active={activeSection === "ai"} onClick={() => onSectionChange("ai")}><Sparkles />AI 模型</button>
           <button type="button" className={activeSection === "appearance" ? "active" : ""} data-indicator-active={activeSection === "appearance"} onClick={() => onSectionChange("appearance")}><Palette />外观与首页</button>
-          <p className="aside-note">让工具适应你的习惯。<br />设置保存在当前浏览器。</p>
+          <p className="aside-note">让工具适应你的习惯。<br />{activeSection === "ai" ? "密钥在本机加密保存。" : "设置保存在当前浏览器。"}</p>
         </aside>
 
         <div className="settings-content">
+          {activeSection === "ai" && <AiSettings />}
 
       {/* ── 搜索设置 ── */}
       {activeSection === "search" && <SearchSettings {...platformLimits} />}

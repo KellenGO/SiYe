@@ -1,0 +1,919 @@
+"""Core AI Mode orchestration: plan -> search -> select -> read -> stream answer."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import re
+import uuid
+from datetime import datetime, timezone
+from typing import Any, AsyncIterator, Awaitable, Callable, Dict, List, Optional, Tuple
+
+from aggregate_search.models import PLATFORM_SLUGS
+
+from .ai_config import AiConfig, ai_config
+from .ai_llm import chat_json, extract_json_object, stream_chat
+from .ai_store import AiStore
+from .material_contract import public_url
+
+logger = logging.getLogger(__name__)
+
+ALLOWED_PLATFORMS = tuple(PLATFORM_SLUGS)
+PLATFORM_NAMES = {
+    "xhs": "小红书",
+    "douyin": "抖音",
+    "bilibili": "B站",
+    "zhihu": "知乎",
+}
+
+MAX_QUERIES = 3
+MAX_SELECTED_SOURCES = 6
+MAX_SOURCE_CONTEXT_CHARS = 5500
+MAX_TOTAL_CONTEXT_CHARS = 32000
+MAX_RECENT_TURNS = 3
+MAX_RUN_CACHE = 20
+
+_FOLLOWUP_RE = re.compile(r"<!--\s*FOLLOWUPS\s*:\s*(\[.*?\])\s*-->\s*$", re.S)
+
+
+class AiConflictError(RuntimeError):
+    """Raised when an AI Mode run is already active."""
+
+
+class AiValidationError(ValueError):
+    """Raised for invalid user input or missing AI configuration."""
+
+
+def _now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _validate_platforms(platforms: List[str]) -> List[str]:
+    cleaned: List[str] = []
+    for p in platforms or []:
+        slug = str(p or "").strip().lower()
+        if slug not in ALLOWED_PLATFORMS:
+            raise AiValidationError(f"不支持的平台: {p}")
+        if slug not in cleaned:
+            cleaned.append(slug)
+    if not cleaned:
+        raise AiValidationError("请至少勾选一个平台")
+    return cleaned
+
+
+def _fallback_query(question: str) -> str:
+    cleaned = re.sub(r"[？?！!。,.，、；;：:\"'“”‘’()（）\[\]【】]", " ", question or "")
+    cleaned = re.sub(r"\s+", " ", cleaned).strip()
+    return (cleaned or (question or "").strip())[:32]
+
+
+def _engagement_score(item: Dict[str, Any]) -> int:
+    metrics = item.get("metrics") or {}
+    if not isinstance(metrics, dict):
+        return 0
+    return (
+        int(metrics.get("like_count") or 0)
+        + int(metrics.get("comment_count") or 0) * 2
+        + int(metrics.get("collect_count") or 0) * 2
+        + int(metrics.get("share_count") or 0) * 2
+        + int(metrics.get("view_count") or 0) // 200
+    )
+
+
+def _heuristic_select(candidates: List[Dict[str, Any]], limit: int = MAX_SELECTED_SOURCES) -> List[int]:
+    """Select top candidates round-robin across platforms ordered by engagement."""
+    by_platform: Dict[str, List[Tuple[int, int]]] = {}
+    for idx, item in enumerate(candidates):
+        p = str(item.get("platform") or "")
+        by_platform.setdefault(p, []).append((_engagement_score(item), idx))
+    for rows in by_platform.values():
+        rows.sort(key=lambda pair: pair[0], reverse=True)
+    selected: List[int] = []
+    platform_keys = list(by_platform.keys())
+    depth = 0
+    while len(selected) < limit:
+        added = False
+        for p in platform_keys:
+            rows = by_platform[p]
+            if depth < len(rows):
+                selected.append(rows[depth][1])
+                added = True
+                if len(selected) >= limit:
+                    break
+        if not added:
+            break
+        depth += 1
+    return selected
+
+
+def _format_material_context(source: Dict[str, Any], collected: Dict[str, Any]) -> Tuple[str, List[str]]:
+    """Build compact readable evidence text and list of populated sections."""
+    lines: List[str] = []
+    read_sections: List[str] = []
+
+    body = collected.get("body") or {}
+    body_text = (body.get("text") or "").strip()
+    if body_text:
+        read_sections.append("body")
+        lines.append(f"【正文】\n{body_text[:2400]}")
+    elif source.get("snippet"):
+        lines.append(f"【摘要】\n{str(source['snippet'])[:500]}")
+
+    ocr = collected.get("ocr") or {}
+    ocr_texts = [
+        f"图{row.get('image', idx)}: {str(row.get('text') or '').strip()}"
+        for idx, row in enumerate(ocr.get("entries") or [], 1)
+        if row.get("state") == "ok" and str(row.get("text") or "").strip()
+    ]
+    if ocr_texts:
+        read_sections.append("ocr")
+        lines.append("【图片文字】\n" + "\n".join(ocr_texts)[:1600])
+
+    subtitles = collected.get("subtitles") or {}
+    sub_entries = subtitles.get("entries") or []
+    chapters = (subtitles.get("metadata") or {}).get("chapters") or []
+    if sub_entries:
+        read_sections.append("subtitles")
+        sub_text = " ".join(str(row.get("text") or "").strip() for row in sub_entries if row.get("text"))
+        lines.append(f"【视频字幕】\n{sub_text[:1800]}")
+    elif chapters:
+        read_sections.append("chapters")
+        ch_lines = [
+            f"- {int(float(ch.get('start', 0)) // 60):02d}:{int(float(ch.get('start', 0)) % 60):02d} {ch.get('title', '')}"
+            for ch in chapters[:20]
+            if ch.get("title")
+        ]
+        if ch_lines:
+            lines.append("【视频章节】\n" + "\n".join(ch_lines)[:1000])
+
+    comments = collected.get("comments") or {}
+    comment_entries = comments.get("entries") or []
+    if comment_entries:
+        read_sections.append("comments")
+        c_lines: List[str] = []
+        for row in comment_entries[:20]:
+            text = str(row.get("text") or "").strip()
+            if not text:
+                continue
+            likes = row.get("like_count")
+            prefix = f"[赞{likes}] " if isinstance(likes, int) and likes > 0 else ""
+            indent = "  ↳ " if row.get("parent_id") else "- "
+            c_lines.append(f"{indent}{prefix}{text[:260]}")
+        if c_lines:
+            lines.append("【热门评论】\n" + "\n".join(c_lines)[:1800])
+
+    if not lines:
+        reasons = []
+        for sec_name, label in (("body", "正文"), ("comments", "评论")):
+            sec = collected.get(sec_name) or {}
+            if sec.get("reason"):
+                reasons.append(f"{label}: {sec['reason']}")
+        if reasons:
+            lines.append("【读取说明】" + "；".join(reasons))
+
+    combined = "\n\n".join(lines)[:MAX_SOURCE_CONTEXT_CHARS]
+    return combined, read_sections
+
+
+def _parse_answer_and_followups(raw_text: str) -> Tuple[str, List[str]]:
+    text = (raw_text or "").rstrip()
+    followups: List[str] = []
+    match = _FOLLOWUP_RE.search(text)
+    if match:
+        text = text[: match.start()].rstrip()
+        try:
+            parsed = json.loads(match.group(1))
+            if isinstance(parsed, list):
+                followups = [
+                    str(item).strip()[:60]
+                    for item in parsed
+                    if isinstance(item, str) and item.strip()
+                ][:3]
+        except ValueError:
+            followups = []
+    return text, followups
+
+
+class _FollowupStreamFilter:
+    """Suppress trailing `<!--FOLLOWUPS:...-->` comment chunks during SSE streaming."""
+
+    _MARKER_HEAD = "<!--"
+
+    def __init__(self) -> None:
+        self._buf = ""
+
+    def feed(self, chunk: str) -> str:
+        self._buf += chunk
+        idx = self._buf.find(self._MARKER_HEAD)
+        if idx == -1:
+            # Keep last 3 chars in case "<!--" spans chunk boundary.
+            if len(self._buf) <= 3:
+                return ""
+            emit = self._buf[:-3]
+            self._buf = self._buf[-3:]
+            return emit
+        emit = self._buf[:idx]
+        self._buf = self._buf[idx:]
+        # If this HTML comment is NOT FOLLOWUPS once we see enough chars, flush it.
+        if len(self._buf) > 16 and not self._buf.lstrip().startswith("<!--FOLLOWUPS") and not "<!--FOLLOWUPS".startswith(self._buf[:13]):
+            emit += self._buf
+            self._buf = ""
+        return emit
+
+    def flush(self) -> str:
+        rest = _FOLLOWUP_RE.sub("", self._buf)
+        self._buf = ""
+        return rest
+
+
+def _public_source(source: Dict[str, Any]) -> Dict[str, Any]:
+    return {k: v for k, v in source.items() if k != "context_text"}
+
+
+def _build_plan_messages(
+    question: str,
+    platforms: List[str],
+    prior_turns: List[Dict[str, Any]],
+    existing_sources: List[Dict[str, Any]],
+) -> List[Dict[str, str]]:
+    platform_str = "、".join(PLATFORM_NAMES.get(p, p) for p in platforms)
+    if not prior_turns or not existing_sources:
+        sys_msg = (
+            "你是四野社区搜索规划助手。用户会在小红书、抖音、B站、知乎上提问。"
+            "请把用户的自然语言问题拆解为 1 到 2 个（复杂对比类最多 3 个）最适合社区站内搜索的简洁短词。"
+            "只输出 JSON 对象：{\"queries\": [\"短词1\", ...], \"reason\": \"简短说明\"}。"
+            "检索词必须简短精准（2-12字），去掉口语废话和问号。"
+        )
+        user_msg = f"目标平台：{platform_str}\n用户问题：{question}"
+    else:
+        history_lines = []
+        for turn in prior_turns[-MAX_RECENT_TURNS:]:
+            ans = (turn.get("answer") or "")[:300]
+            history_lines.append(f"问：{turn.get('question', '')}\n答摘要：{ans}")
+        source_lines = [
+            f"[{s['ref']}] ({PLATFORM_NAMES.get(s['platform'], s['platform'])}) {s.get('title', '')}"
+            for s in existing_sources[:16]
+        ]
+        sys_msg = (
+            "你是四野社区搜索规划助手。用户在多轮追问中提出新问题。"
+            "判断已有资料是否足以回答：若足够，返回 {\"need_search\": false, \"queries\": [], \"reason\": \"已有资料可回答\"}；"
+            "若需要补充新信息或涉及新话题，返回 {\"need_search\": true, \"queries\": [\"短词1\", ...], \"reason\": \"需要补充搜索...\"}（1-2个简洁短词）。"
+            "只输出 JSON 对象。"
+        )
+        user_msg = (
+            f"目标平台：{platform_str}\n"
+            f"已有来源：\n" + "\n".join(source_lines) + "\n\n"
+            f"最近对话：\n" + "\n".join(history_lines) + "\n\n"
+            f"当前追问：{question}"
+        )
+    return [{"role": "system", "content": sys_msg}, {"role": "user", "content": user_msg}]
+
+
+def _build_select_messages(question: str, candidates: List[Dict[str, Any]], limit: int) -> List[Dict[str, str]]:
+    lines = []
+    for idx, item in enumerate(candidates[:40]):
+        p_name = PLATFORM_NAMES.get(item.get("platform", ""), item.get("platform", ""))
+        title = (item.get("title") or "").replace("\n", " ")[:70]
+        snippet = (item.get("snippet") or "").replace("\n", " ")[:90]
+        metrics = item.get("metrics") or {}
+        likes = metrics.get("like_count") or 0
+        comments = metrics.get("comment_count") or 0
+        lines.append(f"[{idx}] {p_name} | {title} | {snippet} (赞{likes}/评{comments})")
+    sys_msg = (
+        f"你是资料筛选助手。请从候选列表里选出最能回答用户问题的最多 {limit} 条高质量内容。"
+        "优先选信息量大、真实经验多、避坑测评类和不同平台视角的帖子，避开纯水帖或无关广告。"
+        "只输出 JSON 对象：{\"selected\": [编号1, 编号2, ...]}。"
+    )
+    user_msg = f"用户问题：{question}\n\n候选列表：\n" + "\n".join(lines)
+    return [{"role": "system", "content": sys_msg}, {"role": "user", "content": user_msg}]
+
+
+def _build_answer_messages(
+    question: str,
+    platforms: List[str],
+    prior_turns: List[Dict[str, Any]],
+    sources: List[Dict[str, Any]],
+    platform_notes: List[str],
+) -> List[Dict[str, str]]:
+    platform_str = "、".join(PLATFORM_NAMES.get(p, p) for p in platforms)
+    sys_msg = (
+        f"你是四野的 AI 助手（定位类似小红书“点点”，覆盖{platform_str}四个社区平台）。\n"
+        "请严格依据下方提供的社区来源内容（正文、热门评论、视频字幕/章节、图片文字）回答用户问题：\n"
+        "1. 像靠谱的朋友整理真实攻略/口碑一样自然作答，直接给结论、重点对比和可落地的建议；\n"
+        "2. 高度重视【热门评论】里的反转、吐槽和避坑提示，有争议时直说不同声音；\n"
+        "3. 在关键观点或具体经验后使用 [S1]、[S2] 标注引用来源编号（必须与来源清单完全一致，严禁编造未出现的编号或未读内容）；\n"
+        "4. 若某些平台未返回结果或资料有限，简短如实说明即可，不要硬凑；\n"
+        "5. 默认使用简体中文，结构清晰（适度使用小标题、加粗和条目列表）；\n"
+        "6. 在完整回答的最末尾另起一行附上 2 到 3 个用户最可能继续追问的问题，严格使用格式：\n"
+        "<!--FOLLOWUPS:[\"追问1\",\"追问2\",\"追问3\"]-->"
+    )
+    messages: List[Dict[str, str]] = [{"role": "system", "content": sys_msg}]
+
+    for turn in prior_turns[-MAX_RECENT_TURNS:]:
+        q = (turn.get("question") or "").strip()
+        a = (turn.get("answer") or "").strip()
+        if q:
+            messages.append({"role": "user", "content": q})
+        if a:
+            if len(a) > 2200:
+                a = a[:1400] + "\n…（前文略）…\n" + a[-600:]
+            messages.append({"role": "assistant", "content": a})
+
+    evidence_blocks: List[str] = []
+    used_chars = 0
+    for src in sources:
+        ctx = (src.get("context_text") or "").strip()
+        if not ctx:
+            ctx = f"【摘要】{src.get('snippet') or '暂无正文'}"
+        header = (
+            f"=== [{src['ref']}] ({PLATFORM_NAMES.get(src['platform'], src['platform'])}) "
+            f"{src.get('title') or '无标题'} | 作者: {src.get('author') or '未知'} ==="
+        )
+        block = f"{header}\n{ctx}"
+        if used_chars + len(block) > MAX_TOTAL_CONTEXT_CHARS and evidence_blocks:
+            break
+        evidence_blocks.append(block)
+        used_chars += len(block)
+
+    notes_block = ("\n检索说明：" + "；".join(platform_notes)) if platform_notes else ""
+    user_payload = (
+        f"以下是本轮参考的社区资料：\n\n"
+        + ("\n\n".join(evidence_blocks) if evidence_blocks else "（暂无已读取来源）")
+        + f"{notes_block}\n\n用户当前问题：{question}"
+    )
+    messages.append({"role": "user", "content": user_payload})
+    return messages
+
+
+class AiModeService:
+    """In-memory run coordinator + persistent conversation orchestration for AI Mode."""
+
+    def __init__(
+        self,
+        config: Optional[AiConfig] = None,
+        store: Optional[AiStore] = None,
+        search_fn: Optional[Callable[[str, List[str], asyncio.Event], Awaitable[Dict[str, Any]]]] = None,
+        collect_fn: Optional[
+            Callable[[List[Dict[str, Any]], Callable[[Dict[str, Any], Dict[str, Any]], Awaitable[None]], asyncio.Event], Awaitable[None]]
+        ] = None,
+        llm_json_fn: Optional[Callable[[Dict[str, str], List[Dict[str, str]]], Awaitable[Dict[str, Any]]]] = None,
+        llm_stream_fn: Optional[
+            Callable[[Dict[str, str], List[Dict[str, str]], Callable[[str], Awaitable[None]], asyncio.Event], Awaitable[str]]
+        ] = None,
+    ) -> None:
+        self.config = config or ai_config
+        self.store = store or AiStore()
+        self._search_fn = search_fn or self._default_search
+        self._collect_fn = collect_fn or self._default_collect
+        self._llm_json_fn = llm_json_fn or (lambda creds, msgs: chat_json(creds, msgs))
+        self._llm_stream_fn = llm_stream_fn or (
+            lambda creds, msgs, on_delta, cancel_ev: stream_chat(creds, msgs, on_delta, cancel_event=cancel_ev)
+        )
+        self._lock = asyncio.Lock()
+        self._runs: Dict[str, Dict[str, Any]] = {}
+        self._run_order: List[str] = []
+        self._active_run_id: Optional[str] = None
+        self._subscribers: Dict[str, List[asyncio.Queue]] = {}
+
+    def _trim_runs(self) -> None:
+        while len(self._run_order) > MAX_RUN_CACHE:
+            oldest = self._run_order[0]
+            if oldest == self._active_run_id:
+                break
+            self._run_order.pop(0)
+            self._runs.pop(oldest, None)
+            self._subscribers.pop(oldest, None)
+
+    def _broadcast(self, run_id: str, event: Dict[str, Any]) -> None:
+        for queue in list(self._subscribers.get(run_id, [])):
+            queue.put_nowait(event)
+
+    @staticmethod
+    def _run_snapshot(run: Dict[str, Any]) -> Dict[str, Any]:
+        return {
+            "run_id": run["run_id"],
+            "conversation_id": run["conversation_id"],
+            "turn_id": run["turn_id"],
+            "question": run["question"],
+            "platforms": list(run["platforms"]),
+            "status": run["status"],
+            "queries": list(run["queries"]),
+            "steps": [dict(s) for s in run["steps"]],
+            "sources": [_public_source(s) for s in run["sources"]],
+            "answer": run["answer"],
+            "followups": list(run["followups"]),
+            "error": run["error"],
+            "created_at": run["created_at"],
+            "completed_at": run["completed_at"],
+        }
+
+    def get_run(self, run_id: str) -> Optional[Dict[str, Any]]:
+        run = self._runs.get(run_id)
+        return self._run_snapshot(run) if run else None
+
+    async def subscribe(self, run_id: str) -> AsyncIterator[Dict[str, Any]]:
+        run = self._runs.get(run_id)
+        if run is None:
+            return
+        queue: asyncio.Queue = asyncio.Queue()
+        self._subscribers.setdefault(run_id, []).append(queue)
+        try:
+            yield {"type": "snapshot", "run": self._run_snapshot(run)}
+            if run["status"] in {"completed", "failed", "cancelled"}:
+                return
+            while True:
+                event = await queue.get()
+                yield event
+                if event.get("type") in {"done", "error", "cancelled"}:
+                    return
+        finally:
+            subs = self._subscribers.get(run_id)
+            if subs and queue in subs:
+                subs.remove(queue)
+
+    async def _default_search(self, keyword: str, platforms: List[str], cancel_event: asyncio.Event) -> Dict[str, Any]:
+        from ..schemas.search import SearchJobRequestSchema
+        from .search_job_manager import JobConflictError, search_job_manager
+
+        req = SearchJobRequestSchema(
+            keyword=keyword,
+            platforms=platforms,  # type: ignore[arg-type]
+            limit_per_platform=10,
+            bypass_cache=False,
+        )
+        try:
+            job = await search_job_manager.create_job(req)
+        except JobConflictError:
+            raise AiConflictError("当前有搜索任务正在运行，请稍后再试") from None
+
+        job_id = job.job_id
+        try:
+            while job.overall not in {"completed", "partial", "failed", "cancelled"}:
+                if cancel_event.is_set():
+                    await search_job_manager.cancel_job(job_id)
+                    raise asyncio.CancelledError()
+                updated = await search_job_manager.get_job(job_id, after_revision=job.revision, wait_seconds=2.0)
+                if updated is None:
+                    break
+                job = updated
+        except asyncio.CancelledError:
+            await search_job_manager.cancel_job(job_id)
+            raise
+
+        results = [r.model_dump() if hasattr(r, "model_dump") else dict(r) for r in (job.results or [])]
+        platforms_info = {
+            p: (info.model_dump() if hasattr(info, "model_dump") else dict(info))
+            for p, info in (job.platforms or {}).items()
+        }
+        return {"results": results, "platforms": platforms_info}
+
+    async def _default_collect(
+        self,
+        selected: List[Dict[str, Any]],
+        on_item: Callable[[Dict[str, Any], Dict[str, Any]], Awaitable[None]],
+        cancel_event: asyncio.Event,
+    ) -> None:
+        from .accounts import ensure_session_snapshot
+        from .platform_materials import MaterialCollector, body_from_reading
+        from .reading import reading_service
+        from .search_job_manager import search_job_manager
+
+        platforms = list(dict.fromkeys(str(item.get("platform") or "") for item in selected if item.get("platform")))
+        for platform in platforms:
+            await search_job_manager.stop_platform_worker(platform)
+
+        sessions: Dict[str, Dict[str, str]] = {}
+        session_errors: Dict[str, Dict[str, Any]] = {}
+        for platform in platforms:
+            try:
+                snap = await ensure_session_snapshot(platform, raise_on_error=True)
+                if snap:
+                    sessions[platform] = snap
+            except Exception as err:
+                session_errors[platform] = {"code": getattr(err, "safe_code", "session_expired")}
+
+        collector = MaterialCollector(
+            sessions=sessions,
+            session_errors=session_errors,
+            comment_limit=25,
+            max_ocr_images=12,
+        )
+
+        # Group by platform: different platforms run in parallel, same platform runs serially.
+        grouped: Dict[str, List[Dict[str, Any]]] = {}
+        for item in selected:
+            grouped.setdefault(str(item.get("platform") or ""), []).append(item)
+
+        async def collect_platform_group(items: List[Dict[str, Any]]) -> None:
+            for item in items:
+                if cancel_event.is_set():
+                    raise asyncio.CancelledError()
+                key = f"{item['platform']}|{item['content_id']}"
+                previous = None
+                if item["platform"] == "zhihu" and item.get("content_type") in {"answer", "article"}:
+                    try:
+                        cached = reading_service.cached_zhihu_body(
+                            item["content_type"], str(item["content_id"]), item.get("url") or ""
+                        )
+                        if cached:
+                            from .platform_materials import material as make_material
+                            previous = make_material({"key": key, "result": item})
+                            previous["body"] = body_from_reading(cached, "search_cache")
+                    except Exception:
+                        previous = None
+                collected = await collector.collect({"key": key, "result": item}, previous=previous)
+                await on_item(item, collected)
+
+        try:
+            await asyncio.gather(*(collect_platform_group(rows) for rows in grouped.values()))
+        finally:
+            await collector.close()
+
+    def _set_step(self, run: Dict[str, Any], key: str, label: str, status: str, detail: str = "") -> None:
+        steps = run["steps"]
+        existing = next((s for s in steps if s["key"] == key), None)
+        if existing is None:
+            existing = {"key": key, "label": label, "status": status, "detail": detail}
+            steps.append(existing)
+        else:
+            existing["label"] = label
+            existing["status"] = status
+            if detail:
+                existing["detail"] = detail
+        self._broadcast(run["run_id"], {"type": "step", "step": dict(existing), "steps": [dict(s) for s in steps]})
+
+    async def start_ask(
+        self,
+        question: str,
+        platforms: List[str],
+        conversation_id: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        q = (question or "").strip()
+        if not q:
+            raise AiValidationError("请输入你想了解的问题")
+        if len(q) > 500:
+            raise AiValidationError("问题请控制在 500 字以内")
+        cleaned_platforms = _validate_platforms(platforms)
+
+        try:
+            creds = self.config.credentials()
+        except ValueError as err:
+            raise AiValidationError(str(err)) from None
+
+        async with self._lock:
+            if self._active_run_id is not None:
+                active = self._runs.get(self._active_run_id)
+                if active and active["status"] == "running":
+                    raise AiConflictError("AI 模式正在回答上一条问题，请等待完成或先停止")
+
+            if conversation_id:
+                conv = self.store.get_conversation(conversation_id)
+                if conv is None:
+                    raise AiValidationError("找不到对应的历史对话")
+                conv["platforms"] = cleaned_platforms
+            else:
+                conv = self.store.new_conversation(title=q, platforms=cleaned_platforms)
+
+            turn_id = uuid.uuid4().hex[:12]
+            run_id = uuid.uuid4().hex[:16]
+            now = _now_iso()
+            turn = {
+                "id": turn_id,
+                "question": q,
+                "platforms": cleaned_platforms,
+                "status": "running",
+                "queries": [],
+                "steps": [],
+                "source_refs": [],
+                "answer": "",
+                "followups": [],
+                "error": None,
+                "created_at": now,
+                "completed_at": None,
+            }
+            conv.setdefault("turns", []).append(turn)
+            self.store.save_conversation(conv)
+
+            cancel_event = asyncio.Event()
+            run: Dict[str, Any] = {
+                "run_id": run_id,
+                "conversation_id": conv["id"],
+                "turn_id": turn_id,
+                "question": q,
+                "platforms": cleaned_platforms,
+                "status": "running",
+                "queries": [],
+                "steps": [],
+                "sources": list(conv.get("sources") or []),
+                "answer": "",
+                "followups": [],
+                "error": None,
+                "created_at": now,
+                "completed_at": None,
+                "cancel_event": cancel_event,
+                "task": None,
+            }
+            self._runs[run_id] = run
+            self._run_order.append(run_id)
+            self._active_run_id = run_id
+            self._trim_runs()
+
+            task = asyncio.create_task(self._execute_run(run, conv, turn, creds))
+            run["task"] = task
+            return self._run_snapshot(run)
+
+    async def retry_turn(self, conversation_id: str, turn_id: str) -> Dict[str, Any]:
+        conv = self.store.get_conversation(conversation_id)
+        if conv is None:
+            raise AiValidationError("找不到对应的历史对话")
+        turns = conv.get("turns") or []
+        idx = next((i for i, t in enumerate(turns) if t.get("id") == turn_id), None)
+        if idx is None:
+            raise AiValidationError("找不到要重试的问答轮次")
+        target = turns[idx]
+        question = str(target.get("question") or "").strip()
+        platforms = list(target.get("platforms") or conv.get("platforms") or [])
+        # Drop the failed/cancelled target turn and any subsequent turns before re-running.
+        conv["turns"] = turns[:idx]
+        self.store.save_conversation(conv)
+        return await self.start_ask(question=question, platforms=platforms, conversation_id=conversation_id)
+
+    async def cancel_run(self, run_id: str) -> bool:
+        run = self._runs.get(run_id)
+        if run is None or run["status"] != "running":
+            return False
+        run["cancel_event"].set()
+        task: Optional[asyncio.Task] = run.get("task")
+        if task is not None and not task.done():
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+        return True
+
+    async def cleanup(self) -> None:
+        run_id = self._active_run_id
+        if run_id:
+            await self.cancel_run(run_id)
+
+    async def _execute_run(
+        self,
+        run: Dict[str, Any],
+        conv: Dict[str, Any],
+        turn: Dict[str, Any],
+        creds: Dict[str, str],
+    ) -> None:
+        cancel_event: asyncio.Event = run["cancel_event"]
+        run_id = run["run_id"]
+        prior_turns = [t for t in (conv.get("turns") or []) if t.get("id") != turn["id"] and t.get("status") == "completed"]
+        existing_sources: List[Dict[str, Any]] = list(conv.get("sources") or [])
+        platform_notes: List[str] = []
+
+        try:
+            # 1. Plan queries
+            self._set_step(run, "plan", "理解问题并拆解检索词", "running")
+            plan_msgs = _build_plan_messages(turn["question"], turn["platforms"], prior_turns, existing_sources)
+            plan_res: Dict[str, Any] = {}
+            try:
+                plan_res = await self._llm_json_fn(creds, plan_msgs)
+            except Exception as err:
+                logger.warning("AI Mode plan fallback due to error: %s", type(err).__name__)
+
+            if cancel_event.is_set():
+                raise asyncio.CancelledError()
+
+            need_search = True
+            if prior_turns and existing_sources and plan_res.get("need_search") is False:
+                need_search = False
+
+            raw_queries = plan_res.get("queries") if isinstance(plan_res.get("queries"), list) else []
+            queries: List[str] = []
+            for item in raw_queries:
+                q_str = str(item or "").strip()[:40]
+                if q_str and q_str not in queries:
+                    queries.append(q_str)
+                if len(queries) >= MAX_QUERIES:
+                    break
+            if need_search and not queries:
+                queries = [_fallback_query(turn["question"])]
+
+            run["queries"] = list(queries)
+            turn["queries"] = list(queries)
+            plan_detail = "直接基于已有资料回答" if not need_search else "检索词：" + "、".join(queries)
+            self._set_step(run, "plan", "理解问题并拆解检索词", "completed", plan_detail)
+
+            newly_added_refs: List[str] = []
+            if need_search:
+                # 2. Search selected platforms
+                self._set_step(
+                    run,
+                    "search",
+                    "搜索勾选的平台",
+                    "running",
+                    "、".join(PLATFORM_NAMES.get(p, p) for p in turn["platforms"]),
+                )
+                candidates_map: Dict[Tuple[str, str], Dict[str, Any]] = {}
+                seen_existing = {(s["platform"], str(s["content_id"])) for s in existing_sources}
+                platform_status_summary: Dict[str, str] = {}
+
+                for q_word in queries:
+                    if cancel_event.is_set():
+                        raise asyncio.CancelledError()
+                    res = await self._search_fn(q_word, turn["platforms"], cancel_event)
+                    for p, p_info in (res.get("platforms") or {}).items():
+                        status = str((p_info or {}).get("status") or "")
+                        if status == "succeeded" or p not in platform_status_summary:
+                            platform_status_summary[p] = status
+                    for row in res.get("results") or []:
+                        p = str(row.get("platform") or "")
+                        cid = str(row.get("content_id") or "")
+                        if not p or not cid:
+                            continue
+                        key = (p, cid)
+                        if key not in candidates_map:
+                            candidates_map[key] = row
+
+                for p, st in platform_status_summary.items():
+                    p_name = PLATFORM_NAMES.get(p, p)
+                    if st == "login_required":
+                        platform_notes.append(f"{p_name}未登录，未能检索该平台")
+                    elif st == "rate_limited":
+                        platform_notes.append(f"{p_name}暂时受限，未能完整检索")
+                    elif st in {"failed", "timed_out"}:
+                        platform_notes.append(f"{p_name}检索暂时失败")
+
+                fresh_candidates = [item for key, item in candidates_map.items() if key not in seen_existing]
+                all_candidates = fresh_candidates or list(candidates_map.values())
+                self._set_step(
+                    run,
+                    "search",
+                    "搜索勾选的平台",
+                    "completed",
+                    f"共发现 {len(candidates_map)} 条候选内容",
+                )
+
+                if not all_candidates:
+                    if not existing_sources:
+                        note_suffix = f"（{'；'.join(platform_notes)}）" if platform_notes else ""
+                        raise ValueError(f"勾选的平台没有搜到可用内容{note_suffix}，建议检查平台登录状态或换个问法")
+                    platform_notes.append("本轮补充搜索未命中新内容，继续参考前文资料")
+                else:
+                    # 3. Select high-value posts
+                    if len(all_candidates) <= MAX_SELECTED_SOURCES:
+                        selected = list(all_candidates)
+                    else:
+                        self._set_step(run, "select", "筛选高价值内容", "running")
+                        sel_indices: List[int] = []
+                        try:
+                            sel_res = await self._llm_json_fn(
+                                creds,
+                                _build_select_messages(turn["question"], all_candidates, MAX_SELECTED_SOURCES),
+                            )
+                            raw_sel = sel_res.get("selected") if isinstance(sel_res.get("selected"), list) else []
+                            for val in raw_sel:
+                                if isinstance(val, int) and 0 <= val < len(all_candidates) and val not in sel_indices:
+                                    sel_indices.append(val)
+                                if len(sel_indices) >= MAX_SELECTED_SOURCES:
+                                    break
+                        except Exception:
+                            sel_indices = []
+                        if not sel_indices:
+                            sel_indices = _heuristic_select(all_candidates, MAX_SELECTED_SOURCES)
+                        selected = [all_candidates[i] for i in sel_indices]
+                        self._set_step(run, "select", "筛选高价值内容", "completed", f"已精选 {len(selected)} 条")
+
+                    # 4. Deep-read正文/热评/字幕/OCR
+                    self._set_step(run, "read", "深读正文、热评与字幕", "running", f"0/{len(selected)}")
+                    read_lock = asyncio.Lock()
+                    read_done = 0
+
+                    async def on_material_ready(item: Dict[str, Any], collected: Dict[str, Any]) -> None:
+                        nonlocal read_done
+                        async with read_lock:
+                            read_done += 1
+                            existing = next(
+                                (
+                                    s
+                                    for s in existing_sources
+                                    if s["platform"] == item["platform"] and str(s["content_id"]) == str(item["content_id"])
+                                ),
+                                None,
+                            )
+                            context_text, read_sections = _format_material_context(item, collected)
+                            if existing is not None:
+                                if context_text:
+                                    existing["context_text"] = context_text
+                                    existing["read_sections"] = read_sections
+                                ref = existing["ref"]
+                            else:
+                                ref = f"S{len(existing_sources) + 1}"
+                                source_record = {
+                                    "ref": ref,
+                                    "platform": item["platform"],
+                                    "content_id": str(item["content_id"]),
+                                    "content_type": item.get("content_type") or "note",
+                                    "title": item.get("title") or "无标题",
+                                    "author": item.get("author") or "",
+                                    "url": public_url(item.get("url") or ""),
+                                    "snippet": item.get("snippet") or "",
+                                    "cover_url": item.get("cover_url"),
+                                    "metrics": item.get("metrics") or {},
+                                    "read_sections": read_sections,
+                                    "context_text": context_text,
+                                    "result": item,
+                                }
+                                existing_sources.append(source_record)
+                            if ref not in newly_added_refs:
+                                newly_added_refs.append(ref)
+                            run["sources"] = list(existing_sources)
+                            self._broadcast(
+                                run_id,
+                                {
+                                    "type": "sources",
+                                    "sources": [_public_source(s) for s in existing_sources],
+                                    "progress": f"{read_done}/{len(selected)}",
+                                },
+                            )
+                            self._set_step(run, "read", "深读正文、热评与字幕", "running", f"{read_done}/{len(selected)}")
+
+                    await self._collect_fn(selected, on_material_ready, cancel_event)
+                    self._set_step(run, "read", "深读正文、热评与字幕", "completed", f"已读取 {len(selected)} 条资料")
+
+            conv["sources"] = list(existing_sources)
+            turn["source_refs"] = newly_added_refs or [s["ref"] for s in existing_sources]
+
+            # 5. Stream answer
+            self._set_step(run, "answer", "综合整理并生成回答", "running")
+            answer_msgs = _build_answer_messages(
+                turn["question"],
+                turn["platforms"],
+                prior_turns,
+                existing_sources,
+                platform_notes,
+            )
+            stream_filter = _FollowupStreamFilter()
+
+            async def handle_delta(chunk: str) -> None:
+                visible = stream_filter.feed(chunk)
+                if visible:
+                    run["answer"] += visible
+                    self._broadcast(run_id, {"type": "delta", "delta": visible})
+
+            raw_full = await self._llm_stream_fn(creds, answer_msgs, handle_delta, cancel_event)
+            tail = stream_filter.flush()
+            if tail:
+                run["answer"] += tail
+                self._broadcast(run_id, {"type": "delta", "delta": tail})
+
+            clean_answer, followups = _parse_answer_and_followups(raw_full)
+            if not clean_answer:
+                clean_answer = run["answer"].strip()
+            run["answer"] = clean_answer
+            run["followups"] = followups
+            run["status"] = "completed"
+            run["completed_at"] = _now_iso()
+            self._set_step(run, "answer", "综合整理并生成回答", "completed")
+
+            turn["answer"] = clean_answer
+            turn["followups"] = followups
+            turn["steps"] = [dict(s) for s in run["steps"]]
+            turn["status"] = "completed"
+            turn["completed_at"] = run["completed_at"]
+            self.store.save_conversation(conv)
+
+            self._broadcast(run_id, {"type": "done", "run": self._run_snapshot(run)})
+        except asyncio.CancelledError:
+            run["status"] = "cancelled"
+            run["completed_at"] = _now_iso()
+            for step in run["steps"]:
+                if step["status"] == "running":
+                    step["status"] = "cancelled"
+            conv["sources"] = list(existing_sources)
+            turn["answer"] = run["answer"]
+            turn["steps"] = [dict(s) for s in run["steps"]]
+            turn["status"] = "cancelled"
+            turn["completed_at"] = run["completed_at"]
+            self.store.save_conversation(conv)
+            self._broadcast(run_id, {"type": "cancelled", "run": self._run_snapshot(run)})
+        except Exception as err:
+            message = str(err) if isinstance(err, ValueError) else "AI 模式处理未能完成，请稍后重试"
+            run["status"] = "failed"
+            run["error"] = message
+            run["completed_at"] = _now_iso()
+            for step in run["steps"]:
+                if step["status"] == "running":
+                    step["status"] = "failed"
+            conv["sources"] = list(existing_sources)
+            turn["answer"] = run["answer"]
+            turn["steps"] = [dict(s) for s in run["steps"]]
+            turn["error"] = message
+            turn["status"] = "failed"
+            turn["completed_at"] = run["completed_at"]
+            self.store.save_conversation(conv)
+            self._broadcast(run_id, {"type": "error", "message": message, "run": self._run_snapshot(run)})
+        finally:
+            async with self._lock:
+                if self._active_run_id == run_id:
+                    self._active_run_id = None
+
+
+ai_mode_service = AiModeService()

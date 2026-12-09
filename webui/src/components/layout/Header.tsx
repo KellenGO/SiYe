@@ -24,8 +24,8 @@ import { useSlidingIndicator } from '@/hooks/useSlidingIndicator'
 
 const PLATFORM_ORDER = PLATFORM_SLUGS
 
-export type ViewMode = 'search' | 'favorites' | 'history' | 'accounts' | 'help'
-export type SettingsSection = 'search' | 'accounts' | 'appearance'
+export type ViewMode = 'search' | 'ai' | 'favorites' | 'history' | 'accounts' | 'help'
+export type SettingsSection = 'search' | 'accounts' | 'ai' | 'appearance'
 
 interface HeaderProps {
   viewMode: ViewMode

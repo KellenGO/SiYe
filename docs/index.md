@@ -5,6 +5,7 @@
 
 | 功能 | 文档 | 主要代码入口 |
 |---|---|---|
+| 核心 AI 模式（搜索框右置入口 + 四平台流式直答与对话） | [features/ai-mode.md](features/ai-mode.md) | `api/services/ai_mode.py`、`api/routers/ai.py`、`webui/src/components/ai/AiModePage.tsx`、`webui/src/components/accounts/AiSettings.tsx` |
 | 站内阅读、知乎问题与多回答、视频播放及评论 | [features/content-reading.md](features/content-reading.md) | `api/services/reading.py`、`webui/src/components/reading/ReadingBody.tsx`、`webui/src/lib/zhihuQuestions.ts` |
 | 小红书图片文字 OCR（本地中文识别 + 多图缓存与分区读取） | [features/image-ocr.md](features/image-ocr.md) | `api/services/research_ocr.py`、`scripts/research_ocr_worker.ps1` |
 | 主要页面与内容视图切换动效 | [features/interface-transitions.md](features/interface-transitions.md) | `webui/src/App.tsx`、`webui/src/hooks/useSlidingIndicator.ts`、`webui/src/components/search/ResultTabs.tsx`、`webui/src/components/accounts/AccountsPage.tsx` |

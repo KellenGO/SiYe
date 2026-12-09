@@ -21,6 +21,8 @@ interface SearchPageProps {
   onViewChange?: (home: boolean) => void;
   onSearchStarted?: () => void;
   onNavigateAccounts?: () => void;
+  onAskAi?: (question: string, platforms: PlatformSlug[]) => void;
+  onOpenAiMode?: () => void;
 }
 
 /** 这些状态都算"这个平台这次没搜到"：失败就自动取消勾选，并弹一次顶部提示。
@@ -55,7 +57,7 @@ function rememberHandledFailure(jobId: string, platform: string): void {
  * 业务状态逻辑原样保留：快照 / 单平台重试合并 / 取消 /
  * 历史 / 任务恢复 —— 本组件只改布局与视觉。
  */
-export function SearchPage({ active = true, homeRequested = false, onViewChange, onSearchStarted, onNavigateAccounts }: SearchPageProps) {
+export function SearchPage({ active = true, homeRequested = false, onViewChange, onSearchStarted, onNavigateAccounts, onAskAi, onOpenAiMode }: SearchPageProps) {
   const { t } = useTranslation();
   const library = useBookmarks();
   const homePreferences = useHomePreferencesStore();
@@ -291,6 +293,8 @@ export function SearchPage({ active = true, homeRequested = false, onViewChange,
           // **只在结果页出现**：首页那排平台只用来勾选搜索范围，不提供单独重搜。
           onPlatformFetch={!isHome && displayJobResponse ? handleFetchPlatform : undefined}
           fetchingPlatform={retryingPlatform}
+          onAskAi={onAskAi}
+          onOpenAiMode={onOpenAiMode}
         />
       </div>
 

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useReducer, useRef, useState, FormEvent, Dispatch, SetStateAction } from "react";
-import { ArrowRight, Search, Loader2, X, RotateCcw } from "lucide-react";
+import { ArrowRight, Search, Loader2, X, RotateCcw, Sparkles } from "lucide-react";
 import type { PlatformSlug } from "@/types/search";
 import { PLATFORM_LABELS, PLATFORM_COLORS } from "@/types/search";
 import type { SearchHistoryItem } from "@/lib/searchExperience";
@@ -38,6 +38,9 @@ interface SearchBarProps {
   onPlatformFetch?: (platform: PlatformSlug) => void;
   /** 正在单独获取的平台（显示转圈）。 */
   fetchingPlatform?: PlatformSlug | null;
+  /** 仅首页右侧「AI 模式」按钮回调（框内有字时直接提问，无字时打开 AI 模式页面）。 */
+  onAskAi?: (question: string, platforms: PlatformSlug[]) => void;
+  onOpenAiMode?: () => void;
 }
 
 export function SearchBar({
@@ -59,6 +62,8 @@ export function SearchBar({
   limits,
   onPlatformFetch,
   fetchingPlatform,
+  onAskAi,
+  onOpenAiMode,
 }: SearchBarProps) {
   const { t } = useTranslation();
   // 零勾选提交时的提示：不禁用按钮，仅提示先选平台；用户开始勾选即清除。
@@ -157,6 +162,21 @@ export function SearchBar({
     [onKeywordPick]
   );
 
+  const handleAiButtonClick = useCallback(() => {
+    const trimmed = keyword.trim();
+    if (!trimmed) {
+      dispatchPopover({ type: "outside_pointer" });
+      onOpenAiMode?.();
+      return;
+    }
+    if (selectedPlatforms.size === 0) {
+      setPlatformPrompt(true);
+      return;
+    }
+    dispatchPopover({ type: "search_started" });
+    onAskAi?.(trimmed, Array.from(selectedPlatforms) as PlatformSlug[]);
+  }, [keyword, selectedPlatforms, onAskAi, onOpenAiMode]);
+
   return (
     <form
       ref={searchPanelRef}
@@ -232,6 +252,19 @@ export function SearchBar({
           >
             <ArrowRight aria-hidden="true" />
             <span className="search-submit-label" aria-hidden="true">{t("search.submit")}</span>
+          </button>
+        )}
+        {home && !isSearching && (onAskAi || onOpenAiMode) && (
+          <button
+            type="button"
+            onClick={handleAiButtonClick}
+            className="search-ai-mode"
+            data-tour="search-ai-mode"
+            aria-label={t("ai.modeButton")}
+            title={keyword.trim() ? t("ai.askButtonTitle") : t("ai.openButtonTitle")}
+          >
+            <Sparkles aria-hidden="true" />
+            <span>{t("ai.modeButton")}</span>
           </button>
         )}
       </div>

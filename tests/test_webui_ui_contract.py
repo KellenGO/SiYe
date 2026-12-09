@@ -706,3 +706,15 @@ def test_language_switch_stays_unmounted_while_ui_is_chinese_only():
     header = (_ROOT / "components" / "layout" / "Header.tsx").read_text(encoding="utf-8")
     assert "LanguageSwitch" not in header.split("import")[-1] or "<LanguageSwitch" not in header
     assert "<LanguageSwitch" not in header, "界面只有中文时不应挂出语言切换入口"
+
+
+def test_home_search_bar_exposes_ai_mode_only_on_home():
+    """Google 风格「AI 模式」按钮只在首页搜索框右侧显示，普通结果页保持纯净。"""
+    search_bar = (_ROOT / "components" / "search" / "SearchBar.tsx").read_text(encoding="utf-8")
+    assert "home && !isSearching && (onAskAi || onOpenAiMode)" in search_bar
+    assert 'className="search-ai-mode"' in search_bar
+    assert "#/ai" in _APP or "'/ai'" in _APP
+    assert "'/settings/ai'" in _APP
+    assert "AiModePage" in _APP
+    assert "AiSettings" in _ACCOUNTS
+
