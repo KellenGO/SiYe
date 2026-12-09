@@ -43,7 +43,7 @@ async def test_comments_cancel_releases_lease(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_comments_only_no_body_or_transcription(monkeypatch):
-    from api.services import research_materials
+    from api.services import platform_materials
     calls = []
     async def prepare(platform): calls.append("prepare")
     async def snapshot(*args, **kwargs): return {"a1": "test"}
@@ -56,7 +56,7 @@ async def test_comments_only_no_body_or_transcription(monkeypatch):
         async def close(self): calls.append("close")
     monkeypatch.setattr(reading, "prepare_reading", prepare)
     monkeypatch.setattr(reading, "ensure_session_snapshot", snapshot)
-    monkeypatch.setattr(research_materials, "MaterialCollector", Collector)
+    monkeypatch.setattr(platform_materials, "MaterialCollector", Collector)
     result = await reading.fetch_comments("note", "a" * 24, "https://www.xiaohongshu.com/explore/" + "a" * 24, "xhs")
     assert result["limited"] and result["notice"] == "部分失败"
     assert "diagnostics" not in result and calls == ["prepare", "close"]
@@ -79,7 +79,7 @@ def test_comments_endpoint_validates_source_and_errors():
 @pytest.mark.asyncio
 @pytest.mark.parametrize("returned_id", ["BV1234567890", "BV0000000000"])
 async def test_bilibili_view_is_matched_before_comments(monkeypatch, returned_id):
-    from api.services import research_materials
+    from api.services import platform_materials
     calls = []
     async def prepare(*args): pass
     async def snapshot(*args, **kwargs): return {}
@@ -94,7 +94,7 @@ async def test_bilibili_view_is_matched_before_comments(monkeypatch, returned_id
         async def close(self): calls.append("close")
     monkeypatch.setattr(reading, "prepare_reading", prepare)
     monkeypatch.setattr(reading, "ensure_session_snapshot", snapshot)
-    monkeypatch.setattr(research_materials, "MaterialCollector", Collector)
+    monkeypatch.setattr(platform_materials, "MaterialCollector", Collector)
     if returned_id == "BV1234567890":
         await reading.fetch_comments("video", returned_id, "https://www.bilibili.com/video/" + returned_id, "bilibili")
         assert calls == ["comments", "close"]

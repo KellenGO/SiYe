@@ -10,7 +10,7 @@ API 只监听 `127.0.0.1` **不等于**只有本机能调用。所有 `/api` 路
 | 职责 | 位置 |
 |---|---|
 | 守卫实现（Host / Origin / Sec-Fetch-Site 三重判断） | `api/routers/local_guard.py` 的 `local_request` |
-| 各路由挂载 | `api/routers/{search,library,history,spaces,trending,reading,research,extensions}.py` 的 `APIRouter(dependencies=[...])` |
+| 各路由挂载 | `api/routers/{search,library,history,trending,reading}.py` 的 `APIRouter(dependencies=[...])` |
 | 回归测试 | `tests/test_local_origin_guard.py` |
 | 测试进程的白名单 | 根目录 `conftest.py` 设置 `MC_API_ALLOWED_HOSTS` |
 
@@ -49,6 +49,3 @@ API 只监听 `127.0.0.1` **不等于**只有本机能调用。所有 `/api` 路
 该文件锁三件事：所有 `/api` 路由都挂了守卫（健康检查显式豁免）、攻击形态
 （外部 `Host`、外部 `Origin`、`Sec-Fetch-Site: cross-site`）一律 403、
 正常形态（本机页面、Vite dev server、扩展 Service Worker 不带 `Origin`）放行。
-
-`tests/test_research.py` 与 `tests/test_extensions.py` 里另有针对研究/扩展路由的
-来源断言，走的是同一份实现。

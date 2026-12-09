@@ -11,8 +11,7 @@ AI 研究自动读取小红书图文笔记配图里的文字，按原图顺序�
 | 图片下载、按图缓存、重试与隔离运行 | `api/services/research_ocr.py`（`OcrService.collect`、`download_image`、`recognize_image`、`run_ocr`） |
 | Windows 本地文字识别和长图分块 | `scripts/research_ocr_worker.ps1`（`Await-Result`） |
 | 原帖配图取得及 OCR 检查点 | `api/services/platform_materials.py`（`MaterialCollector.collect`） |
-| 旧会话补取与公开状态 | `api/services/research_jobs.py`（`ResearchJobs.create`、`ResearchJobs.public`） |
-| 冻结程序的图片解码入口 | `api/services/research_worker.py`（`run`）；`MediaCrawler.spec` |
+| 冻结程序的图片解码入口 | `api/services/research_ocr.py`（`ocr_worker_main`）；`MediaCrawler.spec` |
 
 ## 关键决定
 
@@ -33,7 +32,5 @@ AI 研究自动读取小红书图文笔记配图里的文字，按原图顺序�
 
 ## 测试怎么跑
 
-- `.venv/Scripts/python.exe -m pytest tests/test_research_ocr.py tests/test_research.py --basetemp=.tmp_pytest_ocr/<新目录>`：覆盖多图顺序、空图、失败保留与重试、下载限制、公开 DNS 校验、缓存过期、取消、旧会话补取；Windows 上包含真实中文长图、分块交界、JPEG／WebP／透明 PNG 识别。
-- 独立 SiYe-AI 的 `test_image_ocr.py` 检查两种模型协议的必读、分段图序、引用与上下文复用，旧历史没有 OCR 分区时仍可读取。
-- 构建两份前端、设置 `SIYE_AI_SOURCE` 后，运行 `scripts/research_ui_smoke.py --ocr-only`；使用临时数据验证获取／已读进度、失败图片编号、引用链接、保留旧回答的重试与窄屏布局，不访问真实模型或平台。
-- 候选 EXE 通过原研究 worker 的 OCR 模式验收本机生成的中文图片；构建资产应包含脚本资源，不能只以源码测试代替冻结运行检查。
+- `.venv/Scripts/python.exe -m pytest tests/test_research_ocr.py --basetemp=.tmp_pytest_ocr/<新目录>`：覆盖多图顺序、空图、失败保留与重试、下载限制、公开 DNS 校验、缓存过期、取消；Windows 上包含真实中文长图、分块交界、JPEG／WebP／透明 PNG 识别。
+- 候选 EXE 通过 `--ocr-worker` 入口验收本机生成的中文图片；构建资产应包含脚本资源，不能只以源码测试代替冻结运行检查。

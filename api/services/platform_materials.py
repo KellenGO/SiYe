@@ -11,11 +11,8 @@ from urllib.parse import parse_qs, urlsplit
 from .material_contract import MAX_SECTION_CHARS, public_url
 from .public_network import public_get_json
 from .result_hydration import ResultHydrator
-from .research_transcription import TranscriptionService, asr_python, media_too_large
 from .research_ocr import OcrService
 from .acquisition_diagnostics import REASONS, AcquisitionError, classify, diagnostic
-
-MAX_MEDIA_CANDIDATES = 4
 
 
 def clean_text(value):
@@ -135,23 +132,6 @@ def subtitle_entries(data):
     return entries
 
 
-def media_weight(row):
-    """Sort key for media rows: declared size first, then bitrate; unknown values last.
-
-    Douyin reports ``data_size`` on its playback variants, which is the only number
-    that predicts whether the 96 MB transcription limit will be hit before downloading.
-    """
-    if not isinstance(row, dict):
-        return (3, math.inf)
-    size = row.get("data_size") or row.get("size") or row.get("filesize")
-    if isinstance(size, (int, float)) and math.isfinite(size) and size > 0:
-        return (0, size)
-    bitrate = row.get("bit_rate") or row.get("bitRate") or row.get("avg_bitrate") or row.get("bandwidth")
-    if isinstance(bitrate, (int, float)) and math.isfinite(bitrate) and bitrate > 0:
-        return (1, bitrate)
-    return (2, math.inf)
-
-
 def douyin_caption_urls(detail):
     """Caption JSON addresses in the official Douyin detail, Chinese tracks first.
 
@@ -194,7 +174,8 @@ def douyin_caption_urls(detail):
 
 
 class MaterialCollector(ResultHydrator):
-    def __init__(self, sessions=None, emit=lambda _: None, workdir=None, session_errors=None):
+    def __init__(self, sessions=None, emit=lambda _: None, workdir=None, session_errors=None,
+                 comment_limit=50, max_ocr_images=60):
         super().__init__()
         self.sessions = sessions or {}
         self.session_errors = session_errors or {}
@@ -209,8 +190,8 @@ class MaterialCollector(ResultHydrator):
         self.zhihu_searches = set()
         self.zhihu_bodies = {}
         self.emit = emit
-        self.transcription = TranscriptionService(temporary_root=workdir)
-        self.ocr = OcrService(temporary_root=workdir)
+        self.comment_limit = max(1, min(int(comment_limit or 50), 50))
+        self.ocr = OcrService(temporary_root=workdir, max_images=max_ocr_images)
 
     async def request(self, method, *args, **kwargs):
         await asyncio.sleep(max(0, self.last_request + 1.0 - time.monotonic()))
@@ -441,22 +422,9 @@ class MaterialCollector(ResultHydrator):
                     part = row.get("part", 1)
                     ends[part] = max(ends.get(part, 0), row.get("end", 0))
                 result["subtitles"]["metadata"] = {**result["subtitles"].get("metadata", {}), "source": "native", "duration": sum(ends.values())}
-            # Publish acquired body/comments before potentially slow or cancelled ASR.
             for name in ("body", "comments", "subtitles"):
                 bound_component(result[name])
             self.emit({"type": "material", "material": result})
-            previous_native = (previous_components["subtitles"]["entries"] and
-                               previous_components["subtitles"].get("metadata", {}).get("source") != "local_asr")
-            if not result["subtitles"]["entries"] and not previous_native:
-                native = dict(result["subtitles"])
-                try:
-                    result["subtitles"] = await self.transcribe_subtitles(client, source, detail, result)
-                except Exception as error:
-                    result["subtitles"] = failure(error)
-                if result["subtitles"]["state"] != "ok":
-                    if native["state"] in {"restricted", "failed"} and result["subtitles"]["state"] == "missing":
-                        result["subtitles"]["state"] = native["state"]
-                    result["subtitles"]["reason"] = (native.get("reason") or "未取得平台原生字幕") + "；" + result["subtitles"]["reason"]
         for name, previous_component in previous_components.items():
             current = result[name]
             if current["state"] in {"missing", "failed", "restricted"} and previous_component["entries"]:
@@ -467,7 +435,7 @@ class MaterialCollector(ResultHydrator):
                     if identity not in seen:
                         seen.add(identity)
                         merged.append(row)
-                current.update(entries=merged[:50] if name == "comments" else merged, truncated=True)
+                current.update(entries=merged[:self.comment_limit] if name == "comments" else merged, truncated=True)
                 if name == "subtitles" and "metadata" not in current and previous_component.get("metadata"):
                     current["metadata"] = previous_component["metadata"]
         for name in ("body", "comments", "subtitles"):
@@ -476,11 +444,7 @@ class MaterialCollector(ResultHydrator):
                 {"body": "detail_api", "comments": "comment_api", "subtitles": "native_subtitle"}[name]))
             result[name]["diagnostics"]["platform"] = platform
             if name in self.fallback_diagnostics:
-                if name == "subtitles" and result[name]["diagnostics"].get("provider") == "local_asr":
-                    result[name]["diagnostics"].update(native_fallback_attempted=True,
-                        native_fallback_outcome=self.fallback_diagnostics[name]["fallback_outcome"])
-                else:
-                    result[name]["diagnostics"].update(self.fallback_diagnostics[name])
+                result[name]["diagnostics"].update(self.fallback_diagnostics[name])
         if result["ocr"]["state"] not in {"ok", "not_applicable"}:
             self.emit({"type": "material", "material": result})
             def publish_ocr(value, message):
@@ -493,81 +457,6 @@ class MaterialCollector(ResultHydrator):
                 result["ocr"].update(state="failed", reason="图片文字识别未完成，已取得的文字保留，可重试", truncated=True)
             bound_component(result["ocr"])
         return result
-
-    async def transcribe_subtitles(self, client, source, detail, result):
-        identity = f"{source['platform']}|{source['content_id']}|primary"
-        cached = self.transcription.cached(identity)
-        if cached:
-            return self.primary_transcript(cached, source, detail)
-        if not asr_python():
-            return component("missing", reason="平台无可读字幕且本地转写不可用：未安装可选 faster-whisper 组件")
-        if not isinstance(detail, dict):
-            return component("missing", reason="当前详情未保留稳定音频资源，本地转写不可用")
-        try:
-            urls = await self.audio_candidates(client, source, detail)
-        except Exception as error:
-            failed = failure(error, source["platform"], "subtitles", "playurl")
-            failed["reason"] = "平台媒体资源地址未能取得，本地转写不可用；" + failed["reason"]
-            return failed
-        if not urls:
-            return component("missing", reason="平台详情没有可安全复用的音轨或媒体流，本地转写不可用")
-        def progress(message):
-            result["subtitles"].update(reason=message)
-            self.emit({"type": "material", "material": result})
-            self.emit({"type": "progress", "phase": "transcribing", "key": result["key"], "message": f"{result['title'][:80]} · {message}"})
-        transcript = await self.transcription.transcribe(identity, urls, result["url"], progress)
-        return self.primary_transcript(transcript, source, detail)
-
-    @staticmethod
-    def primary_transcript(transcript, source, detail):
-        if transcript["state"] == "ok" and source["platform"] == "bilibili" and (
-                not isinstance(detail, dict) or len(detail.get("pages") or []) > 1):
-            transcript.update(truncated=True, reason="本地转写仅覆盖主分集，其余分集未转写或未能复核")
-        return transcript
-
-    async def audio_resource(self, client, source, detail):
-        """Only known detail fields / the existing Bilibili client; no new crawler."""
-        candidates = await self.audio_candidates(client, source, detail)
-        return candidates[0] if candidates else None
-
-    async def audio_candidates(self, client, source, detail):
-        """Addresses in preference order; the caller may fall back past an oversized one."""
-        platform = source["platform"]
-        video = detail.get("video") or {}
-        if platform == "bilibili" and detail.get("aid") and detail.get("cid"):
-            response = await self.bilibili_player(client, "/x/player/wbi/playurl", {
-                "avid": detail["aid"], "cid": detail["cid"], "fnval": 16, "fnver": 0, "fourk": 0})
-            rows = [row for row in (response.get("dash") or {}).get("audio") or [] if isinstance(row, dict)]
-            rows.sort(key=lambda row: row.get("bandwidth") or 0)
-        elif platform == "xhs" and isinstance(video, dict):
-            streams = ((video.get("media") or {}).get("stream") or {})
-            rows = [row for codec in ("audio", "h264", "h265", "av1") for row in streams.get(codec) or []
-                    if isinstance(row, dict)]
-            rows.sort(key=lambda row: row.get("avg_bitrate") or 0)
-        elif platform == "douyin" and isinstance(video, dict):
-            # music.play_url is background music, not the speech track of the post.
-            variants = [row for row in video.get("bit_rate") or [] if isinstance(row, dict)
-                        and isinstance(row.get("play_addr"), dict) and row.get("format") in {None, "mp4"}]
-            variants.sort(key=lambda row: (bool(row.get("is_bytevc1")),
-                row.get("bit_rate") if isinstance(row.get("bit_rate"), (int, float)) else math.inf))
-            # A separate audio stream comes first, then variants ordered by declared size,
-            # because that is what decides whether the 96 MB transcription limit is hit.
-            sized = sorted((row["play_addr"] for row in variants), key=media_weight)
-            rows = [video.get("audio") or {}] + sized + [video.get("play_addr") or {}]
-        else:
-            rows = []
-        urls = []
-        for row in rows:
-            if not isinstance(row, dict):
-                continue
-            for key in ("baseUrl", "base_url", "master_url", "url_list", "backup_urls", "backupUrl", "backup_url"):
-                value = row.get(key)
-                for url in ([value] if isinstance(value, str) else value if isinstance(value, list) else []):
-                    if isinstance(url, str) and url:
-                        url = "https:" + url if url.startswith("//") else url
-                        if url not in urls:
-                            urls.append(url)
-        return urls[:MAX_MEDIA_CANDIDATES]
 
     async def bilibili_player(self, client, uri, params):
         try:
@@ -662,13 +551,13 @@ class MaterialCollector(ResultHydrator):
                         except Exception as error:
                             replies_incomplete = True
                             reply_access_restricted = classify(error)[0] in {"rate_limited", "restricted", "session_expired"}
-                page = normalize_comments(rows, platform)
+                page = normalize_comments(rows, platform, limit=self.comment_limit)
                 for row in page:
-                    if row["id"] not in seen and len(entries) < 50:
+                    if row["id"] not in seen and len(entries) < self.comment_limit:
                         seen.add(row["id"])
                         entries.append(row)
                 replies_incomplete |= any(int(row.get("sub_comment_count") or row.get("reply_comment_total") or row.get("rcount") or row.get("child_comment_count") or 0) > 3 for row in rows if isinstance(row, dict))
-                if len(entries) >= 50 or not rows or not has_more or str(next_cursor) == str(cursor):
+                if len(entries) >= self.comment_limit or not rows or not has_more or str(next_cursor) == str(cursor):
                     break
                 cursor = next_cursor
             except Exception as error:
@@ -679,7 +568,7 @@ class MaterialCollector(ResultHydrator):
                 self.browser_provider.comment_diagnostic(result, platform)
                 return result
         result = component("ok", entries=entries)
-        result.update(sort=sort, truncated=has_more or replies_incomplete or len(entries) >= 50)
+        result.update(sort=sort, truncated=has_more or replies_incomplete or len(entries) >= self.comment_limit)
         result["diagnostics"] = diagnostic(platform, "comments", "comment_api")
         self.browser_provider.comment_diagnostic(result, platform)
         return result

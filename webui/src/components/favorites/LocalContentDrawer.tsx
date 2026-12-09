@@ -9,7 +9,6 @@ import { BookmarkControl, BookmarkNote, MembershipEditor, WatchLaterControl } fr
 import { orderedMetrics, resultKey, resultSources, safeContentUrl } from "@/lib/resultTools";
 import { recordView } from "@/lib/historyApi";
 import { LocalContentCover, localContentType } from "./LocalContentCard";
-import { useResearchWorkspace } from "@/components/spaces/WorkspaceContext";
 import { ReadingBody } from "@/components/reading/ReadingBody";
 import { supportsReading } from "@/lib/reading";
 import { answerMetrics } from "@/lib/zhihuQuestions";
@@ -29,9 +28,6 @@ export function LocalContentDrawer({ result, library, onClose, fallbackFocus, sa
   fallbackFocus: RefObject<HTMLDivElement>;
 }) {
   const id = useId();
-  const workspace = useResearchWorkspace();
-  const setDetailOpen = workspace?.setDetailOpen;
-  useEffect(() => { setDetailOpen?.(true); return () => setDetailOpen?.(false); }, [setDetailOpen]);
   const panel = useRef<HTMLDivElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
   const fullscreenButton = useRef<HTMLButtonElement>(null);
@@ -137,7 +133,7 @@ export function LocalContentDrawer({ result, library, onClose, fallbackFocus, sa
       if (event.target === event.currentTarget && pointerStartedOutside.current) requestClose();
       pointerStartedOutside.current = false;
     }}>
-    <div className={`local-content-drawer ${hasReader ? "with-reader" : ""} ${workspace?.hasNote ? "with-research-note" : ""} ${fullscreen ? "is-fullscreen" : ""}`} ref={panel} role="dialog" aria-modal="true" aria-labelledby={id}
+    <div className={`local-content-drawer ${hasReader ? "with-reader" : ""} ${fullscreen ? "is-fullscreen" : ""}`} ref={panel} role="dialog" aria-modal="true" aria-labelledby={id}
       onKeyDown={(event) => {
         const confirmation = panel.current?.querySelector<HTMLElement>('.confirm-card, .membership-card[role="dialog"]');
         if (event.key === "Escape") {
@@ -163,14 +159,14 @@ export function LocalContentDrawer({ result, library, onClose, fallbackFocus, sa
         </button>
         <button ref={closeButton} type="button" className="btn small" aria-label="关闭内容详情" disabled={saving} onClick={requestClose}><X aria-hidden="true" />关闭</button>
       </div></div>
-      <div className={workspace?.hasNote ? "local-content-research-layout" : undefined}><div className="local-content-drawer-body">
+      <div className="local-content-drawer-body">
         {isQuestion && <section className="zhihu-question-heading">
           <p className="local-content-detail-source">知乎 · 问题</p><h3>{result.question!.title}</h3>
           <p className="local-content-detail-meta">已加载 {sources.length} 条回答 · 按已获取回答的赞数排序</p>
           {result.question!.metrics.view_count !== undefined && <p className="local-content-detail-meta">问题浏览量：{result.question!.metrics.view_count.toLocaleString("zh-CN")}</p>}
           {result.question!.metrics.answer_count !== undefined && <p className="local-content-detail-meta">问题回答总数：{result.question!.metrics.answer_count.toLocaleString("zh-CN")}</p>}
           <a className="btn small" href={result.question!.url} target="_blank" rel="noreferrer">在知乎打开问题<ArrowUpRight aria-hidden="true" /></a>
-          <p className="local-content-detail-meta">选择具体回答阅读、收藏或加入研究空间。</p>
+          <p className="local-content-detail-meta">选择具体回答阅读或收藏。</p>
         </section>}
         {sources.map((snapshot) => {
           const item = items.find((item) => item.key === resultKey(snapshot));
@@ -244,7 +240,7 @@ export function LocalContentDrawer({ result, library, onClose, fallbackFocus, sa
         {onDelete && <button type="button" className="btn danger" onClick={onDelete}><Trash2 aria-hidden="true" />从历史中移除</button>}
         {library?.error && <p className="local-content-error" role="alert">{library.error}</p>}
         {noteError && <p className="local-content-error" role="alert">{noteError}</p>}
-      </div>{workspace?.noteSlot}</div>
+      </div>
     </div>
   </div>
   </>, document.body);

@@ -10,7 +10,6 @@
 |---|---|
 | 本机阅读接口、关闭请求取消 | `api/routers/reading.py` 的 `read_detail` |
 | 会话复用、获取与运行期／短时缓存 | `api/services/reading.py` 的 `ReadingService`、`fetch_reading` |
-| AI 采集复用本次已取得的知乎正文 | `api/services/reading.py` 的 `ReadingService.cached_zhihu_body`；`api/services/research_jobs.py` 的 `ResearchJobs.collect` |
 | 知乎搜索已返回正文的私有传递与复用 | `aggregate_search/adapters/zhihu.py` 的 `search_reading_payload`；`aggregate_search/pagination.py` 的 `PaginationRun.run`；`aggregate_search/worker.py` 的 `_run_zhihu_search`、`run_worker`；`api/services/search_job_manager.py` 的 `_read_worker_output`；`api/services/reading.py` 的 `ReadingService.remember_search_body` |
 | 知乎问题下的回答发现与选择 | `api/services/reading_zhihu_questions.py` 的 `fetch_question_page`、`question_page`；`api/services/reading.py` 的 `ReadingService.question_answers`；`webui/src/hooks/useZhihuAnswers.ts`；`webui/src/components/favorites/LocalContentDrawer.tsx` |
 | 正文分块、受限状态与图片来源检查 | `api/services/reading_content.py` 的 `reading_detail`、`detail_from_page` |
@@ -73,9 +72,9 @@
 ## 测试怎么跑
 
 - 搜索正文：`tests/test_zhihu_search_reading.py` 检查两条 worker 搜索路径、分页私有传递、正文及图片、摘要不冒充正文、权限／容量／时效／账号隔离、错误任务事件拒绝及公开响应不带正文。
-- 问题阅读：`tests/test_zhihu_questions.py` 与 `webui/tests/zhihuQuestions.test.ts` 检查问题归属、两层指标、分页去重、失败保留、游标／账号隔离与加载上限。构建后运行 `scripts/zhihu_questions_ui_smoke.py`，以临时收藏和空间库、模拟平台、独立 Edge 验证高赞顺序、逐条收藏／稍后再看／加入空间、评论身份、失败重试、全屏与 320／390px；截图在 `build/zhihu-questions-ui/`。
+- 问题阅读：`tests/test_zhihu_questions.py` 与 `webui/tests/zhihuQuestions.test.ts` 检查问题归属、两层指标、分页去重、失败保留、游标／账号隔离与加载上限。构建后运行 `scripts/zhihu_questions_ui_smoke.py`，以临时收藏库、模拟平台、独立 Edge 验证高赞顺序、逐条收藏／稍后再看、评论身份、失败重试、全屏与 320／390px；截图在 `build/zhihu-questions-ui/`。
 - 评论：`tests/test_reading_comments.py` 检查按需获取、来源校验、取消释放及错误隐私；前端评论响应检查在 `webui/tests/reading.test.ts`，`scripts/reading_ui_smoke.py` 验证点击加载、回复展示及全屏保留。
 - 后端：`tests/test_reading.py`、`tests/test_reading_platforms.py`，使用 `.venv/Scripts/python.exe -m pytest tests/test_reading.py tests/test_reading_platforms.py --basetemp=.tmp_pytest_reader_<唯一编号>`；覆盖身份、来源、受限／空正文、取数与浏览器关闭、缓存、取消、搜索互斥、本机接口、媒体句柄与 Range／HEAD、重定向／私网阻止、大小和 MIME 限制及异常隐私。
 - 页面适配：`tests/test_reading_browser.py` 检查延迟正文、精确响应域、媒体等待、过期路由、验证分类与取消。`.venv/Scripts/python.exe scripts/reading_page_smoke.py` 在独立 Edge 中执行实际脚本，全部页面和网络响应使用替身，验证 fetch／XHR、无长度／超限响应、错配 ID、编码页面状态、大整数精度、图集及严格 DOM；不使用真实账号。
 - 前端：在 `webui/` 运行 `npm run test:search` 和 `npm run build`；`webui/tests/reading.test.ts` 检查支持范围、图片与响应身份和安全错误文案。
-- 界面：构建后运行 `.venv/Scripts/python.exe scripts/reading_ui_smoke.py`，使用临时 SQLite、模拟平台与独立 Edge，检查列表／网格入口、正文和图片、失败重试、刷新保留、历史、取消、实际视频播放／拖动／分段与关闭、全屏切换保留正文及播放进度、Esc 分级退出、320px／390px 和深浅主题；截图保存在 `build/reading-ui/`。`scripts/spaces_ui_smoke.py` 验证详情全屏切换保留同一笔记编辑器及内容。
+- 界面：构建后运行 `.venv/Scripts/python.exe scripts/reading_ui_smoke.py`，使用临时 SQLite、模拟平台与独立 Edge，检查列表／网格入口、正文和图片、失败重试、刷新保留、历史、取消、实际视频播放／拖动／分段与关闭、全屏切换保留正文及播放进度、Esc 分级退出、320px／390px 和深浅主题；截图保存在 `build/reading-ui/`。

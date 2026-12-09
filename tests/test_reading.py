@@ -18,7 +18,7 @@ from api.routers.reading import get_reading_service, reading_router
 from api.services import reading
 from api.services.operation_coordinator import OperationCoordinator
 from api.services.reading_content import detail_from_page, parse_reading_html, reading_detail, reading_image, reading_reference
-from api.services.research_diagnostics import AcquisitionError
+from api.services.acquisition_diagnostics import AcquisitionError
 from tests.fixtures.browser import FakePage
 
 PREPARE_READING = reading.prepare_reading

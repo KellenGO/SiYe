@@ -13,7 +13,7 @@ from types import SimpleNamespace
 import pytest
 
 from api.services import reading_browser as browser
-from api.services.research_diagnostics import AcquisitionError
+from api.services.acquisition_diagnostics import AcquisitionError
 from tests.fixtures.browser import FakeBrowserContext, FakePage
 
 

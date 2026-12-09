@@ -51,6 +51,14 @@ def worker_env(**extra: str) -> Dict[str, str]:
     return {**os.environ, **_BASE_ENV, **extra}
 
 
+def worker_environment() -> Dict[str, str]:
+    """Isolated environment for local OCR helper subprocesses (no session secrets)."""
+    env = {key: value for key, value in os.environ.items() if key.upper() in {
+        "SYSTEMROOT", "WINDIR", "PATH", "TEMP", "TMP", "LOCALAPPDATA", "APPDATA", "USERPROFILE"}}
+    env.update(PYTHONUTF8="1", PYTHONIOENCODING="utf-8")
+    return env
+
+
 def _creation_flags() -> int:
     """Windows 下不要弹出黑色控制台窗口。"""
     return subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0

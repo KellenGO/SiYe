@@ -4,9 +4,6 @@ import { AlertTriangle, ArrowLeft, Clock3, RotateCcw, Loader2, UserCog, RefreshC
 import { SearchBar } from "./SearchBar";
 import { PlatformStatus } from "./PlatformStatus";
 import { ResultTabs } from "./ResultTabs";
-import { useSpaces } from "@/hooks/useSpaces";
-import { SpaceWorkspace } from "@/components/spaces/SpaceWorkspace";
-import { SpaceAddButton } from "@/components/spaces/SpaceAddButton";
 import { TrendingBoard } from "@/components/trending/TrendingBoard";
 import { useSearchExperience } from "@/hooks/useSearchExperience";
 import { usePlatformLimits } from "@/hooks/usePlatformLimits";
@@ -61,7 +58,6 @@ function rememberHandledFailure(jobId: string, platform: string): void {
 export function SearchPage({ active = true, homeRequested = false, onViewChange, onSearchStarted, onNavigateAccounts }: SearchPageProps) {
   const { t } = useTranslation();
   const library = useBookmarks();
-  const spaces = useSpaces();
   const homePreferences = useHomePreferencesStore();
   const scrollPosition = useRef(0);
   useLayoutEffect(() => {
@@ -265,7 +261,6 @@ export function SearchPage({ active = true, homeRequested = false, onViewChange,
   const showLastResults = useCallback(() => setView("results"), []);
 
   return (
-    <SpaceWorkspace spaceId={spaces.activeId} selector active={active}>
     <div className={isHome ? `home ${homePreferences.mode === "min" ? "minimal" : ""}` : "preview-container search-shell"}>
       <div className="search-zone">
         {isHome ? <h1 className="home-title">{t("brand.name")}</h1> : (
@@ -532,12 +527,10 @@ export function SearchPage({ active = true, homeRequested = false, onViewChange,
             library={library}
             fetchedAt={fetchedAt}
             pageSize={100}
-            renderExtraActions={(result, showLabel) => <SpaceAddButton result={result} showLabel={showLabel} />}
           />
         </div>
       )}
       </div>}
     </div>
-    </SpaceWorkspace>
   );
 }

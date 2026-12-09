@@ -45,5 +45,5 @@
 
 - `pytest -q tests/test_webui_ui_contract.py`（按钮位置 / 不清结果 / i18n 键）
 - 构建后运行 `scripts/getting_started_smoke.py`，检查 1920px 下字标、搜索框和卡片区居中，热搜点击进入结果后能返回首页。
-- 构建后运行 `.venv/Scripts/python.exe scripts/scroll_to_top_smoke.py`：结果页经历史页返回、重复点击首页，以及大搜索框首页经历史页返回；检查输入、筛选、排序、平台页签、原组件和滚动位置保留。空间内返回另见 `scripts/spaces_ui_smoke.py`。
+- 构建后运行 `.venv/Scripts/python.exe scripts/scroll_to_top_smoke.py`：结果页经历史页返回、重复点击首页，以及大搜索框首页经历史页返回；检查输入、筛选、排序、平台页签、原组件和滚动位置保留。
 - 前端通用跑法见 `AGENTS.md`（npm 被拦，用 node 绝对路径跑 tsc 与 `run-compiled-tests.mjs`）。

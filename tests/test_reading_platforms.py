@@ -15,7 +15,7 @@ from api.services import reading, reading_media, reading_platforms
 from api.services.operation_coordinator import OperationCoordinator
 from api.services.reading_platforms import platform_detail, platform_reference
 from api.services.reading_media import media_url
-from api.services.research_diagnostics import AcquisitionError
+from api.services.acquisition_diagnostics import AcquisitionError
 from tests.fixtures.browser import FakePage
 
 NOTE = "abcdef0123456789abcdef01"

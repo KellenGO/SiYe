@@ -16,8 +16,7 @@ import httpx
 
 from base.runtime_paths import application_root, library_data_root, resource_path
 from .public_network import public_target
-from .research_transcription import worker_environment
-from .worker_process import terminate_worker, windows_process_job
+from .worker_process import terminate_worker, windows_process_job, worker_environment
 
 MAX_IMAGES = 60
 MAX_IMAGE_BYTES = 8 * 1024 * 1024
@@ -161,8 +160,8 @@ async def recognize_image(path):
 async def run_ocr(path=None, probe=False):
     if probe or os.name != 'nt':
         return await run_native_ocr(probe=True)
-    command = ([sys.executable, '--research-worker'] if getattr(sys, 'frozen', False) else
-               [sys.executable, '-m', 'api.services.research_worker'])
+    command = ([sys.executable, '--ocr-worker'] if getattr(sys, 'frozen', False) else
+               [sys.executable, '-m', 'api.services.research_ocr'])
     proc, handle = None, None
     try:
         proc = await asyncio.create_subprocess_exec(*command, cwd=application_root(), env=ocr_environment(),
@@ -188,9 +187,10 @@ async def run_ocr(path=None, probe=False):
 
 
 class OcrService:
-    def __init__(self, root=None, temporary_root=None):
+    def __init__(self, root=None, temporary_root=None, max_images=MAX_IMAGES):
         self.root = Path(root) if root is not None else library_data_root() / 'research-ocr'
         self.temporary_root = Path(temporary_root) if temporary_root else self.root
+        self.max_images = max(1, min(int(max_images or MAX_IMAGES), MAX_IMAGES))
         self.status = None
 
     def cached(self, identity):
@@ -244,9 +244,10 @@ class OcrService:
                     'cached_images': cached_count, 'failures': [
                         {'image': row['image'], 'reason': row.get('reason', REASONS['recognition'])} for row in rows if row['state'] == 'failed']}}
 
+        cap = min(MAX_IMAGES, self.max_images)
         try:
             async with asyncio.timeout(OCR_SECONDS):
-                for index, image in enumerate(images[:MAX_IMAGES], 1):
+                for index, image in enumerate(images[:cap], 1):
                     url = first_url('xhs', image)
                     identity = hashlib.sha256(json.dumps([1, source['content_id'], image.get('file_id') if isinstance(image, dict) else '',
                         urlsplit(url)._replace(query='', fragment='').geturl() if url else '', index]).encode()).hexdigest()
@@ -287,11 +288,36 @@ class OcrService:
             current = snapshot(REASONS['timeout'])
         else:
             reason = f'已处理 {len(rows)}/{len(images)} 张图片'
-            if len(images) > MAX_IMAGES:
-                reason += f'；最多识别前 {MAX_IMAGES} 张'
+            if len(images) > cap:
+                reason += f'；最多识别前 {cap} 张'
             if current.get('metadata', {}).get('failed'):
                 reason += '；部分图片失败，可重试，已有文字保留'
             elif not any(row['text'].strip() for row in rows):
                 reason += '；未识别到文字，不代表图片没有信息'
             current = snapshot(reason)
         return current
+
+
+def ocr_worker_main():
+    """Isolated single-image OCR worker entrypoint (--ocr-worker / -m api.services.research_ocr)."""
+    import logging
+    logging.disable(logging.CRITICAL)
+
+    def emit(event):
+        sys.stdout.buffer.write((json.dumps(event, ensure_ascii=False, allow_nan=False) + "\n").encode("utf-8"))
+        sys.stdout.buffer.flush()
+
+    try:
+        payload = json.loads(sys.stdin.buffer.readline(1024 * 1024))
+        if payload.get("mode") != "ocr" or not isinstance(payload.get("path"), str):
+            raise ValueError("invalid ocr payload")
+        result = asyncio.run(recognize_image(payload["path"]))
+        emit({"type": "done", "result": result})
+        return 0
+    except Exception:
+        emit({"type": "done", "result": {"state": "failed", "code": "engine"}})
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(ocr_worker_main())

@@ -8,7 +8,6 @@ import type { PlatformSlug } from "@/types/search";
 import { invalidateAccounts, useAccounts } from "@/hooks/useAccounts";
 import { usePlatformLimits } from "@/hooks/usePlatformLimits";
 import { useSlidingIndicator } from "@/hooks/useSlidingIndicator";
-import { ExtensionsPage } from "./ExtensionsPage";
 import {
   accountSearchVerdict,
   accountActionHint,
@@ -544,7 +543,7 @@ export function AccountsPage({ activeSection, onSectionChange, onNavigateHelp }:
         open={deleteTarget !== null}
         title={`清除 ${PLATFORM_LABELS[deleteTarget as keyof typeof PLATFORM_LABELS] || deleteTarget || ""} 的登录状态？`}
         description="会删除本地后台登录会话（仅 browser_data 目录内），之后需要重新同步或重新扫码。"
-        hint="此操作不可撤销；你的收藏、观看历史与空间笔记不受影响。"
+        hint="此操作不可撤销；你的收藏与观看历史不受影响。"
         confirmLabel="清除登录状态"
         danger
         busy={busy[deleteTarget ?? ""] !== undefined}
@@ -558,12 +557,10 @@ export function AccountsPage({ activeSection, onSectionChange, onNavigateHelp }:
           <button type="button" className={activeSection === "search" ? "active" : ""} data-indicator-active={activeSection === "search"} onClick={() => onSectionChange("search")}><SlidersHorizontal />搜索设置</button>
           <button type="button" className={activeSection === "accounts" ? "active" : ""} data-indicator-active={activeSection === "accounts"} onClick={() => onSectionChange("accounts")}><UserRound />账号与登录</button>
           <button type="button" className={activeSection === "appearance" ? "active" : ""} data-indicator-active={activeSection === "appearance"} onClick={() => onSectionChange("appearance")}><Palette />外观与首页</button>
-          <button type="button" className={activeSection === "extensions" ? "active" : ""} data-indicator-active={activeSection === "extensions"} onClick={() => onSectionChange("extensions")}><Plug />扩展管理</button>
-          <p className="aside-note">让工具适应你的习惯。<br />{activeSection === "extensions" ? "按需安装，随时开启或关闭。" : "设置保存在当前浏览器。"}</p>
+          <p className="aside-note">让工具适应你的习惯。<br />设置保存在当前浏览器。</p>
         </aside>
 
         <div className="settings-content">
-          {activeSection === "extensions" && <ExtensionsPage />}
 
       {/* ── 搜索设置 ── */}
       {activeSection === "search" && <SearchSettings {...platformLimits} />}

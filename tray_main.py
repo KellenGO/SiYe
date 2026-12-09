@@ -390,11 +390,11 @@ def run_launcher() -> int:
 
 def main() -> int:
     _configure_standard_streams()
-    if "--research-worker" in sys.argv:
+    if "--ocr-worker" in sys.argv:
         import desktop_main
         desktop_main._configure_frozen_runtime()
-        from api.services.research_worker import main as research_main
-        return research_main()
+        from api.services.research_ocr import ocr_worker_main
+        return ocr_worker_main()
     role = detect_role(sys.argv[1:])
 
     if role == ROLE_LAUNCHER:

@@ -24,8 +24,8 @@ import { useSlidingIndicator } from '@/hooks/useSlidingIndicator'
 
 const PLATFORM_ORDER = PLATFORM_SLUGS
 
-export type ViewMode = 'search' | 'favorites' | 'history' | 'accounts' | 'help' | 'spaces'
-export type SettingsSection = 'search' | 'accounts' | 'appearance' | 'extensions'
+export type ViewMode = 'search' | 'favorites' | 'history' | 'accounts' | 'help'
+export type SettingsSection = 'search' | 'accounts' | 'appearance'
 
 interface HeaderProps {
   viewMode: ViewMode
@@ -210,7 +210,6 @@ export function Header({ viewMode, settingsSection, onNavigate }: HeaderProps) {
   const navItems: { key: ViewMode; label: string; section?: SettingsSection }[] = [
     { key: 'search', label: t('header.navHome') },
     { key: 'favorites', label: t('header.navFavorites') },
-    { key: 'spaces', label: t('spaces.title') },
     { key: 'history', label: t('header.navHistory') },
     { key: 'accounts', label: t('header.navSettings'), section: 'search' },
   ]
