@@ -275,7 +275,11 @@ async def _run_standard_search(
             except BaseException:
                 _search_session_snapshots.pop(platform, None)
                 raise
-            return pagination.emitted if pagination else total_emitted
+            count = pagination.emitted if pagination else total_emitted
+            if core_platform == "dy" and count == 0:
+                _search_session_snapshots.pop(platform, None)
+                raise RuntimeError("douyin_fast_path_empty")
+            return count
 
         async def cleanup_fast_provider() -> None:
             crawler = fast_crawler_holder[0]
@@ -301,11 +305,24 @@ async def _run_standard_search(
             anonymous_public_search_holder[0] = bool(
                 getattr(crawler, "anonymous_public_search", False))
             count = pagination.emitted if pagination else total_emitted
-            client_attr = {"xhs": "xhs_client", "bili": "bili_client"}.get(core_platform, "")
-            cookies = getattr(getattr(crawler, client_attr, None), "cookie_dict", None)
+            client_attr = {"xhs": "xhs_client", "bili": "bili_client", "dy": "dy_client"}.get(core_platform, "")
+            client_obj = getattr(crawler, client_attr, None)
+            cookies = getattr(client_obj, "cookie_dict", None)
             if (count and cookies
-                    and (core_platform == "bili" or core_platform == "xhs" and cookies.get("a1"))):
-                _search_session_snapshots[platform] = dict(cookies)
+                    and (core_platform == "bili"
+                         or (core_platform == "xhs" and cookies.get("a1"))
+                         or (core_platform == "dy" and (cookies.get("LOGIN_STATUS") == "1" or cookies.get("sessionid"))))):
+                snap = dict(cookies)
+                if core_platform == "dy":
+                    xmst = getattr(client_obj, "ms_token", "") or cookies.get("msToken", "")
+                    if xmst:
+                        snap["__xmst__"] = xmst
+                        ua = (getattr(client_obj, "headers", None) or {}).get("User-Agent", "")
+                        if ua:
+                            snap["__ua__"] = ua
+                        _search_session_snapshots[platform] = snap
+                else:
+                    _search_session_snapshots[platform] = snap
             return count
 
         async def cleanup_browser_provider() -> None:
@@ -325,6 +342,16 @@ async def _run_standard_search(
         elif core_platform == "bili":
             providers.append(SearchProvider(
                 id="light_api",
+                run=run_fast_provider,
+                cleanup=cleanup_fast_provider,
+                emitted_count=lambda: pagination.emitted if pagination else total_emitted,
+                fallback_reason="fast_path_failed",
+            ))
+        elif (core_platform == "dy" and session_snapshot
+              and (session_snapshot.get("LOGIN_STATUS") == "1" or session_snapshot.get("sessionid"))
+              and (session_snapshot.get("__xmst__") or session_snapshot.get("msToken"))):
+            providers.append(SearchProvider(
+                id="session_api",
                 run=run_fast_provider,
                 cleanup=cleanup_fast_provider,
                 emitted_count=lambda: pagination.emitted if pagination else total_emitted,
@@ -562,7 +589,11 @@ async def _run_fast_standard_search(
         crawler.bili_client = await crawler.create_bilibili_client_from_snapshot(
             session_snapshot)
         await crawler.search_by_keywords()
-    else:  # pragma: no cover — douyin 不走 fast path
+    elif core_platform == "dy":
+        crawler.dy_client = await crawler.create_douyin_client_from_snapshot(
+            session_snapshot)
+        await crawler.search()
+    else:
         raise RuntimeError("fast path not supported")
 
 

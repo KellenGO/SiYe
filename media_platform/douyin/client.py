@@ -45,6 +45,7 @@ class DouYinClient(ReusableHttpClientMixin, AbstractApiClient):
         playwright_page: Optional[Page],
         cookie_dict: Dict,
         reuse_http_client: bool = False,
+        ms_token: Optional[str] = None,
     ):
         self.proxy = proxy
         self.timeout = timeout
@@ -61,6 +62,7 @@ class DouYinClient(ReusableHttpClientMixin, AbstractApiClient):
         ]
         self.playwright_page = playwright_page
         self.cookie_dict = cookie_dict
+        self.ms_token = ms_token if ms_token is not None else (cookie_dict.get("msToken") or "")
         # ── 搜索响应诊断（排障用；只记"形状"，绝不记任何凭据值）──
         # 抖音"搜不到内容"时最需要知道的两件事：请求带没带页面里的 xmst
         # （msToken 的来源，见 __process_req_params），以及返回体是什么形状。
@@ -79,10 +81,15 @@ class DouYinClient(ReusableHttpClientMixin, AbstractApiClient):
         if not params:
             return
         headers = headers or self.headers
-        local_storage: Dict = await self.playwright_page.evaluate("() => window.localStorage")  # type: ignore
+        if self.playwright_page is not None:
+            local_storage: Dict = await self.playwright_page.evaluate("() => window.localStorage")  # type: ignore
+            _xmst = local_storage.get("xmst") if isinstance(local_storage, dict) else None
+            if isinstance(_xmst, str) and _xmst:
+                self.ms_token = _xmst
+        else:
+            _xmst = self.ms_token or self.cookie_dict.get("msToken")
         # 只记"有/无 + 长度"，绝不记值：日志脱敏会丢弃含 token 字样的行，
         # 所以这里统一用 xmst 表达（它就是页面里 msToken 的来源键）。
-        _xmst = local_storage.get("xmst")
         self._last_xmst_present = bool(_xmst)
         self._last_xmst_len = len(_xmst) if isinstance(_xmst, str) else 0
         common_params = {
@@ -111,18 +118,18 @@ class DouYinClient(ReusableHttpClientMixin, AbstractApiClient):
             'effective_type': '4g',
             "round_trip_time": "50",
             "webid": get_web_id(),
-            "msToken": local_storage.get("xmst"),
+            "msToken": _xmst,
         }
         params.update(common_params)
         query_string = urllib.parse.urlencode(params)
 
-        # 20240927 a-bogus update (JS version)
+        # 20240927 a-bogus update (pure Python signer)
         post_data = {}
         if request_method == "POST":
             post_data = params
 
-        if "/v1/web/general/search" not in uri:
-            a_bogus = await get_a_bogus(uri, query_string, post_data, headers["User-Agent"], self.playwright_page)
+        if "/v1/web/general/search" not in uri or self.playwright_page is None:
+            a_bogus = await get_a_bogus(uri, query_string, post_data, headers.get("User-Agent", ""), self.playwright_page)
             params["a_bogus"] = a_bogus
 
     async def request(self, method, url, **kwargs):

@@ -132,6 +132,52 @@ def subtitle_entries(data):
     return entries
 
 
+def douyin_chapters(detail):
+    """Extract chapter_list timestamps and titles from Douyin video detail."""
+    if not isinstance(detail, dict):
+        return []
+    rows = detail.get("chapter_list") or []
+    if not isinstance(rows, list):
+        return []
+    chapters = []
+    for row in rows[:50]:
+        if not isinstance(row, dict):
+            continue
+        title = clean_text(row.get("desc") or row.get("title") or "")
+        if not title:
+            continue
+        raw_ts = row.get("timestamp")
+        try:
+            start = max(0.0, float(raw_ts) / 1000.0 if raw_ts is not None else 0.0)
+        except (TypeError, ValueError):
+            start = 0.0
+        chapters.append({"start": start, "title": title})
+    return chapters
+
+
+def bilibili_view_points(response):
+    """Extract chapter view_points from Bilibili /x/player/wbi/v2 response."""
+    if not isinstance(response, dict):
+        return []
+    rows = response.get("view_points") or []
+    if not isinstance(rows, list):
+        return []
+    chapters = []
+    for row in rows[:50]:
+        if not isinstance(row, dict):
+            continue
+        title = clean_text(row.get("content") or "")
+        if not title:
+            continue
+        try:
+            start = max(0.0, float(row.get("from", 0)))
+            end = max(start, float(row.get("to", start)))
+        except (TypeError, ValueError):
+            start, end = 0.0, 0.0
+        chapters.append({"start": start, "end": end, "title": title})
+    return chapters
+
+
 def douyin_caption_urls(detail):
     """Caption JSON addresses in the official Douyin detail, Chinese tracks first.
 
@@ -576,6 +622,7 @@ class MaterialCollector(ResultHydrator):
     async def subtitles(self, client, source, detail):
         if source["platform"] != "bilibili":
             candidates = []
+            chapters = douyin_chapters(detail) if source["platform"] == "douyin" else []
             if isinstance(detail, dict):
                 video = detail.get("video") or {}
                 candidates = video.get("caption_list") or video.get("subtitle_list") or detail.get("subtitles") or []
@@ -589,15 +636,23 @@ class MaterialCollector(ResultHydrator):
                     data = await self.request(public_get_json, url if not url.startswith("//") else "https:" + url)
                     entries = subtitle_entries(data)
                     if entries:
-                        return component("ok", entries=entries)
-            return component("missing", reason="原帖未提供可读取的平台字幕")
+                        res = component("ok", entries=entries)
+                        if chapters:
+                            res["metadata"] = {"chapters": chapters}
+                        return res
+            res = component("missing", reason="原帖未提供可读取的平台字幕")
+            if chapters:
+                res["metadata"] = {"chapters": chapters}
+            return res
         if not isinstance(detail, dict) or not detail.get("cid"):
             return component("failed", reason="视频详情缺少字幕所需标识")
-        entries, incomplete = [], False
+        entries, chapters, incomplete = [], [], False
         pages = detail.get("pages") or [{"cid": detail["cid"], "page": 1}]
         for part in pages[:20]:
             try:
                 response = await self.bilibili_player(client, "/x/player/wbi/v2", {"aid": detail["aid"], "cid": part["cid"]})
+                if not chapters:
+                    chapters = bilibili_view_points(response)
                 tracks = (response.get("subtitle") or {}).get("subtitles") or []
                 if not tracks:
                     incomplete = True
@@ -614,9 +669,13 @@ class MaterialCollector(ResultHydrator):
                     raise
                 result = failure(error)
                 result.update(entries=entries, truncated=True)
+                if chapters:
+                    result["metadata"] = {"chapters": chapters}
                 return result
         result = component("ok" if entries else "missing", entries=entries, reason="部分分集没有可读取字幕" if incomplete else "")
         result["truncated"] = incomplete or len(pages) > 20
+        if chapters:
+            result["metadata"] = {"chapters": chapters}
         return result
 
     async def close(self):

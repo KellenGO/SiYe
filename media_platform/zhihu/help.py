@@ -22,7 +22,6 @@
 import json
 from typing import Dict, List, Optional
 
-import execjs
 from parsel import Selector
 
 from constant import zhihu as zhihu_constant
@@ -30,27 +29,20 @@ from model.m_zhihu import ZhihuContent, ZhihuCreator
 from tools import utils
 from tools.crawler_util import extract_text_from_html
 from tools.user_hash import anonymize_user_id, mask_nickname
-from base.runtime_paths import resource_path
-
-ZHIHU_SGIN_JS = None
+from .sign import get_sign
 
 
 def sign(url: str, cookies: str) -> Dict:
     """
-    zhihu sign algorithm
+    zhihu sign algorithm (pure Python, zero subprocess overhead)
     Args:
         url: request url with query string
         cookies: request cookies with d_c0 key
 
     Returns:
-
+        Dict with x-zst-81 and x-zse-96
     """
-    global ZHIHU_SGIN_JS
-    if not ZHIHU_SGIN_JS:
-        ZHIHU_SGIN_JS = execjs.compile(
-            resource_path("libs", "zhihu.js").read_text(encoding="utf-8-sig"))
-
-    return ZHIHU_SGIN_JS.call("get_sign", url, cookies)
+    return get_sign(url, cookies)
 
 
 class ZhihuExtractor:

@@ -282,6 +282,32 @@ class DouYinCrawler(AbstractCrawler):
         )
         return douyin_client
 
+    async def create_douyin_client_from_snapshot(self, session_snapshot: Dict[str, str]) -> DouYinClient:
+        """Create a browserless Douyin HTTP client from an in-memory session snapshot."""
+        from .abogus import DEFAULT_USER_AGENT
+        clean_cookies = {
+            k: v for k, v in (session_snapshot or {}).items()
+            if isinstance(k, str) and isinstance(v, str) and not k.startswith("__")
+        }
+        cookie_str = "; ".join(f"{k}={v}" for k, v in clean_cookies.items())
+        ms_token = str((session_snapshot or {}).get("__xmst__") or clean_cookies.get("msToken") or "")
+        ua = str((session_snapshot or {}).get("__ua__") or DEFAULT_USER_AGENT)
+        return DouYinClient(
+            proxy=None,
+            headers={
+                "User-Agent": ua,
+                "Cookie": cookie_str,
+                "Host": "www.douyin.com",
+                "Origin": "https://www.douyin.com/",
+                "Referer": "https://www.douyin.com/",
+                "Content-Type": "application/json;charset=UTF-8",
+            },
+            playwright_page=None,
+            cookie_dict=clean_cookies,
+            reuse_http_client=self._reuse_http_client(),
+            ms_token=ms_token,
+        )
+
     async def launch_browser(
         self,
         chromium: BrowserType,
@@ -372,6 +398,6 @@ class DouYinCrawler(AbstractCrawler):
         if self.cdp_manager:
             await self.cdp_manager.cleanup()
             self.cdp_manager = None
-        else:
+        elif getattr(self, "browser_context", None) is not None:
             await self.browser_context.close()
         utils.logger.info("[DouYinCrawler.close] Browser context closed ...")

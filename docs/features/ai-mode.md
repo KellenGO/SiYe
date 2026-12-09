@@ -12,6 +12,7 @@
 | OpenAI 兼容 HTTP JSON / SSE 客户端 | `api/services/ai_llm.py`（`chat_json`、`stream_chat`、`test_connection`） |
 | 本机对话与来源快照持久化 | `api/services/ai_store.py`（`AiStore`） |
 | 五阶段四平台编排（拆词 → 搜索 → 精选 → 深读 → 流式回答） | `api/services/ai_mode.py`（`AiModeService`） |
+| 视频章节提取（B站 `view_points` 与抖音 `chapter_list`） | `api/services/platform_materials.py`（`bilibili_view_points`、`douyin_chapters`） |
 | 本机 AI 接口（含流式 SSE） | `api/routers/ai.py`（`ai_router`） |
 | 前端接口与流式订阅、Markdown 引用解析 | `webui/src/lib/aiApi.ts`、`webui/src/lib/aiMarkdown.ts`、`webui/src/hooks/useAiMode.ts` |
 | 首页搜索框右侧「AI 模式」入口 | `webui/src/components/search/SearchBar.tsx`、`webui/src/components/search/SearchPage.tsx` |
@@ -22,7 +23,7 @@
 
 - **纯四平台边界**：AI 模式只检索与读取用户勾选的小红书、抖音、B站、知乎四个社区平台内容，不混合泛网页搜索。
 - **二合一首页入口与纯净结果页**：仅在首页大搜索框右侧展示「AI 模式」按钮；框空点击进入 `#/ai` 对话与历史页，框有字点击直接发起提问。普通搜索结果页不插入 AI 切换按钮。
-- **轻量化 Agentic 流程**：首轮由模型将自然语言问题拆成 1–3 个平台短词，复用现有搜索任务通道拉取候选，筛选至多 6 条高价值内容后并发跨平台深读正文、热门评论（至多 25 条）、原生字幕与小红书图文 OCR（至多 12 张，移除耗时的本地视频 ASR），流式生成带 `[S1]` 可点击引用与延伸追问建议的回答。多轮追问时先判断是否需补搜，已有资料足够时直接复用已读内容作答。
+- **轻量化 Agentic 流程**：首轮由模型将自然语言问题拆成 1–3 个平台短词，复用现有搜索任务通道拉取候选，筛选至多 6 条高价值内容后并发跨平台深读正文、热门评论（至多 25 条）、原生字幕、视频章节（B站 `view_points`、抖音 `chapter_list`）与小红书图文 OCR（至多 12 张，移除耗时的本地视频 ASR），流式生成带 `[S1]` 可点击引用与延伸追问建议的回答。多轮追问时先判断是否需补搜，已有资料足够时直接复用已读内容作答。
 - **内建配置与老用户兼容**：移除独立插件和扩展管理页，模型配置移入「设置 · AI 模型」；密钥使用 Windows DPAPI（CurrentUser）加密存放在用户数据目录 `ai-config.json`，首次读取时兼容旧版 `research-ai.json`。
 
 ## 已知坑 / 边界

@@ -29,6 +29,8 @@
 | 平台级冷却 | `api/services/search_metrics.py` 的 `PlatformCooldowns` |
 | 分页间隔、每页数量与剩余内容 | `aggregate_search/pagination.py` 的 `PaginationRun`、`api/services/search_job_manager.py` 的 `_run_platform` |
 | 浏览器成功后复用搜索会话 | `aggregate_search/worker.py` 的 `_dispatch_worker`、`_run_standard_search`、`_run_zhihu_search` |
+| 知乎纯 Python `x-zse-96` 签名 | `media_platform/zhihu/sign.py`、`media_platform/zhihu/help.py` |
+| 抖音纯 Python `a_bogus` 签名与 `session_api` 快速路径 | `media_platform/douyin/abogus.py`、`media_platform/douyin/help.py`、`media_platform/douyin/core.py`（`create_douyin_client_from_snapshot`）、`aggregate_search/worker.py` |
 | 搜索进度刷新频率 | `webui/src/lib/searchPolling.ts` 的 `searchPollInterval` |
 | 首条即时返回与变化通知 | `api/services/search_job_manager.py` 的 `get_job` / `_ActiveJob.notify_changed`、`api/routers/search.py` 的 `get_search_job` |
 | 小红书详情已有时长补全与来源同步 | `api/services/result_hydration.py` 的 `ResultHydrator._fetch_xhs`、`aggregate_search/hydration.py` 的 `hydrate_results`、`api/services/search_job_manager.py` 的 `_ActiveJob.update_snippet` |
@@ -44,6 +46,7 @@
 - **抖音按剩余目标请求，每页最多 20 条**：默认搜索 20 条时尝试一页拿齐；平台少返回、混入非内容项或去重后不足时继续分页，不把请求数量当作实际数量。平台是否采纳此数量需真实账号观察。
 - **换批和单平台重搜可直接消费已取回的页尾**：同一账号代数下，剩余内容足够或已到末页时在后端本地去重回放，不启动 worker；不够时继续原有取页路径。不会重复上批内容，也不会用旧账号余量。
 - B站聚合搜索在同一个 API client 中短暂复用已取得的 HTTP 签名参数（最长 60 秒），避免每页重复查询；其他操作保留原有行为。
+- **知乎与抖音纯 Python 签名及抖音快速通道**：知乎 `x-zse-96` 与抖音 `a_bogus` 均已改为纯 Python 实现（移除每次签名的 `execjs` / Node 子进程开销）。抖音具备登录态且存在 `__xmst__` / `msToken` 时，优先走无浏览器 `session_api` 快速路径拉取结果，首条输出前若空结果或异常则自动回退到 Playwright `public_search` 路径。
 - **首条体验以实际卡片可见为准**：前端先立即查询，之后在同一查询接口等待变化；后端收到一条结果就唤醒等待者，不等某个平台凑满、其他平台结束或详情补全。无变化时请求有界等待，避免高频空查；完成后停止。旧后端仍兼容 250 毫秒搜索轮询 / 800 毫秒详情补全轮询。这只改变本机通信，不增加平台请求。
 - **单平台重搜也渐进展示**：首条新内容到来后只替换目标平台，其他平台保留；尚无新内容时保留旧结果。后续失败也保留已显示的新内容，无新内容的失败才保留旧内容。正式提交和探索分页仍等任务完成，旧任务迟到响应不覆盖新任务。
 - **新关键词回到全部结果并清除结果内筛选**，避免先回来的平台被上次标签或旧筛选遮住。同一关键词的刷新、换批、单平台重搜保留当前标签和筛选，排序及列表／网格偏好不变。
@@ -242,7 +245,7 @@ npm run build
 `tests/test_search_statistics.py`。
 
 提速回归：`tests/test_search_speed.py`、`tests/test_search_exploration.py`、
-`tests/test_search_worker_supervisor.py`、`webui/tests/searchPolling.test.ts`。
+`tests/test_search_worker_supervisor.py`、`tests/test_zhihu_sign.py`、`tests/test_douyin_abogus.py`、`tests/test_platform_chapters.py`、`webui/tests/searchPolling.test.ts`。
 
 即时展示回归：`tests/test_search_live_updates.py`、`webui/tests/progressiveDisplay.test.ts`。
 前端构建后运行 `.venv/Scripts/python.exe scripts/search_first_result_smoke.py`：真实本机 API + 浏览器、模拟 worker、临时收藏库，检查首条先显示、后续补齐和新关键词不受旧筛选影响；不访问真实平台。

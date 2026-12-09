@@ -26,13 +26,9 @@
 
 import random
 
-import execjs
 from playwright.async_api import Page
-from base.runtime_paths import resource_path
 
-
-douyin_sign_obj = execjs.compile(
-    resource_path("libs", "douyin.js").read_text(encoding="utf-8-sig"))
+from .abogus import DEFAULT_USER_AGENT, sign_abogus
 
 def get_web_id():
     """
@@ -63,17 +59,5 @@ async def get_a_bogus(url: str, params: str, post_data: dict, user_agent: str, p
     return get_a_bogus_from_js(url, params, user_agent)
 
 def get_a_bogus_from_js(url: str, params: str, user_agent: str):
-    """
-    Get a_bogus parameter through js
-    Args:
-        url:
-        params:
-        user_agent:
-
-    Returns:
-
-    """
-    sign_js_name = "sign_datail"
-    if "/reply" in url:
-        sign_js_name = "sign_reply"
-    return douyin_sign_obj.call(sign_js_name, params, user_agent)
+    """Generate a_bogus via pure-Python signer (zero Node/execjs subprocess)."""
+    return sign_abogus(query=params or "", body="", user_agent=user_agent or DEFAULT_USER_AGENT)
