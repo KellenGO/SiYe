@@ -8,9 +8,11 @@ import {
   ChevronDown,
   ChevronRight,
   Copy,
-  History,
+  Cpu,
   Loader2,
   MessageSquarePlus,
+  PanelLeftClose,
+  PanelLeftOpen,
   RotateCcw,
   Search,
   Settings,
@@ -177,7 +179,7 @@ export function AiModePage({
     removeConversation,
   } = useAiMode(conversationId);
 
-  const [historyOpen, setHistoryOpen] = useState(true);
+  const [historyOpen, setHistoryOpen] = useState(() => (typeof window === "undefined" ? true : window.innerWidth > 900));
   const [draft, setDraft] = useState("");
   const [selectedPlatforms, setSelectedPlatforms] = useState<Set<PlatformSlug>>(() => {
     const saved = typeof window !== "undefined" ? readPlatformPref(window.localStorage) : [];
@@ -196,8 +198,18 @@ export function AiModePage({
     const el = composerInputRef.current;
     if (!el) return;
     el.style.height = "auto";
-    el.style.height = `${Math.min(el.scrollHeight, 140)}px`;
+    el.style.height = `${Math.min(el.scrollHeight, 136)}px`;
   }, [draft]);
+
+  const handlePickConversation = useCallback(
+    (convId: string | null) => {
+      onSelectConversation(convId);
+      if (typeof window !== "undefined" && window.innerWidth <= 900) {
+        setHistoryOpen(false);
+      }
+    },
+    [onSelectConversation],
+  );
 
   const togglePlatform = useCallback((p: PlatformSlug) => {
     setSelectedPlatforms((prev) => {
@@ -347,7 +359,7 @@ export function AiModePage({
   };
 
   return (
-    <div className="ai-mode-shell preview-container" ref={drawerFallbackFocus} tabIndex={-1}>
+    <div className="ai-mode-shell" ref={drawerFallbackFocus} tabIndex={-1}>
       <ConfirmDialog
         open={deleteTarget !== null}
         title={t("ai.deleteConvTitle")}
@@ -368,122 +380,151 @@ export function AiModePage({
         />
       )}
 
+      {historyOpen && (
+        <div
+          className="ai-sidebar-backdrop"
+          onClick={() => setHistoryOpen(false)}
+          aria-hidden="true"
+        />
+      )}
+
       {/* Left collapsible history sidebar */}
       <aside className={`ai-history-sidebar ${historyOpen ? "is-open" : "is-collapsed"}`} aria-label={t("ai.historyTitle")}>
-        <div className="ai-history-head">
-          <button
-            type="button"
-            className="btn primary small ai-new-chat-btn"
-            onClick={() => {
-              setError("");
-              onSelectConversation(null);
-            }}
-          >
-            <MessageSquarePlus className="w-4 h-4" />
-            {t("ai.newChat")}
-          </button>
-        </div>
+        <div className="ai-history-sidebar-inner">
+          <div className="ai-history-head">
+            <button
+              type="button"
+              className="btn primary small ai-new-chat-btn"
+              onClick={() => {
+                setError("");
+                handlePickConversation(null);
+              }}
+            >
+              <MessageSquarePlus className="w-4 h-4" />
+              <span>{t("ai.newChat")}</span>
+            </button>
+            <button
+              type="button"
+              className="ai-sidebar-icon-btn"
+              onClick={() => setHistoryOpen(false)}
+              aria-label={t("ai.hideHistory")}
+              title={t("ai.hideHistory")}
+            >
+              <PanelLeftClose className="w-4 h-4" />
+            </button>
+          </div>
 
-        <div className="ai-history-search">
-          <Search className="w-3.5 h-3.5" aria-hidden="true" />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder={t("ai.searchHistory")}
-            aria-label={t("ai.searchHistory")}
-          />
-        </div>
+          <div className="ai-history-search">
+            <Search className="w-3.5 h-3.5 flex-shrink-0" aria-hidden="true" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder={t("ai.searchHistory")}
+              aria-label={t("ai.searchHistory")}
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                className="ai-history-search-clear"
+                onClick={() => setSearchQuery("")}
+                aria-label={t("search.clearKeyword")}
+              >
+                <X className="w-3 h-3" />
+              </button>
+            )}
+          </div>
 
-        <div className="ai-history-list">
-          {conversations.length === 0 ? (
-            <p className="ai-history-empty">{t("ai.noHistory")}</p>
-          ) : (
-            conversations.map((item) => {
-              const isActive = (activeConv?.id || conversationId) === item.id;
-              const isConvRunning = runningConvIds.has(item.id);
-              return (
-                <div key={item.id} className={`ai-history-item ${isActive ? "active" : ""}`}>
-                  <button
-                    type="button"
-                    className="ai-history-open"
-                    onClick={() => onSelectConversation(item.id)}
-                  >
-                    <span className="ai-history-title" title={item.title}>{item.title}</span>
-                    <span className="ai-history-meta">
-                      <span className="ai-history-dots">
-                        {(item.platforms || []).map((p) => (
-                          <i key={p} style={{ backgroundColor: PLATFORM_COLORS[p] || "#4ca4dc" }} />
-                        ))}
-                      </span>
-                      {isConvRunning ? (
-                        <span className="ai-history-running">
-                          <Loader2 className="w-2.5 h-2.5 animate-spin" />
-                          {t("ai.runningBadge")}
+          <div className="ai-history-section-label">
+            <span>{t("ai.historyTitle")}</span>
+            {conversations.length > 0 && <span>{conversations.length}</span>}
+          </div>
+
+          <div className="ai-history-list">
+            {conversations.length === 0 ? (
+              <p className="ai-history-empty">{t("ai.noHistory")}</p>
+            ) : (
+              conversations.map((item) => {
+                const isActive = (activeConv?.id || conversationId) === item.id;
+                const isConvRunning = runningConvIds.has(item.id);
+                return (
+                  <div key={item.id} className={`ai-history-item ${isActive ? "active" : ""}`}>
+                    <button
+                      type="button"
+                      className="ai-history-open"
+                      onClick={() => handlePickConversation(item.id)}
+                    >
+                      <span className="ai-history-title" title={item.title}>{item.title}</span>
+                      <span className="ai-history-meta">
+                        <span className="ai-history-dots">
+                          {(item.platforms || []).map((p) => (
+                            <i key={p} style={{ backgroundColor: PLATFORM_COLORS[p] || "#4ca4dc" }} />
+                          ))}
                         </span>
-                      ) : (
-                        <span>{item.turn_count} 轮</span>
-                      )}
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    className="ai-history-delete"
-                    aria-label={`删除对话 ${item.title}`}
-                    disabled={isConvRunning}
-                    onClick={() => setDeleteTarget(item.id)}
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              );
-            })
-          )}
+                        {isConvRunning ? (
+                          <span className="ai-history-running">
+                            <Loader2 className="w-2.5 h-2.5 animate-spin" />
+                            {t("ai.runningBadge")}
+                          </span>
+                        ) : (
+                          <span>{item.turn_count} 轮</span>
+                        )}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      className="ai-history-delete"
+                      aria-label={`删除对话 ${item.title}`}
+                      disabled={isConvRunning}
+                      onClick={() => setDeleteTarget(item.id)}
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                );
+              })
+            )}
+          </div>
         </div>
       </aside>
 
       {/* Main conversation workspace */}
       <section className="ai-chat-main">
         <header className="ai-chat-topbar">
-          <button type="button" className="text-link" onClick={onBackHome}>
-            <ArrowLeft className="w-4 h-4" />
-            {t("search.backToHome")}
-          </button>
-          <button
-            type="button"
-            className="btn small"
-            onClick={() => setHistoryOpen((v) => !v)}
-            aria-pressed={historyOpen}
-          >
-            <History className="w-3.5 h-3.5" />
-            {historyOpen ? t("ai.hideHistory") : t("ai.showHistory")}
-          </button>
+          <div className="ai-topbar-left">
+            {!historyOpen && (
+              <>
+                <button
+                  type="button"
+                  className="ai-sidebar-icon-btn"
+                  onClick={() => setHistoryOpen(true)}
+                  aria-label={t("ai.showHistory")}
+                  title={t("ai.showHistory")}
+                >
+                  <PanelLeftOpen className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  className="ai-sidebar-icon-btn"
+                  onClick={() => {
+                    setError("");
+                    handlePickConversation(null);
+                  }}
+                  aria-label={t("ai.newChat")}
+                  title={t("ai.newChat")}
+                >
+                  <MessageSquarePlus className="w-4 h-4" />
+                </button>
+              </>
+            )}
+            <button type="button" className="ai-back-btn" onClick={onBackHome}>
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>{t("search.backToHome")}</span>
+            </button>
+          </div>
           <h1 className="ai-chat-title">
             {activeConv?.title || t("ai.modeTitle")}
           </h1>
-          {savedProfiles.length > 1 ? (
-            <select
-              className="ai-model-switcher"
-              aria-label={t("ai.activeModelLabel")}
-              value={config?.active_id || ""}
-              disabled={isRunning || switchingProfile}
-              onChange={(e) => void handleSwitchProfile(e.target.value)}
-            >
-              {savedProfiles.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name} · {p.model}
-                </option>
-              ))}
-            </select>
-          ) : savedProfiles.length === 1 ? (
-            <span className="ai-model-pill" title={`${savedProfiles[0].name} · ${savedProfiles[0].model}`}>
-              {savedProfiles[0].name} · {savedProfiles[0].model}
-            </span>
-          ) : null}
-          <button type="button" className="btn small" onClick={onOpenAiSettings}>
-            <Settings className="w-3.5 h-3.5" />
-            {t("ai.modelSettings")}
-          </button>
         </header>
 
         {!isConfigured && (
@@ -714,29 +755,7 @@ export function AiModePage({
             void sendQuestion(draft);
           }}
         >
-          <div className="ai-composer-top">
-            <div className="ai-composer-platforms" aria-label={t("search.scope")}>
-              {PLATFORM_SLUGS.map((p) => {
-                const active = selectedPlatforms.has(p);
-                return (
-                  <button
-                    key={p}
-                    type="button"
-                    className="platform-choice"
-                    aria-pressed={active}
-                    disabled={isRunning}
-                    onClick={() => togglePlatform(p)}
-                  >
-                    <i className="pd" style={{ backgroundColor: PLATFORM_COLORS[p] }} />
-                    {PLATFORM_LABELS[p]}
-                    <span className="check">{active ? "✓" : ""}</span>
-                  </button>
-                );
-              })}
-            </div>
-            <span className="ai-composer-hint">{t("ai.composerHint")}</span>
-          </div>
-          <div className="ai-composer-box">
+          <div className="ai-composer-card">
             <textarea
               ref={composerInputRef}
               rows={1}
@@ -752,27 +771,103 @@ export function AiModePage({
                 }
               }}
             />
-            {isRunning ? (
-              <button
-                type="button"
-                className="ai-composer-stop"
-                onClick={() => void stop()}
-                aria-label={t("ai.stop")}
-              >
-                <Square className="w-4 h-4" />
-                <span>{t("ai.stop")}</span>
-              </button>
-            ) : (
-              <button
-                type="submit"
-                className="ai-composer-send"
-                disabled={!draft.trim() || !isConfigured}
-                aria-label={t("ai.send")}
-              >
-                <ArrowUp className="w-4 h-4" />
-              </button>
-            )}
+            <div className="ai-composer-toolbar">
+              <div className="ai-composer-platforms" aria-label={t("search.scope")}>
+                {PLATFORM_SLUGS.map((p) => {
+                  const active = selectedPlatforms.has(p);
+                  return (
+                    <button
+                      key={p}
+                      type="button"
+                      className="platform-choice"
+                      aria-pressed={active}
+                      disabled={isRunning}
+                      onClick={() => togglePlatform(p)}
+                    >
+                      <i className="pd" style={{ backgroundColor: PLATFORM_COLORS[p] }} />
+                      {PLATFORM_LABELS[p]}
+                      <span className="check">{active ? "✓" : ""}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="ai-composer-controls">
+                <div className="ai-composer-model-group">
+                  {savedProfiles.length > 1 ? (
+                    <>
+                      <select
+                        className="ai-composer-model-select"
+                        aria-label={t("ai.activeModelLabel")}
+                        value={config?.active_id || ""}
+                        disabled={isRunning || switchingProfile}
+                        onChange={(e) => void handleSwitchProfile(e.target.value)}
+                      >
+                        {savedProfiles.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.name} · {p.model}
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        className="ai-composer-settings-btn"
+                        onClick={onOpenAiSettings}
+                        aria-label={t("ai.modelSettings")}
+                        title={t("ai.modelSettings")}
+                      >
+                        <Settings className="w-3.5 h-3.5" />
+                      </button>
+                    </>
+                  ) : savedProfiles.length === 1 ? (
+                    <button
+                      type="button"
+                      className="ai-composer-model-btn"
+                      onClick={onOpenAiSettings}
+                      title={t("ai.modelSettings")}
+                      aria-label={t("ai.modelSettings")}
+                    >
+                      <Cpu className="w-3.5 h-3.5 flex-shrink-0" />
+                      <span className="truncate">{savedProfiles[0].name} · {savedProfiles[0].model}</span>
+                      <Settings className="w-3 h-3 opacity-70 flex-shrink-0" />
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      className="ai-composer-model-btn is-unconfigured"
+                      onClick={onOpenAiSettings}
+                    >
+                      <Settings className="w-3.5 h-3.5 flex-shrink-0" />
+                      <span>{t("ai.goConfigure")}</span>
+                    </button>
+                  )}
+                </div>
+
+                {isRunning ? (
+                  <button
+                    type="button"
+                    className="ai-composer-stop"
+                    onClick={() => void stop()}
+                    aria-label={t("ai.stop")}
+                  >
+                    <Square className="w-3.5 h-3.5" />
+                    <span>{t("ai.stop")}</span>
+                  </button>
+                ) : (
+                  <button
+                    type="submit"
+                    className="ai-composer-send"
+                    disabled={!draft.trim() || !isConfigured}
+                    aria-label={t("ai.send")}
+                    title={t("ai.send")}
+                  >
+                    <ArrowUp className="w-4 h-4" />
+                  </button>
+                )}
+              </div>
+            </div>
           </div>
+          <div className="ai-composer-footnote">{t("ai.composerHint")}</div>
         </form>
       </section>
     </div>

@@ -182,7 +182,7 @@ function AppContent() {
   }
 
   return (
-    <div className={`app-shell min-h-screen flex flex-col relative ${viewMode === 'search' && searchHome ? 'home-route' : ''} ${onboarding.step !== null ? 'has-onboarding' : ''}`}>
+    <div className={`app-shell min-h-screen flex flex-col relative ${viewMode === 'search' && searchHome ? 'home-route' : ''} ${viewMode === 'ai' ? 'ai-route' : ''} ${onboarding.step !== null ? 'has-onboarding' : ''}`}>
       {/* License Disclaimer Modal - Shows first or when triggered */}
       {(!licenseAccepted || showDisclaimer) && (
         <LicenseDisclaimer onAccept={handleLicenseAccept} />
@@ -207,7 +207,7 @@ function AppContent() {
               <SearchPage active={viewMode === 'search'} homeRequested={homeRoute} onViewChange={rememberSearchView} onSearchStarted={showSearchResultsRoute} onNavigateAccounts={() => navigate('accounts', 'accounts')} onAskAi={askAiFromHome} onOpenAiMode={openAiMode} />
             </div>}
             <Suspense fallback={<PageLoading />}>
-              {viewMode !== 'accounts' && viewMode !== 'search' && <div key={viewMode} className={animatedView === viewMode ? 'app-page-enter' : undefined}>
+              {viewMode !== 'accounts' && viewMode !== 'search' && <div key={viewMode} className={[animatedView === viewMode ? 'app-page-enter' : '', viewMode === 'ai' ? 'ai-route-frame' : ''].filter(Boolean).join(' ') || undefined}>
                 {viewMode === 'ai' ? (
                   <AiModePage
                     conversationId={aiConvId}
@@ -246,7 +246,7 @@ function AppContent() {
       )}
 
       {/* 列表长了要一键回顶：固定在右侧空白处，滚过一屏才出现 */}
-      {licenseAccepted && !showDisclaimer && <ScrollToTopButton />}
+      {licenseAccepted && !showDisclaimer && viewMode !== 'ai' && <ScrollToTopButton />}
 
       {/* 窄屏的顶部空间留给导航和页面操作；普通通知移到底部，避免挡住按钮。 */}
       <Toaster

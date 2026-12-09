@@ -185,20 +185,10 @@ export function SearchBar({
         popoverOpen === "open" ? "rounded-b-none" : ""
       }`}
     >
-      {/* 搜索行：输入 + 按钮 */}
+      {/* 搜索行：输入 + 操作 */}
       <div className="search-box search-row flex items-stretch gap-2.5">
-        <div className="search-leading" aria-hidden={!keyword || isSearching}>
-          {keyword && !isSearching ? (
-            <button
-              type="button"
-              onClick={() => onKeywordChange("")}
-              aria-label={t("search.clearKeyword")}
-            >
-              <X />
-            </button>
-          ) : (
-            <Search aria-hidden="true" />
-          )}
+        <div className="search-leading" aria-hidden="true">
+          <Search aria-hidden="true" />
         </div>
         <div className="search-input-wrap">
           <input
@@ -233,6 +223,25 @@ export function SearchBar({
           )}
         </div>
 
+        {keyword && !isSearching && (
+          <button
+            type="button"
+            className="search-clear"
+            onClick={() => {
+              onKeywordChange("");
+              searchInputRef.current?.focus();
+            }}
+            aria-label={t("search.clearKeyword")}
+            title={t("search.clearKeyword")}
+          >
+            <X aria-hidden="true" />
+          </button>
+        )}
+
+        {home && !isSearching && keyword.trim() && (onAskAi || onOpenAiMode) && (
+          <span className="search-bar-divider" aria-hidden="true" />
+        )}
+
         {isSearching ? (
           <button
             type="button"
@@ -243,7 +252,7 @@ export function SearchBar({
             {isCancelling ? <Loader2 className="w-4 h-4 animate-spin" /> : <X className="w-4 h-4" />}
             {t("search.cancel")}
           </button>
-        ) : (
+        ) : !home ? (
           <button
             type="submit"
             disabled={!keyword.trim()}
@@ -253,13 +262,14 @@ export function SearchBar({
             <ArrowRight aria-hidden="true" />
             <span className="search-submit-label" aria-hidden="true">{t("search.submit")}</span>
           </button>
-        )}
+        ) : null}
         {home && !isSearching && (onAskAi || onOpenAiMode) && (
           <button
             type="button"
             onClick={handleAiButtonClick}
             className="search-ai-mode"
             data-tour="search-ai-mode"
+            data-has-query={keyword.trim() ? "true" : "false"}
             aria-label={t("ai.modeButton")}
             title={keyword.trim() ? t("ai.askButtonTitle") : t("ai.openButtonTitle")}
           >
