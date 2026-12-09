@@ -22,6 +22,8 @@ class AiConfigRequest(BaseModel):
     model: str = Field(..., min_length=1, max_length=200)
     api_key: Optional[str] = Field(default=None, max_length=4096)
     reasoning_effort: Optional[str] = Field(default="")
+    name: Optional[str] = Field(default="", max_length=60)
+    profile_id: Optional[str] = Field(default=None, max_length=64)
 
 
 class AiAskRequest(BaseModel):
@@ -46,6 +48,8 @@ async def save_ai_config(body: AiConfigRequest):
             model=body.model,
             api_key=body.api_key,
             reasoning_effort=body.reasoning_effort,
+            name=body.name,
+            profile_id=body.profile_id,
         )
     except ValueError as err:
         raise HTTPException(status_code=400, detail=str(err)) from None
@@ -59,14 +63,73 @@ async def clear_ai_config():
 @ai_router.post("/config/test")
 async def test_ai_config(body: AiConfigRequest):
     try:
-        ai_config.save(
+        pub = ai_config.save(
             base_url=body.base_url,
             model=body.model,
             api_key=body.api_key,
             reasoning_effort=body.reasoning_effort,
+            name=body.name,
+            profile_id=body.profile_id,
         )
-        creds = ai_config.credentials()
+        creds = ai_config.credentials(body.profile_id or pub.get("active_id"))
         return await test_connection(creds)
+    except ValueError as err:
+        raise HTTPException(status_code=400, detail=str(err)) from None
+
+
+@ai_router.post("/config/profiles")
+async def create_ai_profile(body: AiConfigRequest):
+    try:
+        return ai_config.save_profile(
+            base_url=body.base_url,
+            model=body.model,
+            api_key=body.api_key,
+            reasoning_effort=body.reasoning_effort,
+            name=body.name,
+            profile_id=None,
+            activate=True,
+        )
+    except ValueError as err:
+        raise HTTPException(status_code=400, detail=str(err)) from None
+
+
+@ai_router.put("/config/profiles/{profile_id}")
+async def update_ai_profile(profile_id: str, body: AiConfigRequest):
+    try:
+        return ai_config.save_profile(
+            base_url=body.base_url,
+            model=body.model,
+            api_key=body.api_key,
+            reasoning_effort=body.reasoning_effort,
+            name=body.name,
+            profile_id=profile_id,
+            activate=False,
+        )
+    except ValueError as err:
+        raise HTTPException(status_code=400, detail=str(err)) from None
+
+
+@ai_router.post("/config/profiles/{profile_id}/activate")
+async def activate_ai_profile(profile_id: str):
+    try:
+        return ai_config.activate_profile(profile_id)
+    except ValueError as err:
+        raise HTTPException(status_code=400, detail=str(err)) from None
+
+
+@ai_router.post("/config/profiles/{profile_id}/test")
+async def test_saved_ai_profile(profile_id: str):
+    try:
+        creds = ai_config.credentials(profile_id)
+        return await test_connection(creds)
+    except ValueError as err:
+        raise HTTPException(status_code=400, detail=str(err)) from None
+
+
+@ai_router.delete("/config/profiles/{profile_id}")
+async def delete_ai_profile(profile_id: str):
+    try:
+        return ai_config.delete_profile(profile_id)
     except ValueError as err:
         raise HTTPException(status_code=400, detail=str(err)) from None
 

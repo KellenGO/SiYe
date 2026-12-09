@@ -98,6 +98,29 @@ class SearchJobManager:
         return job is not None and (not job.is_terminal()
                                    or (job.task is not None and not job.task.done()))
 
+    async def wait_until_idle(self, timeout: float = 10.0, *, stop_hydration: bool = False) -> bool:
+        """Wait for an active or finalizing search job to finish completely."""
+        deadline = time.monotonic() + max(0.0, timeout)
+        while True:
+            job = self._active_job
+            if stop_hydration and job is not None:
+                await self._stop_hydration_task(job)
+            if job is None or not self.is_search_active():
+                return True
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return False
+            task = job.task
+            if task is not None and not task.done():
+                wait_slice = min(remaining, 0.5)
+                try:
+                    await asyncio.wait_for(asyncio.shield(task), timeout=wait_slice)
+                except (asyncio.TimeoutError, asyncio.CancelledError, Exception):
+                    pass
+                await asyncio.sleep(0)
+            else:
+                await asyncio.sleep(min(remaining, 0.1))
+
     async def stop_platform_worker(self, platform: str) -> None:
         """账号 sync/verify/delete 前停止对应平台 worker（避免 profile 锁）。"""
         if self._active_job and platform in self._active_job.platforms:

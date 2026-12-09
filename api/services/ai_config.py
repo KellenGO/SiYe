@@ -7,13 +7,43 @@ import ctypes
 import json
 import os
 import threading
+import uuid
+from datetime import datetime, timezone
 from pathlib import Path
+from typing import Optional
 from urllib.parse import urlsplit
 
 from base.runtime_paths import library_data_root
 
 DEFAULT_BASE_URL = "https://api.deepseek.com/v1"
 DEFAULT_MODEL = "deepseek-chat"
+
+
+def mask_api_key(raw: str) -> str:
+    """Return a non-reversible display mask for an API key."""
+    s = (raw or "").strip()
+    if len(s) >= 10:
+        return f"{s[:4]}••••{s[-4:]}"
+    if len(s) >= 6:
+        return f"{s[:2]}••••{s[-2:]}"
+    if s:
+        return "••••••••"
+    return ""
+
+
+def _infer_profile_name(base_url: str, model: str) -> str:
+    host = (urlsplit(base_url).hostname or "").lower()
+    if "deepseek.com" in host:
+        return "DeepSeek"
+    if "generativelanguage.googleapis.com" in host:
+        return "Gemini"
+    if "openai.com" in host:
+        return "OpenAI"
+    return host or (model or "").strip() or "自定义模型"
+
+
+def _now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
 
 
 def protect_key(value: str, decrypt: bool = False) -> str:
@@ -62,7 +92,37 @@ class AiConfig:
         self.lock = threading.RLock()
 
     def _defaults(self) -> dict:
-        return {"base_url": DEFAULT_BASE_URL, "model": DEFAULT_MODEL, "reasoning_effort": ""}
+        return {"version": 2, "active_id": None, "profiles": []}
+
+    def _normalize_store(self, raw: dict) -> dict:
+        if raw.get("version") == 2 and isinstance(raw.get("profiles"), list):
+            profiles = [p for p in raw["profiles"] if isinstance(p, dict) and p.get("id")]
+            active_id = raw.get("active_id")
+            if active_id and not any(p["id"] == active_id for p in profiles):
+                active_id = profiles[0]["id"] if profiles else None
+            if not active_id and profiles:
+                active_id = profiles[0]["id"]
+            return {"version": 2, "active_id": active_id, "profiles": profiles}
+
+        # Migrate legacy single-profile v1 / research-ai.json format in memory
+        if raw.get("key"):
+            base_url = str(raw.get("base_url") or DEFAULT_BASE_URL).strip().rstrip("/")
+            model = str(raw.get("model") or DEFAULT_MODEL).strip()
+            effort = str(raw.get("reasoning_effort") or "")
+            if effort not in {"", "low", "medium", "high"}:
+                effort = ""
+            profile = {
+                "id": "default",
+                "name": str(raw.get("name") or _infer_profile_name(base_url, model)),
+                "base_url": base_url,
+                "model": model,
+                "key": raw["key"],
+                "key_mask": str(raw.get("key_mask") or "••••••••"),
+                "reasoning_effort": effort,
+                "updated_at": str(raw.get("updated_at") or ""),
+            }
+            return {"version": 2, "active_id": "default", "profiles": [profile]}
+        return self._defaults()
 
     def _load(self) -> dict:
         source = self.path
@@ -76,7 +136,7 @@ class AiConfig:
             raise ValueError("AI 配置无法读取，请检查本机配置文件") from None
         if not isinstance(raw, dict):
             return self._defaults()
-        return raw
+        return self._normalize_store(raw)
 
     def _write(self, data: dict) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -84,27 +144,76 @@ class AiConfig:
         temporary.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
         temporary.replace(self.path)
 
+    @staticmethod
+    def _find_profile(data: dict, profile_id: Optional[str]) -> Optional[dict]:
+        profiles = data.get("profiles") or []
+        if profile_id:
+            return next((p for p in profiles if p.get("id") == profile_id), None)
+        active_id = data.get("active_id")
+        if active_id:
+            hit = next((p for p in profiles if p.get("id") == active_id), None)
+            if hit is not None:
+                return hit
+        return profiles[0] if profiles else None
+
+    @staticmethod
+    def _public_profile(profile: dict, active_id: Optional[str]) -> dict:
+        base_url = str(profile.get("base_url") or DEFAULT_BASE_URL)
+        model = str(profile.get("model") or DEFAULT_MODEL)
+        has_key = bool(profile.get("key"))
+        return {
+            "id": str(profile["id"]),
+            "name": str(profile.get("name") or _infer_profile_name(base_url, model)),
+            "base_url": base_url,
+            "model": model,
+            "reasoning_effort": str(profile.get("reasoning_effort") or ""),
+            "has_key": has_key,
+            "key_mask": str(profile.get("key_mask") or ("••••••••" if has_key else "")) if has_key else "",
+            "is_active": str(profile["id"]) == str(active_id or ""),
+            "updated_at": str(profile.get("updated_at") or ""),
+        }
+
     def public(self) -> dict:
         with self.lock:
             data = self._load()
-            base_url = str(data.get("base_url") or DEFAULT_BASE_URL)
-            model = str(data.get("model") or DEFAULT_MODEL)
-            has_key = bool(data.get("key"))
+            active = self._find_profile(data, None)
+            active_id = str(active["id"]) if active is not None else None
+            profiles_pub = [self._public_profile(p, active_id) for p in (data.get("profiles") or [])]
+            if active is None:
+                return {
+                    "base_url": DEFAULT_BASE_URL,
+                    "model": DEFAULT_MODEL,
+                    "reasoning_effort": "",
+                    "has_key": False,
+                    "key_mask": "",
+                    "configured": False,
+                    "active_id": None,
+                    "active_name": "",
+                    "profiles": profiles_pub,
+                }
+            active_pub = self._public_profile(active, active_id)
             return {
-                "base_url": base_url,
-                "model": model,
-                "reasoning_effort": str(data.get("reasoning_effort") or ""),
-                "has_key": has_key,
-                "key_mask": "••••••••" if has_key else "",
-                "configured": bool(has_key and base_url and model),
+                "base_url": active_pub["base_url"],
+                "model": active_pub["model"],
+                "reasoning_effort": active_pub["reasoning_effort"],
+                "has_key": active_pub["has_key"],
+                "key_mask": active_pub["key_mask"],
+                "configured": bool(active_pub["has_key"] and active_pub["base_url"] and active_pub["model"]),
+                "active_id": active_id,
+                "active_name": active_pub["name"],
+                "profiles": profiles_pub,
             }
 
-    def save(
+    def save_profile(
         self,
         base_url: str,
         model: str,
         api_key: str | None = None,
         reasoning_effort: str | None = None,
+        *,
+        name: str | None = None,
+        profile_id: str | None = None,
+        activate: bool = True,
     ) -> dict:
         base_url = (base_url or "").strip().rstrip("/")
         model = (model or "").strip()
@@ -123,41 +232,133 @@ class AiConfig:
             raise ValueError("请输入服务基础地址，不要包含 /chat/completions 或 /messages")
         if not model or len(model) > 200 or any(ord(char) < 32 for char in model):
             raise ValueError("请输入模型名称")
+        if reasoning_effort is not None and reasoning_effort not in {"", "low", "medium", "high"}:
+            raise ValueError("请选择支持的推理等级")
+
+        clean_name = (name or "").strip()[:60] or _infer_profile_name(base_url, model)
+
         with self.lock:
             data = self._load()
+            profiles = list(data.get("profiles") or [])
+            existing = None
+            if profile_id:
+                existing = next((p for p in profiles if p.get("id") == profile_id), None)
+                if existing is None:
+                    raise ValueError("找不到对应的 AI 配置")
+
             if api_key is not None and api_key.strip():
-                if len(api_key) > 4096:
+                cleaned_key = api_key.strip()
+                if len(cleaned_key) > 4096:
                     raise ValueError("API Key 长度超出限制")
-                data["key"] = self.cipher(api_key.strip())
-            if not data.get("key"):
+                encrypted_key = self.cipher(cleaned_key)
+                key_mask = mask_api_key(cleaned_key)
+            elif existing and existing.get("key"):
+                encrypted_key = existing["key"]
+                key_mask = str(existing.get("key_mask") or "••••••••")
+            else:
                 raise ValueError("请先填写 API Key")
-            data["base_url"] = base_url
-            data["model"] = model
-            data.pop("protocol", None)
-            data.pop("preferences", None)
-            data.pop("web_check", None)
-            if reasoning_effort is not None:
-                if reasoning_effort not in {"", "low", "medium", "high"}:
-                    raise ValueError("请选择支持的推理等级")
-                if reasoning_effort:
-                    data["reasoning_effort"] = reasoning_effort
-                else:
-                    data.pop("reasoning_effort", None)
+
+            effort_val = (
+                reasoning_effort
+                if reasoning_effort is not None
+                else str((existing or {}).get("reasoning_effort") or "")
+            )
+            now = _now_iso()
+
+            if existing is not None:
+                existing["name"] = clean_name
+                existing["base_url"] = base_url
+                existing["model"] = model
+                existing["key"] = encrypted_key
+                existing["key_mask"] = key_mask
+                existing["reasoning_effort"] = effort_val
+                existing["updated_at"] = now
+                target_id = existing["id"]
+            else:
+                target_id = uuid.uuid4().hex[:10]
+                profiles.append(
+                    {
+                        "id": target_id,
+                        "name": clean_name,
+                        "base_url": base_url,
+                        "model": model,
+                        "key": encrypted_key,
+                        "key_mask": key_mask,
+                        "reasoning_effort": effort_val,
+                        "updated_at": now,
+                    }
+                )
+
+            data["version"] = 2
+            data["profiles"] = profiles
+            if activate or not data.get("active_id"):
+                data["active_id"] = target_id
             self._write(data)
             return self.public()
 
-    def credentials(self) -> dict:
+    def save(
+        self,
+        base_url: str,
+        model: str,
+        api_key: str | None = None,
+        reasoning_effort: str | None = None,
+        *,
+        name: str | None = None,
+        profile_id: str | None = None,
+    ) -> dict:
         with self.lock:
             data = self._load()
-            if not data.get("key") or not data.get("model") or not data.get("base_url"):
+            target_id = profile_id
+            if not target_id:
+                active = self._find_profile(data, None)
+                target_id = active["id"] if active is not None else None
+            return self.save_profile(
+                base_url=base_url,
+                model=model,
+                api_key=api_key,
+                reasoning_effort=reasoning_effort,
+                name=name,
+                profile_id=target_id,
+                activate=True,
+            )
+
+    def activate_profile(self, profile_id: str) -> dict:
+        with self.lock:
+            data = self._load()
+            target = self._find_profile(data, profile_id)
+            if target is None or target.get("id") != profile_id:
+                raise ValueError("找不到对应的 AI 配置")
+            data["active_id"] = profile_id
+            self._write(data)
+            return self.public()
+
+    def delete_profile(self, profile_id: str) -> dict:
+        with self.lock:
+            data = self._load()
+            profiles = list(data.get("profiles") or [])
+            remaining = [p for p in profiles if p.get("id") != profile_id]
+            if len(remaining) == len(profiles):
+                raise ValueError("找不到对应的 AI 配置")
+            data["profiles"] = remaining
+            if data.get("active_id") == profile_id:
+                data["active_id"] = remaining[0]["id"] if remaining else None
+            self._write(data)
+            return self.public()
+
+    def credentials(self, profile_id: str | None = None) -> dict:
+        with self.lock:
+            data = self._load()
+            target = self._find_profile(data, profile_id)
+            if profile_id and (target is None or target.get("id") != profile_id):
+                raise ValueError("找不到对应的 AI 配置")
+            if not target or not target.get("key") or not target.get("model") or not target.get("base_url"):
                 raise ValueError("请先在设置中配置 AI 模型")
-            row = {
-                "base_url": str(data["base_url"]).rstrip("/"),
-                "model": str(data["model"]),
-                "api_key": self.cipher(data["key"], decrypt=True),
-                "reasoning_effort": str(data.get("reasoning_effort") or ""),
+            return {
+                "base_url": str(target["base_url"]).rstrip("/"),
+                "model": str(target["model"]),
+                "api_key": self.cipher(target["key"], decrypt=True),
+                "reasoning_effort": str(target.get("reasoning_effort") or ""),
             }
-            return row
 
     def delete(self) -> dict:
         with self.lock:

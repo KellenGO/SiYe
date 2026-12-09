@@ -6,6 +6,7 @@ import asyncio
 import json
 import logging
 import re
+import time
 import uuid
 from datetime import datetime, timezone
 from typing import Any, AsyncIterator, Awaitable, Callable, Dict, List, Optional, Tuple
@@ -27,7 +28,7 @@ PLATFORM_NAMES = {
     "zhihu": "知乎",
 }
 
-MAX_QUERIES = 3
+MAX_QUERIES = 2
 MAX_SELECTED_SOURCES = 6
 MAX_SOURCE_CONTEXT_CHARS = 5500
 MAX_TOTAL_CONTEXT_CHARS = 32000
@@ -241,7 +242,7 @@ def _build_plan_messages(
     if not prior_turns or not existing_sources:
         sys_msg = (
             "你是四野社区搜索规划助手。用户会在小红书、抖音、B站、知乎上提问。"
-            "请把用户的自然语言问题拆解为 1 到 2 个（复杂对比类最多 3 个）最适合社区站内搜索的简洁短词。"
+            "请把用户的自然语言问题拆解为 1 到 2 个最适合社区站内搜索的简洁短词。"
             "只输出 JSON 对象：{\"queries\": [\"短词1\", ...], \"reason\": \"简短说明\"}。"
             "检索词必须简短精准（2-12字），去掉口语废话和问号。"
         )
@@ -436,16 +437,32 @@ class AiModeService:
         from ..schemas.search import SearchJobRequestSchema
         from .search_job_manager import JobConflictError, search_job_manager
 
+        # Wait briefly for any previous search job (or its post-finalize tail / hydration) to settle.
+        settle_deadline = time.monotonic() + 10.0
+        while time.monotonic() < settle_deadline:
+            if cancel_event.is_set():
+                raise asyncio.CancelledError()
+            if await search_job_manager.wait_until_idle(timeout=0.4, stop_hydration=True):
+                break
+
         req = SearchJobRequestSchema(
             keyword=keyword,
             platforms=platforms,  # type: ignore[arg-type]
             limit_per_platform=10,
             bypass_cache=False,
         )
-        try:
-            job = await search_job_manager.create_job(req)
-        except JobConflictError:
-            raise AiConflictError("当前有搜索任务正在运行，请稍后再试") from None
+        job = None
+        create_deadline = time.monotonic() + 5.0
+        while True:
+            if cancel_event.is_set():
+                raise asyncio.CancelledError()
+            try:
+                job = await search_job_manager.create_job(req)
+                break
+            except JobConflictError:
+                if time.monotonic() >= create_deadline:
+                    raise AiConflictError("当前有其他搜索任务正在运行，请等待完成或稍后再试") from None
+                await search_job_manager.wait_until_idle(timeout=0.3, stop_hydration=True)
 
         job_id = job.job_id
         try:
@@ -460,6 +477,9 @@ class AiModeService:
         except asyncio.CancelledError:
             await search_job_manager.cancel_job(job_id)
             raise
+
+        # Ensure background job.task & hydration settle so subsequent AI sub-queries don't hit JobConflictError.
+        await search_job_manager.wait_until_idle(timeout=5.0, stop_hydration=True)
 
         results = [r.model_dump() if hasattr(r, "model_dump") else dict(r) for r in (job.results or [])]
         platforms_info = {
@@ -715,10 +735,30 @@ class AiModeService:
                 seen_existing = {(s["platform"], str(s["content_id"])) for s in existing_sources}
                 platform_status_summary: Dict[str, str] = {}
 
-                for q_word in queries:
+                for q_idx, q_word in enumerate(queries, 1):
                     if cancel_event.is_set():
                         raise asyncio.CancelledError()
-                    res = await self._search_fn(q_word, turn["platforms"], cancel_event)
+                    step_detail = (
+                        f"第 {q_idx}/{len(queries)} 轮：「{q_word}」"
+                        if len(queries) > 1
+                        else f"搜索「{q_word}」"
+                    )
+                    self._set_step(run, "search", "搜索勾选的平台", "running", step_detail)
+                    try:
+                        res = await self._search_fn(q_word, turn["platforms"], cancel_event)
+                    except asyncio.CancelledError:
+                        raise
+                    except Exception as err:
+                        if candidates_map:
+                            logger.warning(
+                                "AI Mode sub-query %r failed (%s); keeping %d candidates",
+                                q_word,
+                                type(err).__name__,
+                                len(candidates_map),
+                            )
+                            platform_notes.append(f"检索词「{q_word}」暂时受限，已保留其余结果")
+                            continue
+                        raise
                     for p, p_info in (res.get("platforms") or {}).items():
                         status = str((p_info or {}).get("status") or "")
                         if status == "succeeded" or p not in platform_status_summary:
@@ -743,18 +783,28 @@ class AiModeService:
 
                 fresh_candidates = [item for key, item in candidates_map.items() if key not in seen_existing]
                 all_candidates = fresh_candidates or list(candidates_map.values())
+                per_platform_counts: List[str] = []
+                for p in turn["platforms"]:
+                    c_cnt = sum(1 for item in candidates_map.values() if item.get("platform") == p)
+                    if c_cnt > 0:
+                        per_platform_counts.append(f"{PLATFORM_NAMES.get(p, p)} {c_cnt}")
+                count_summary = f"（{' · '.join(per_platform_counts)}）" if per_platform_counts else ""
+
+                if not all_candidates and not existing_sources:
+                    note_suffix = f"（{'；'.join(platform_notes)}）" if platform_notes else ""
+                    empty_msg = f"勾选的平台没有搜到可用内容{note_suffix}，建议检查平台登录状态或换个问法"
+                    self._set_step(run, "search", "搜索勾选的平台", "failed", empty_msg)
+                    raise ValueError(empty_msg)
+
                 self._set_step(
                     run,
                     "search",
                     "搜索勾选的平台",
                     "completed",
-                    f"共发现 {len(candidates_map)} 条候选内容",
+                    f"共发现 {len(candidates_map)} 条候选内容{count_summary}",
                 )
 
                 if not all_candidates:
-                    if not existing_sources:
-                        note_suffix = f"（{'；'.join(platform_notes)}）" if platform_notes else ""
-                        raise ValueError(f"勾选的平台没有搜到可用内容{note_suffix}，建议检查平台登录状态或换个问法")
                     platform_notes.append("本轮补充搜索未命中新内容，继续参考前文资料")
                 else:
                     # 3. Select high-value posts
@@ -895,13 +945,23 @@ class AiModeService:
             self.store.save_conversation(conv)
             self._broadcast(run_id, {"type": "cancelled", "run": self._run_snapshot(run)})
         except Exception as err:
-            message = str(err) if isinstance(err, ValueError) else "AI 模式处理未能完成，请稍后重试"
+            if isinstance(err, (ValueError, AiValidationError, AiConflictError)):
+                message = str(err)
+            else:
+                logger.exception("AI Mode run %s failed", run_id)
+                message = "AI 模式处理未能完成，请稍后重试"
             run["status"] = "failed"
             run["error"] = message
             run["completed_at"] = _now_iso()
+            marked_step = False
             for step in run["steps"]:
-                if step["status"] == "running":
+                if step["status"] in {"running", "failed"}:
                     step["status"] = "failed"
+                    step["detail"] = message
+                    marked_step = True
+            if not marked_step and run["steps"]:
+                run["steps"][-1]["status"] = "failed"
+                run["steps"][-1]["detail"] = message
             conv["sources"] = list(existing_sources)
             turn["answer"] = run["answer"]
             turn["steps"] = [dict(s) for s in run["steps"]]

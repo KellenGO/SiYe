@@ -240,8 +240,8 @@ function AppContent() {
         )}
       </main>
 
-      {/* 低调页脚：随页面内容滚动，不遮挡结果 */}
-      {licenseAccepted && !showDisclaimer && (
+      {/* 低调页脚：随页面内容滚动，AI 对话工作区全高显示不挂页脚 */}
+      {licenseAccepted && !showDisclaimer && viewMode !== 'ai' && (
         <AuthorFooter onShowDisclaimer={handleShowDisclaimer} onNavigateHelp={() => navigate('help')} />
       )}
 

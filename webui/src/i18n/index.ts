@@ -1,6 +1,5 @@
 import i18n from 'i18next'
 import { initReactI18next } from 'react-i18next'
-import LanguageDetector from 'i18next-browser-languagedetector'
 
 // 中文翻译
 import zhCommon from './locales/zh-CN/common.json'
@@ -22,10 +21,10 @@ const resources = {
 }
 
 const ready = i18n
-  .use(LanguageDetector)
   .use(initReactI18next)
   .init({
     resources,
+    lng: 'zh-CN',
     fallbackLng: 'zh-CN',
     // 没有 supportedLngs 时，i18next 只认**完全匹配**的资源键：
     // navigator 给 'en' / 'en-GB' 时会整体回落中文，只有精确的 'en-US' 生效。
@@ -37,11 +36,6 @@ const ready = i18n
     defaultNS: 'common',
     interpolation: {
       escapeValue: false,
-    },
-    detection: {
-      order: ['localStorage', 'navigator'],
-      caches: ['localStorage'],
-      lookupLocalStorage: 'mediacrawler_language',
     },
   })
 

@@ -333,3 +333,171 @@ def test_ai_routes_crud_and_guard(tmp_path, monkeypatch):
         assert client.get(f"/api/ai/conversations/{conv['id']}").status_code == 200
         assert client.delete(f"/api/ai/conversations/{conv['id']}").status_code == 200
         assert client.get(f"/api/ai/conversations/{conv['id']}").status_code == 404
+
+
+def test_ai_config_multi_profile_routes(tmp_path, monkeypatch):
+    cfg = AiConfig(path=tmp_path / "cfg.json", cipher=_identity_cipher)
+    store = AiStore(tmp_path / "convs")
+    svc = AiModeService(config=cfg, store=store)
+    monkeypatch.setattr(ai_router_module, "ai_config", cfg)
+    monkeypatch.setattr(ai_router_module, "ai_mode_service", svc)
+
+    tested_models = []
+
+    async def fake_test_connection(creds):
+        tested_models.append((creds["model"], creds["api_key"]))
+        return {"ok": True, "model": creds["model"], "latency_ms": 42}
+
+    monkeypatch.setattr(ai_router_module, "test_connection", fake_test_connection)
+
+    with TestClient(app) as client:
+        # 1. Create two profiles
+        r1 = client.post(
+            "/api/ai/config/profiles",
+            json={
+                "name": "DeepSeek 主力",
+                "base_url": "https://api.deepseek.com/v1",
+                "model": "deepseek-chat",
+                "api_key": "sk-deepseek-12345678",
+            },
+        )
+        assert r1.status_code == 200
+        p1 = r1.json()["profiles"][0]
+        assert p1["key_mask"] == "sk-d••••5678"
+        assert "12345678" not in r1.text
+
+        r2 = client.post(
+            "/api/ai/config/profiles",
+            json={
+                "name": "Gemini 备用",
+                "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
+                "model": "gemini-2.5-flash",
+                "api_key": "AIzaSySecretKey9999",
+            },
+        )
+        assert r2.status_code == 200
+        pub2 = r2.json()
+        assert len(pub2["profiles"]) == 2
+        assert pub2["active_name"] == "Gemini 备用"
+        p2_id = pub2["active_id"]
+
+        # 2. Update p1 without re-entering api_key (preserves encrypted key & does not switch active away from p2)
+        r_upd = client.put(
+            f"/api/ai/config/profiles/{p1['id']}",
+            json={
+                "name": "DeepSeek R1",
+                "base_url": "https://api.deepseek.com/v1",
+                "model": "deepseek-reasoner",
+                "reasoning_effort": "medium",
+            },
+        )
+        assert r_upd.status_code == 200
+        assert r_upd.json()["active_id"] == p2_id
+        assert cfg.credentials(p1["id"])["api_key"] == "sk-deepseek-12345678"
+
+        # 3. Test saved profile directly without sending api_key
+        r_test = client.post(f"/api/ai/config/profiles/{p1['id']}/test")
+        assert r_test.status_code == 200
+        assert r_test.json()["model"] == "deepseek-reasoner"
+        assert tested_models[-1] == ("deepseek-reasoner", "sk-deepseek-12345678")
+
+        # 4. Activate p1 and delete p2
+        r_act = client.post(f"/api/ai/config/profiles/{p1['id']}/activate")
+        assert r_act.status_code == 200
+        assert r_act.json()["active_id"] == p1["id"]
+
+        r_del = client.delete(f"/api/ai/config/profiles/{p2_id}")
+        assert r_del.status_code == 200
+        assert len(r_del.json()["profiles"]) == 1
+        assert r_del.json()["active_id"] == p1["id"]
+
+
+@pytest.mark.asyncio
+async def test_ai_mode_search_handoff_wait_and_conflict_message(tmp_path, monkeypatch):
+    from api.services import search_job_manager as sjm_module
+
+    cfg = AiConfig(path=tmp_path / "cfg.json", cipher=_identity_cipher)
+    cfg.save("https://llm.example/v1", "test-model", "sk-test")
+    store = AiStore(tmp_path / "convs")
+
+    # Verify wait_until_idle waits for finalizing task.done() so sequential searches never collide
+    mgr = sjm_module.SearchJobManager()
+    done_flag = asyncio.Event()
+
+    class _FakeJob:
+        job_id = "j1"
+        hydration_task = None
+        hydration_cancel_event = asyncio.Event()
+        hydration_stop_lock = asyncio.Lock()
+        hydration_status = "not_started"
+
+        def is_terminal(self):
+            return True
+
+        def notify_changed(self):
+            pass
+
+    async def finalizing_work():
+        await asyncio.sleep(0.05)
+        done_flag.set()
+
+    fake_job = _FakeJob()
+    fake_job.task = asyncio.create_task(finalizing_work())
+    mgr._active_job = fake_job
+    assert mgr.is_search_active() is True
+    assert await mgr.wait_until_idle(timeout=2.0, stop_hydration=True) is True
+    assert done_flag.is_set()
+    assert mgr.is_search_active() is False
+
+    # Verify AiConflictError message is surfaced (not masked as generic error)
+    async def busy_search(keyword, platforms, cancel_ev):
+        raise AiConflictError("当前有其他搜索任务正在运行，请等待完成或稍后再试")
+
+    svc_busy = AiModeService(
+        config=cfg,
+        store=store,
+        search_fn=busy_search,
+        llm_json_fn=lambda *_: asyncio.sleep(0, result={"queries": ["美赛 AI"]}),
+    )
+    run_busy = await svc_busy.start_ask("美赛有什么 AI 工具", ["xhs"])
+    evs = [ev async for ev in svc_busy.subscribe(run_busy["run_id"])]
+    assert evs[-1]["type"] == "error"
+    assert "其他搜索任务" in evs[-1]["message"]
+    assert evs[-1]["run"]["steps"][-1]["status"] == "failed"
+
+    # Verify second sub-query transient failure preserves first sub-query candidates
+    calls = []
+
+    async def partial_multi_query(keyword, platforms, cancel_ev):
+        calls.append(keyword)
+        if len(calls) == 1:
+            return {
+                "platforms": {"xhs": {"status": "succeeded"}},
+                "results": [_sample_result("xhs", "m1", "美赛常用工具汇总", likes=320)],
+            }
+        raise RuntimeError("transient second query failure")
+
+    async def fake_collect(selected, on_item, cancel_ev):
+        for item in selected:
+            await on_item(
+                item,
+                {
+                    "body": {"state": "ok", "text": "详细工具清单"},
+                    "comments": {"state": "ok", "entries": []},
+                    "subtitles": {"state": "not_applicable", "entries": []},
+                    "ocr": {"state": "not_applicable", "entries": []},
+                },
+            )
+
+    svc_partial = AiModeService(
+        config=cfg,
+        store=store,
+        search_fn=partial_multi_query,
+        collect_fn=fake_collect,
+        llm_json_fn=lambda *_: asyncio.sleep(0, result={"queries": ["美赛 AI", "建模工具"]}),
+        llm_stream_fn=lambda creds, msgs, on_delta, ev: asyncio.sleep(0, result="推荐工具如下 [S1]。"),
+    )
+    run_ok = await svc_partial.start_ask("美赛有什么工具推荐", ["xhs"])
+    evs_ok = [ev async for ev in svc_partial.subscribe(run_ok["run_id"])]
+    assert evs_ok[-1]["type"] == "done"
+    assert len(evs_ok[-1]["run"]["sources"]) == 1

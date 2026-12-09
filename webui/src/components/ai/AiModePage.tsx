@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
   ArrowLeft,
@@ -16,14 +17,15 @@ import {
   Sparkles,
   Square,
   Trash2,
+  X,
 } from "lucide-react";
 import { toast } from "sonner";
 import { useTranslation } from "react-i18next";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { LocalContentDrawer } from "@/components/favorites/LocalContentDrawer";
 import { useBookmarks } from "@/hooks/useBookmarks";
-import { useAiConfig, useAiMode } from "@/hooks/useAiMode";
-import type { AiSource, AiStep, AiTurn } from "@/lib/aiApi";
+import { AI_CONFIG_QUERY_KEY, useAiConfig, useAiMode } from "@/hooks/useAiMode";
+import { activateAiProfile, extractAiError, type AiSource, type AiStep, type AiTurn } from "@/lib/aiApi";
 import { PLATFORM_SLUGS } from "@/lib/platformMeta";
 import { readPlatformPref, writePlatformPref } from "@/lib/searchExperience";
 import { PLATFORM_COLORS, PLATFORM_LABELS, type PlatformSlug, type UnifiedSearchResult } from "@/types/search";
@@ -51,25 +53,62 @@ const STARTER_PROMPTS = [
   "新手学剪辑选剪映还是达芬奇？大家实际用下来差别大吗？",
 ];
 
+const SECTION_LABELS: Record<string, string> = {
+  body: "正文",
+  comments: "热评",
+  subtitles: "字幕",
+  chapters: "章节",
+  ocr: "图文字",
+};
+
 function formatCompactCount(value?: number): string | null {
   if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) return null;
   if (value >= 10000) return `${(value / 10000).toFixed(1).replace(/\.0$/, "")}w`;
   return String(value);
 }
 
-function StepTimeline({ steps, queries }: { steps: AiStep[]; queries: string[] }) {
-  const [open, setOpen] = useState(() => steps.some((s) => s.status === "running" || s.status === "failed"));
-  const hasRunning = steps.some((s) => s.status === "running");
+function StepTimeline({
+  steps,
+  queries,
+  turnStatus,
+  sourceCount,
+}: {
+  steps: AiStep[];
+  queries: string[];
+  turnStatus: AiTurn["status"];
+  sourceCount: number;
+}) {
+  const hasRunning = turnStatus === "running" || steps.some((s) => s.status === "running");
+  const isFailed = turnStatus === "failed" || steps.some((s) => s.status === "failed");
+  const isCancelled = turnStatus === "cancelled";
+  const [open, setOpen] = useState(() => hasRunning || isFailed);
 
   useEffect(() => {
-    if (hasRunning) setOpen(true);
-  }, [hasRunning]);
+    if (hasRunning || isFailed) {
+      setOpen(true);
+    } else if (turnStatus === "completed") {
+      setOpen(false);
+    }
+  }, [hasRunning, isFailed, turnStatus]);
 
   if (!steps.length) return null;
   const activeStep = [...steps].reverse().find((s) => s.status === "running") || steps[steps.length - 1];
+  const failedStep = steps.find((s) => s.status === "failed");
+
+  let summaryText: string;
+  if (hasRunning) {
+    summaryText = `${activeStep.label}${activeStep.detail ? ` · ${activeStep.detail}` : ""}`;
+  } else if (isFailed) {
+    summaryText = `处理中断：${failedStep?.label || "遇到问题"}`;
+  } else if (isCancelled) {
+    summaryText = "已停止本轮生成";
+  } else {
+    const base = sourceCount > 0 ? `已查阅 ${sourceCount} 篇四平台资料` : "已基于当前上下文整理";
+    summaryText = `${base}${queries.length > 0 ? `（${queries.join(" / ")}）` : ""}`;
+  }
 
   return (
-    <div className="ai-process-card">
+    <div className={`ai-process-card ${isFailed ? "is-failed" : ""}`}>
       <button
         type="button"
         className="ai-process-toggle"
@@ -77,15 +116,14 @@ function StepTimeline({ steps, queries }: { steps: AiStep[]; queries: string[] }
         onClick={() => setOpen((v) => !v)}
       >
         {hasRunning ? (
-          <Loader2 className="w-3.5 h-3.5 animate-spin text-brand" />
+          <Loader2 className="w-3.5 h-3.5 animate-spin text-brand flex-shrink-0" />
+        ) : isFailed ? (
+          <AlertTriangle className="w-3.5 h-3.5 ai-process-warn-icon flex-shrink-0" />
         ) : (
-          <Sparkles className="w-3.5 h-3.5 text-brand" />
+          <Sparkles className="w-3.5 h-3.5 text-brand flex-shrink-0" />
         )}
-        <span className="ai-process-summary">
-          {hasRunning ? `${activeStep.label}${activeStep.detail ? ` · ${activeStep.detail}` : ""}` : "已查阅四平台资料"}
-          {queries.length > 0 && !hasRunning ? `（${queries.join(" / ")}）` : ""}
-        </span>
-        {open ? <ChevronDown className="w-3.5 h-3.5 ml-auto" /> : <ChevronRight className="w-3.5 h-3.5 ml-auto" />}
+        <span className="ai-process-summary">{summaryText}</span>
+        {open ? <ChevronDown className="w-3.5 h-3.5 ml-auto flex-shrink-0" /> : <ChevronRight className="w-3.5 h-3.5 ml-auto flex-shrink-0" />}
       </button>
       {open && (
         <ul className="ai-process-steps">
@@ -119,6 +157,7 @@ export function AiModePage({
   onOpenAiSettings,
 }: AiModePageProps) {
   const { t } = useTranslation();
+  const queryClient = useQueryClient();
   const library = useBookmarks();
   const { data: config } = useAiConfig();
   const {
@@ -146,9 +185,18 @@ export function AiModePage({
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [drawerResult, setDrawerResult] = useState<UnifiedSearchResult | null>(null);
+  const [switchingProfile, setSwitchingProfile] = useState(false);
   const drawerFallbackFocus = useRef<HTMLDivElement>(null);
   const chatEndRef = useRef<HTMLDivElement>(null);
+  const composerInputRef = useRef<HTMLTextAreaElement>(null);
   const lastConsumedPromptId = useRef<number | null>(null);
+
+  useEffect(() => {
+    const el = composerInputRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 140)}px`;
+  }, [draft]);
 
   const togglePlatform = useCallback((p: PlatformSlug) => {
     setSelectedPlatforms((prev) => {
@@ -279,6 +327,23 @@ export function AiModePage({
   }, [activeConv, activeRun]);
 
   const isConfigured = config ? config.configured : true;
+  const savedProfiles = config?.profiles ?? [];
+  const lastTurnError = renderedTurns.length ? renderedTurns[renderedTurns.length - 1]?.error : null;
+  const showTopErrorBanner = Boolean(error && error !== lastTurnError);
+
+  const handleSwitchProfile = async (profileId: string) => {
+    if (!profileId || profileId === config?.active_id) return;
+    setSwitchingProfile(true);
+    try {
+      const next = await activateAiProfile(profileId);
+      queryClient.setQueryData(AI_CONFIG_QUERY_KEY, next);
+      toast.success(t("ai.activated"));
+    } catch (err) {
+      toast.error(extractAiError(err));
+    } finally {
+      setSwitchingProfile(false);
+    }
+  };
 
   return (
     <div className="ai-mode-shell preview-container" ref={drawerFallbackFocus} tabIndex={-1}>
@@ -389,6 +454,25 @@ export function AiModePage({
           <h1 className="ai-chat-title">
             {activeConv?.title || t("ai.modeTitle")}
           </h1>
+          {savedProfiles.length > 1 ? (
+            <select
+              className="ai-model-switcher"
+              aria-label={t("ai.activeModelLabel")}
+              value={config?.active_id || ""}
+              disabled={isRunning || switchingProfile}
+              onChange={(e) => void handleSwitchProfile(e.target.value)}
+            >
+              {savedProfiles.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name} · {p.model}
+                </option>
+              ))}
+            </select>
+          ) : savedProfiles.length === 1 ? (
+            <span className="ai-model-pill" title={`${savedProfiles[0].name} · ${savedProfiles[0].model}`}>
+              {savedProfiles[0].name} · {savedProfiles[0].model}
+            </span>
+          ) : null}
           <button type="button" className="btn small" onClick={onOpenAiSettings}>
             <Settings className="w-3.5 h-3.5" />
             {t("ai.modelSettings")}
@@ -405,10 +489,18 @@ export function AiModePage({
           </div>
         )}
 
-        {error && (
+        {showTopErrorBanner && (
           <div className="ai-error-banner" role="alert">
             <AlertTriangle className="w-4 h-4 flex-shrink-0" />
-            <span>{error}</span>
+            <span className="flex-1">{error}</span>
+            <button
+              type="button"
+              className="ai-banner-close"
+              aria-label={t("ai.dismissError")}
+              onClick={() => setError("")}
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
           </div>
         )}
 
@@ -471,13 +563,22 @@ export function AiModePage({
                     </div>
 
                     <div className="ai-assistant-block">
-                      <StepTimeline steps={turn.steps || []} queries={turn.queries || []} />
+                      <StepTimeline
+                        steps={turn.steps || []}
+                        queries={turn.queries || []}
+                        turnStatus={turn.status}
+                        sourceCount={turnSources.length}
+                      />
 
                       {turnSources.length > 0 && (
                         <div className="ai-sources-strip" aria-label={t("ai.sourcesLabel")}>
                           {turnSources.map((src) => {
                             const likes = formatCompactCount(src.metrics?.like_count);
                             const comments = formatCompactCount(src.metrics?.comment_count);
+                            const sections = (src.read_sections || [])
+                              .map((sec) => SECTION_LABELS[sec])
+                              .filter(Boolean)
+                              .slice(0, 3);
                             return (
                               <button
                                 key={src.ref}
@@ -492,7 +593,27 @@ export function AiModePage({
                                     {PLATFORM_LABELS[src.platform] || src.platform}
                                   </span>
                                 </div>
-                                <div className="ai-source-card-title">{src.title || "查看原帖"}</div>
+                                <div className="ai-source-card-body">
+                                  {src.cover_url && (
+                                    <img
+                                      src={src.cover_url}
+                                      alt=""
+                                      loading="lazy"
+                                      className="ai-source-thumb"
+                                      onError={(e) => {
+                                        e.currentTarget.style.display = "none";
+                                      }}
+                                    />
+                                  )}
+                                  <div className="ai-source-card-title">{src.title || "查看原帖"}</div>
+                                </div>
+                                {sections.length > 0 && (
+                                  <div className="ai-source-tags">
+                                    {sections.map((label) => (
+                                      <span key={label} className="ai-source-tag">{label}</span>
+                                    ))}
+                                  </div>
+                                )}
                                 <div className="ai-source-card-meta">
                                   <span className="truncate">{src.author || "作者"}</span>
                                   {(likes || comments) && (
@@ -586,28 +707,32 @@ export function AiModePage({
             void sendQuestion(draft);
           }}
         >
-          <div className="ai-composer-platforms" aria-label={t("search.scope")}>
-            {PLATFORM_SLUGS.map((p) => {
-              const active = selectedPlatforms.has(p);
-              return (
-                <button
-                  key={p}
-                  type="button"
-                  className="platform-choice"
-                  aria-pressed={active}
-                  disabled={isRunning}
-                  onClick={() => togglePlatform(p)}
-                >
-                  <i className="pd" style={{ backgroundColor: PLATFORM_COLORS[p] }} />
-                  {PLATFORM_LABELS[p]}
-                  <span className="check">{active ? "✓" : ""}</span>
-                </button>
-              );
-            })}
+          <div className="ai-composer-top">
+            <div className="ai-composer-platforms" aria-label={t("search.scope")}>
+              {PLATFORM_SLUGS.map((p) => {
+                const active = selectedPlatforms.has(p);
+                return (
+                  <button
+                    key={p}
+                    type="button"
+                    className="platform-choice"
+                    aria-pressed={active}
+                    disabled={isRunning}
+                    onClick={() => togglePlatform(p)}
+                  >
+                    <i className="pd" style={{ backgroundColor: PLATFORM_COLORS[p] }} />
+                    {PLATFORM_LABELS[p]}
+                    <span className="check">{active ? "✓" : ""}</span>
+                  </button>
+                );
+              })}
+            </div>
+            <span className="ai-composer-hint">{t("ai.composerHint")}</span>
           </div>
           <div className="ai-composer-box">
             <textarea
-              rows={2}
+              ref={composerInputRef}
+              rows={1}
               value={draft}
               maxLength={500}
               disabled={isRunning}

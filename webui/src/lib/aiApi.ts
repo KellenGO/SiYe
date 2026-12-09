@@ -1,6 +1,18 @@
 import axios from "axios";
 import type { PlatformSlug, UnifiedSearchResult } from "@/types/search";
 
+export interface AiProfilePublic {
+  id: string;
+  name: string;
+  base_url: string;
+  model: string;
+  reasoning_effort: "" | "low" | "medium" | "high";
+  has_key: boolean;
+  key_mask: string;
+  is_active: boolean;
+  updated_at?: string;
+}
+
 export interface AiConfigPublic {
   base_url: string;
   model: string;
@@ -8,6 +20,9 @@ export interface AiConfigPublic {
   has_key: boolean;
   key_mask: string;
   configured: boolean;
+  active_id?: string | null;
+  active_name?: string;
+  profiles?: AiProfilePublic[];
 }
 
 export interface AiConfigPayload {
@@ -15,6 +30,8 @@ export interface AiConfigPayload {
   model: string;
   api_key?: string;
   reasoning_effort?: string;
+  name?: string;
+  profile_id?: string;
 }
 
 export interface AiTestResult {
@@ -134,6 +151,31 @@ export async function clearAiConfig(): Promise<AiConfigPublic> {
 
 export async function testAiConfig(payload: AiConfigPayload): Promise<AiTestResult> {
   const { data } = await axios.post<AiTestResult>("/api/ai/config/test", payload);
+  return data;
+}
+
+export async function createAiProfile(payload: AiConfigPayload): Promise<AiConfigPublic> {
+  const { data } = await axios.post<AiConfigPublic>("/api/ai/config/profiles", payload);
+  return data;
+}
+
+export async function updateAiProfile(profileId: string, payload: AiConfigPayload): Promise<AiConfigPublic> {
+  const { data } = await axios.put<AiConfigPublic>(`/api/ai/config/profiles/${encodeURIComponent(profileId)}`, payload);
+  return data;
+}
+
+export async function activateAiProfile(profileId: string): Promise<AiConfigPublic> {
+  const { data } = await axios.post<AiConfigPublic>(`/api/ai/config/profiles/${encodeURIComponent(profileId)}/activate`);
+  return data;
+}
+
+export async function testSavedAiProfile(profileId: string): Promise<AiTestResult> {
+  const { data } = await axios.post<AiTestResult>(`/api/ai/config/profiles/${encodeURIComponent(profileId)}/test`);
+  return data;
+}
+
+export async function deleteAiProfile(profileId: string): Promise<AiConfigPublic> {
+  const { data } = await axios.delete<AiConfigPublic>(`/api/ai/config/profiles/${encodeURIComponent(profileId)}`);
   return data;
 }
 
