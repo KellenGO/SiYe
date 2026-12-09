@@ -273,6 +273,9 @@
     "profileUpdated": "Model configuration updated",
     "composerHint": "Enter to send · Shift+Enter for new line",
     "activeModelLabel": "Active model",
-    "dismissError": "Dismiss"
+    "dismissError": "Dismiss",
+    "runningBadge": "Running",
+    "copyCode": "Copy",
+    "codeCopied": "Copied"
   }
 }

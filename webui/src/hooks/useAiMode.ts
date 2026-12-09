@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { PlatformSlug } from "@/types/search";
 import {
@@ -8,6 +8,7 @@ import {
   fetchAiConfig,
   getAiConversation,
   getAiRun,
+  listActiveAiRuns,
   listAiConversations,
   retryAiTurn,
   startAiAsk,
@@ -33,10 +34,14 @@ export function useAiMode(initialConvId: string | null) {
   const [searchQuery, setSearchQuery] = useState("");
   const [activeConv, setActiveConv] = useState<AiConversation | null>(null);
   const [loadingConv, setLoadingConv] = useState(false);
-  const [activeRun, setActiveRun] = useState<AiRunSnapshot | null>(null);
+  const [runsByConv, setRunsByConv] = useState<Record<string, AiRunSnapshot>>({});
   const [error, setError] = useState("");
-  const streamAbortRef = useRef<AbortController | null>(null);
-  const activeRunIdRef = useRef<string | null>(null);
+
+  const currentConvIdRef = useRef<string | null>(initialConvId);
+  currentConvIdRef.current = initialConvId;
+  const runsByConvRef = useRef<Record<string, AiRunSnapshot>>(runsByConv);
+  runsByConvRef.current = runsByConv;
+  const streamsRef = useRef<Map<string, AbortController>>(new Map());
 
   const conversationsQuery = useQuery({
     queryKey: [...AI_CONVERSATIONS_QUERY_KEY, searchQuery],
@@ -48,57 +53,80 @@ export function useAiMode(initialConvId: string | null) {
     void queryClient.invalidateQueries({ queryKey: AI_CONVERSATIONS_QUERY_KEY });
   }, [queryClient]);
 
-  const loadConversation = useCallback(async (convId: string | null) => {
-    if (!convId) {
+  useEffect(() => {
+    let cancelled = false;
+    if (!initialConvId) {
       setActiveConv(null);
+      setLoadingConv(false);
       setError("");
+      return;
+    }
+    const activeForConv = runsByConvRef.current[initialConvId];
+    if (activeForConv?.status === "running" && activeConv?.id === initialConvId) {
       return;
     }
     setLoadingConv(true);
     setError("");
-    try {
-      const conv = await getAiConversation(convId);
-      setActiveConv(conv);
-    } catch (err) {
-      setError(extractAiError(err, "无法加载对话记录"));
-    } finally {
-      setLoadingConv(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    // Skip re-fetching if we are actively streaming this exact conversation
-    if (activeRun?.status === "running" && activeRun.conversation_id === initialConvId) {
-      return;
-    }
-    void loadConversation(initialConvId);
-  }, [initialConvId, loadConversation, activeRun?.status, activeRun?.conversation_id]);
-
-  useEffect(() => {
+    void getAiConversation(initialConvId)
+      .then((conv) => {
+        if (!cancelled && currentConvIdRef.current === initialConvId) {
+          setActiveConv(conv);
+        }
+      })
+      .catch((err) => {
+        if (!cancelled && currentConvIdRef.current === initialConvId) {
+          setError(extractAiError(err, "无法加载对话记录"));
+        }
+      })
+      .finally(() => {
+        if (!cancelled && currentConvIdRef.current === initialConvId) {
+          setLoadingConv(false);
+        }
+      });
     return () => {
-      streamAbortRef.current?.abort();
+      cancelled = true;
     };
-  }, []);
+  }, [initialConvId, activeConv?.id]);
 
   const attachToRun = useCallback(
     async (run: AiRunSnapshot) => {
-      streamAbortRef.current?.abort();
+      const existingAbort = streamsRef.current.get(run.run_id);
+      if (existingAbort && !existingAbort.signal.aborted) {
+        setRunsByConv((prev) => (prev[run.conversation_id] ? prev : { ...prev, [run.conversation_id]: run }));
+        return;
+      }
+
       const abort = new AbortController();
-      streamAbortRef.current = abort;
-      activeRunIdRef.current = run.run_id;
-      setActiveRun(run);
-      setError("");
+      streamsRef.current.set(run.run_id, abort);
+      setRunsByConv((prev) => ({ ...prev, [run.conversation_id]: run }));
+
+      const updateTargetRun = (updater: (cur: AiRunSnapshot) => AiRunSnapshot) => {
+        setRunsByConv((prev) => {
+          const cur = prev[run.conversation_id];
+          if (!cur || cur.run_id !== run.run_id) return prev;
+          return { ...prev, [run.conversation_id]: updater(cur) };
+        });
+      };
 
       const finishRun = async (finalRun: AiRunSnapshot) => {
-        if (activeRunIdRef.current !== finalRun.run_id) return;
-        setActiveRun(null);
-        activeRunIdRef.current = null;
+        streamsRef.current.delete(finalRun.run_id);
+        setRunsByConv((prev) => {
+          const cur = prev[finalRun.conversation_id];
+          if (!cur || cur.run_id !== finalRun.run_id) return prev;
+          const rest = { ...prev };
+          delete rest[finalRun.conversation_id];
+          return rest;
+        });
         refreshConversations();
-        try {
-          const conv = await getAiConversation(finalRun.conversation_id);
-          setActiveConv(conv);
-        } catch {
-          // Keep visible state if fetch fails momentarily
+        if (currentConvIdRef.current === finalRun.conversation_id) {
+          try {
+            const conv = await getAiConversation(finalRun.conversation_id);
+            if (currentConvIdRef.current === finalRun.conversation_id) {
+              setActiveConv(conv);
+            }
+          } catch {
+            // Keep visible state if fetch fails momentarily
+          }
         }
       };
 
@@ -106,17 +134,19 @@ export function useAiMode(initialConvId: string | null) {
         await streamAiRun(
           run.run_id,
           (event) => {
-            if (activeRunIdRef.current !== run.run_id) return;
+            if (abort.signal.aborted) return;
             if (event.type === "snapshot") {
-              setActiveRun(event.run);
+              updateTargetRun(() => event.run);
             } else if (event.type === "step") {
-              setActiveRun((prev) => (prev ? { ...prev, steps: event.steps } : prev));
+              updateTargetRun((prev) => ({ ...prev, steps: event.steps }));
             } else if (event.type === "sources") {
-              setActiveRun((prev) => (prev ? { ...prev, sources: event.sources } : prev));
+              updateTargetRun((prev) => ({ ...prev, sources: event.sources }));
             } else if (event.type === "delta") {
-              setActiveRun((prev) => (prev ? { ...prev, answer: prev.answer + event.delta } : prev));
+              updateTargetRun((prev) => ({ ...prev, answer: prev.answer + event.delta }));
             } else if (event.type === "done" || event.type === "cancelled" || event.type === "error") {
-              if (event.type === "error") setError(event.message);
+              if (event.type === "error" && currentConvIdRef.current === run.conversation_id) {
+                setError(event.message);
+              }
               void finishRun(event.run);
             }
           },
@@ -128,21 +158,49 @@ export function useAiMode(initialConvId: string | null) {
         try {
           let latest = await getAiRun(run.run_id);
           while (latest.status === "running" && !abort.signal.aborted) {
-            setActiveRun(latest);
+            updateTargetRun(() => latest);
             await new Promise((r) => setTimeout(r, 800));
             latest = await getAiRun(run.run_id);
           }
-          if (latest.status === "failed" && latest.error) setError(latest.error);
+          if (latest.status === "failed" && latest.error && currentConvIdRef.current === run.conversation_id) {
+            setError(latest.error);
+          }
           await finishRun(latest);
         } catch (pollErr) {
-          setError(extractAiError(pollErr, extractAiError(err, "连接中断，请重试")));
-          setActiveRun(null);
-          activeRunIdRef.current = null;
+          if (currentConvIdRef.current === run.conversation_id) {
+            setError(extractAiError(pollErr, extractAiError(err, "连接中断，请重试")));
+          }
+          streamsRef.current.delete(run.run_id);
+          setRunsByConv((prev) => {
+            const cur = prev[run.conversation_id];
+            if (!cur || cur.run_id !== run.run_id) return prev;
+            const rest = { ...prev };
+            delete rest[run.conversation_id];
+            return rest;
+          });
         }
       }
     },
     [refreshConversations],
   );
+
+  // Recover any still-running background sessions when entering AI Mode
+  useEffect(() => {
+    const activeStreams = streamsRef.current;
+    void listActiveAiRuns()
+      .then((items) => {
+        for (const r of items) {
+          void attachToRun(r);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      for (const ctrl of activeStreams.values()) {
+        ctrl.abort();
+      }
+      activeStreams.clear();
+    };
+  }, [attachToRun]);
 
   const ask = useCallback(
     async (question: string, platforms: PlatformSlug[], convId?: string | null): Promise<AiRunSnapshot | null> => {
@@ -151,10 +209,12 @@ export function useAiMode(initialConvId: string | null) {
         const snapshot = await startAiAsk({
           question,
           platforms,
-          conversation_id: convId ?? activeConv?.id ?? null,
+          conversation_id: convId === undefined ? activeConv?.id ?? null : convId,
         });
         const conv = await getAiConversation(snapshot.conversation_id).catch(() => null);
-        if (conv) setActiveConv(conv);
+        if (conv && (currentConvIdRef.current === snapshot.conversation_id || convId === null)) {
+          setActiveConv(conv);
+        }
         refreshConversations();
         void attachToRun(snapshot);
         return snapshot;
@@ -172,7 +232,9 @@ export function useAiMode(initialConvId: string | null) {
       try {
         const snapshot = await retryAiTurn(convId, turnId);
         const conv = await getAiConversation(snapshot.conversation_id).catch(() => null);
-        if (conv) setActiveConv(conv);
+        if (conv && currentConvIdRef.current === snapshot.conversation_id) {
+          setActiveConv(conv);
+        }
         void attachToRun(snapshot);
       } catch (err) {
         setError(extractAiError(err, "重试失败"));
@@ -182,10 +244,11 @@ export function useAiMode(initialConvId: string | null) {
   );
 
   const stop = useCallback(async () => {
-    const id = activeRunIdRef.current;
-    if (!id) return;
+    const convId = currentConvIdRef.current;
+    const run = convId ? runsByConvRef.current[convId] : null;
+    if (!run) return;
     try {
-      await cancelAiRun(id);
+      await cancelAiRun(run.run_id);
     } catch {
       // ignore
     }
@@ -202,6 +265,21 @@ export function useAiMode(initialConvId: string | null) {
     [activeConv?.id, refreshConversations],
   );
 
+  const activeRun = useMemo(
+    () => (initialConvId ? runsByConv[initialConvId] ?? null : null),
+    [initialConvId, runsByConv],
+  );
+
+  const runningConvIds = useMemo(
+    () =>
+      new Set(
+        Object.entries(runsByConv)
+          .filter(([, r]) => r.status === "running")
+          .map(([id]) => id),
+      ),
+    [runsByConv],
+  );
+
   return {
     conversations: conversationsQuery.data || [],
     conversationsLoading: conversationsQuery.isLoading,
@@ -210,6 +288,8 @@ export function useAiMode(initialConvId: string | null) {
     activeConv,
     loadingConv,
     activeRun,
+    runningConvIds,
+    activeRunCount: runningConvIds.size,
     isRunning: activeRun?.status === "running",
     error,
     setError,

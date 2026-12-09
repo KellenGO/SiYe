@@ -176,6 +176,11 @@ async def ask_ai(body: AiAskRequest):
         raise HTTPException(status_code=400, detail=str(err)) from None
 
 
+@ai_router.get("/runs")
+async def list_active_ai_runs():
+    return {"items": ai_mode_service.list_active_runs()}
+
+
 @ai_router.get("/runs/{run_id}")
 async def get_ai_run(run_id: str):
     run = ai_mode_service.get_run(run_id)

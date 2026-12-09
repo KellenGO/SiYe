@@ -208,6 +208,11 @@ export async function startAiAsk(params: {
   return data;
 }
 
+export async function listActiveAiRuns(): Promise<AiRunSnapshot[]> {
+  const { data } = await axios.get<{ items: AiRunSnapshot[] }>("/api/ai/runs");
+  return data.items || [];
+}
+
 export async function getAiRun(runId: string): Promise<AiRunSnapshot> {
   const { data } = await axios.get<AiRunSnapshot>(`/api/ai/runs/${encodeURIComponent(runId)}`);
   return data;

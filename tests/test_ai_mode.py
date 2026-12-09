@@ -14,7 +14,15 @@ from api.main import app
 from api.routers import ai as ai_router_module
 from api.services.ai_config import AiConfig
 from api.services import ai_llm
-from api.services.ai_mode import AiConflictError, AiModeService, AiValidationError, _FollowupStreamFilter
+from api.services.ai_mode import (
+    MAX_SELECTED_SOURCES,
+    AiConflictError,
+    AiModeService,
+    AiValidationError,
+    _FollowupStreamFilter,
+    _heuristic_select,
+    _relevance_score,
+)
 from api.services.ai_store import AiStore
 
 
@@ -276,9 +284,9 @@ async def test_ai_mode_cancel_and_empty_search_error(tmp_path):
 
     run = await svc.start_ask("测试取消", ["xhs"])
     await started.wait()
-    # Second concurrent request is rejected with AiConflictError
+    # Second concurrent request on the SAME conversation is rejected with AiConflictError
     with pytest.raises(AiConflictError):
-        await svc.start_ask("并发请求", ["xhs"])
+        await svc.start_ask("同对话并发请求", ["xhs"], conversation_id=run["conversation_id"])
 
     assert await svc.cancel_run(run["run_id"]) is True
     assert svc.get_run(run["run_id"])["status"] == "cancelled"
@@ -501,3 +509,86 @@ async def test_ai_mode_search_handoff_wait_and_conflict_message(tmp_path, monkey
     evs_ok = [ev async for ev in svc_partial.subscribe(run_ok["run_id"])]
     assert evs_ok[-1]["type"] == "done"
     assert len(evs_ok[-1]["run"]["sources"]) == 1
+
+
+@pytest.mark.asyncio
+async def test_ai_mode_multi_session_concurrency(tmp_path, monkeypatch):
+    cfg = AiConfig(path=tmp_path / "cfg.json", cipher=_identity_cipher)
+    cfg.save("https://llm.example/v1", "test-model", "sk-test")
+    store = AiStore(tmp_path / "convs")
+
+    conv1_searching = asyncio.Event()
+    release_conv1 = asyncio.Event()
+
+    async def multi_search(keyword, platforms, cancel_ev):
+        if "第一个话题" in keyword:
+            conv1_searching.set()
+            await release_conv1.wait()
+            return {"platforms": {"xhs": {"status": "succeeded"}}, "results": [_sample_result("xhs", "a1", "第一个话题攻略", 100)]}
+        return {"platforms": {"zhihu": {"status": "succeeded"}}, "results": [_sample_result("zhihu", "b1", "第二个话题攻略", 120)]}
+
+    async def multi_collect(selected, on_item, cancel_ev):
+        for item in selected:
+            await on_item(
+                item,
+                {
+                    "body": {"state": "ok", "text": f"{item['title']} 正文"},
+                    "comments": {"state": "ok", "entries": []},
+                    "subtitles": {"state": "not_applicable", "entries": []},
+                    "ocr": {"state": "not_applicable", "entries": []},
+                },
+            )
+
+    async def multi_plan(creds, msgs):
+        user_txt = msgs[-1]["content"]
+        q = "第一个话题" if "第一个话题" in user_txt else "第二个话题"
+        return {"queries": [q], "reason": "拆词"}
+
+    svc = AiModeService(
+        config=cfg,
+        store=store,
+        search_fn=multi_search,
+        collect_fn=multi_collect,
+        llm_json_fn=multi_plan,
+        llm_stream_fn=lambda creds, msgs, on_delta, ev: asyncio.sleep(0, result="直接结论 [S1]。"),
+    )
+    monkeypatch.setattr(ai_router_module, "ai_mode_service", svc)
+
+    run_a = await svc.start_ask("第一个话题怎么做？", ["xhs"])
+    await conv1_searching.wait()
+
+    # Different conversation can start concurrently without AiConflictError
+    run_b = await svc.start_ask("第二个话题怎么选？", ["zhihu"])
+    assert run_a["conversation_id"] != run_b["conversation_id"]
+    assert len(svc.list_active_runs()) == 2
+
+    with TestClient(app) as client:
+        active_list = client.get("/api/ai/runs").json()["items"]
+        assert {r["run_id"] for r in active_list} == {run_a["run_id"], run_b["run_id"]}
+
+    release_conv1.set()
+    evs_a, evs_b = await asyncio.gather(
+        _collect_events(svc.subscribe(run_a["run_id"])),
+        _collect_events(svc.subscribe(run_b["run_id"])),
+    )
+    assert evs_a[-1]["type"] == "done"
+    assert evs_b[-1]["type"] == "done"
+    assert svc.list_active_runs() == []
+
+
+async def _collect_events(agen):
+    return [ev async for ev in agen]
+
+
+def test_ai_mode_relevance_beats_viral_noise():
+    assert MAX_SELECTED_SOURCES == 10
+    question = "美赛有什么 AI skill 推荐"
+    queries = ["美赛 AI skill"]
+    relevant_low = _sample_result("zhihu", "rel1", "美赛 AI Skill 工作流实战配置（附 5 个常用 skill）", likes=28)
+    relevant_low["snippet"] = "审题、建模、论文各环节对应的 AI skill 与实操踩坑总结。"
+    viral_noise = _sample_result("xhs", "vir1", "美赛三天两夜通宵 vlog 零食采购", likes=50000)
+    viral_noise["snippet"] = "终于比完了好累，记录一下买奶茶和熬夜的日常。"
+
+    assert _relevance_score(question, queries, relevant_low) > _relevance_score(question, queries, viral_noise)
+    picked = _heuristic_select([viral_noise, relevant_low], limit=1, question=question, queries=queries)
+    assert picked == [1]

@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import math
 import re
 import time
 import uuid
@@ -29,11 +30,13 @@ PLATFORM_NAMES = {
 }
 
 MAX_QUERIES = 2
-MAX_SELECTED_SOURCES = 6
-MAX_SOURCE_CONTEXT_CHARS = 5500
-MAX_TOTAL_CONTEXT_CHARS = 32000
+MAX_SELECTED_SOURCES = 10
+MAX_SELECTOR_CANDIDATES = 50
+MAX_SOURCE_CONTEXT_CHARS = 4600
+MAX_TOTAL_CONTEXT_CHARS = 48000
 MAX_RECENT_TURNS = 3
-MAX_RUN_CACHE = 20
+MAX_RUN_CACHE = 24
+MAX_CONCURRENT_RUNS = 4
 
 _FOLLOWUP_RE = re.compile(r"<!--\s*FOLLOWUPS\s*:\s*(\[.*?\])\s*-->\s*$", re.S)
 
@@ -82,16 +85,86 @@ def _engagement_score(item: Dict[str, Any]) -> int:
     )
 
 
-def _heuristic_select(candidates: List[Dict[str, Any]], limit: int = MAX_SELECTED_SOURCES) -> List[int]:
-    """Select top candidates round-robin across platforms ordered by engagement."""
-    by_platform: Dict[str, List[Tuple[int, int]]] = {}
+_FILLER_TERMS = frozenset({
+    "有什么", "有什么好", "什么", "怎么", "怎样", "如何", "推荐", "哪个", "哪款", "哪些",
+    "请问", "一下", "可以", "真的", "好用", "值得", "避坑", "体验", "分享", "攻略",
+})
+
+
+def _extract_query_terms(question: str, queries: List[str]) -> Tuple[List[str], List[str]]:
+    """Split user question + planned queries into specific anchors and general topic tokens."""
+    specific: List[str] = []
+    general: List[str] = []
+
+    def add_unique(target: List[str], val: str) -> None:
+        v = val.strip().lower()
+        if len(v) >= 2 and v not in _FILLER_TERMS and v not in target:
+            target.append(v)
+
+    for q in queries or []:
+        add_unique(specific, str(q or ""))
+        for word in re.findall(r"[A-Za-z][A-Za-z0-9_+-]{1,}", str(q or "")):
+            add_unique(specific, word)
+
+    for word in re.findall(r"[A-Za-z][A-Za-z0-9_+-]{1,}", question or ""):
+        add_unique(specific, word)
+
+    raw_cn = " ".join([*(queries or []), question or ""])
+    for chunk in re.findall(r"[\u4e00-\u9fff]{2,}", raw_cn):
+        add_unique(general, chunk)
+        if len(chunk) > 2:
+            for idx in range(min(len(chunk) - 1, 10)):
+                add_unique(general, chunk[idx : idx + 2])
+
+    return specific, general
+
+
+def _relevance_score(question: str, queries: List[str], item: Dict[str, Any]) -> float:
+    """Rank search candidates primarily by topic relevance, using engagement only as tie-breaker."""
+    specific, general = _extract_query_terms(question, queries)
+    title = str(item.get("title") or "").lower()
+    snippet = str(item.get("snippet") or "").lower()
+    compact_title = re.sub(r"[\s_\-]+", "", title)
+    compact_snippet = re.sub(r"[\s_\-]+", "", snippet)
+
+    score = 0.0
+    for term in specific:
+        compact_term = re.sub(r"[\s_\-]+", "", term)
+        in_title = term in title or (len(compact_term) >= 3 and compact_term in compact_title)
+        in_snippet = term in snippet or (len(compact_term) >= 3 and compact_term in compact_snippet)
+        if in_title:
+            score += 18.0 if len(compact_term) >= 4 else 12.0
+        elif in_snippet:
+            score += 6.0
+
+    for term in general:
+        if term in title:
+            score += 4.5
+        elif term in snippet:
+            score += 1.8
+
+    # Gentle logarithmic engagement bonus so off-topic viral posts cannot outrank relevant posts.
+    score += math.log1p(max(0, _engagement_score(item))) * 0.35
+    return score
+
+
+def _heuristic_select(
+    candidates: List[Dict[str, Any]],
+    limit: int = MAX_SELECTED_SOURCES,
+    question: str = "",
+    queries: Optional[List[str]] = None,
+) -> List[int]:
+    """Select top candidates round-robin across platforms ordered by relevance first."""
+    by_platform: Dict[str, List[Tuple[float, int]]] = {}
     for idx, item in enumerate(candidates):
         p = str(item.get("platform") or "")
-        by_platform.setdefault(p, []).append((_engagement_score(item), idx))
+        score = _relevance_score(question, queries or [], item)
+        by_platform.setdefault(p, []).append((score, idx))
     for rows in by_platform.values():
         rows.sort(key=lambda pair: pair[0], reverse=True)
     selected: List[int] = []
-    platform_keys = list(by_platform.keys())
+    # Order platforms by their strongest matching item so higher-relevance posts win first.
+    platform_keys = sorted(by_platform.keys(), key=lambda p: by_platform[p][0][0], reverse=True)
     depth = 0
     while len(selected) < limit:
         added = False
@@ -241,10 +314,13 @@ def _build_plan_messages(
     platform_str = "、".join(PLATFORM_NAMES.get(p, p) for p in platforms)
     if not prior_turns or not existing_sources:
         sys_msg = (
-            "你是四野社区搜索规划助手。用户会在小红书、抖音、B站、知乎上提问。"
-            "请把用户的自然语言问题拆解为 1 到 2 个最适合社区站内搜索的简洁短词。"
+            "你是四野社区搜索规划助手。用户会在小红书、抖音、B站、知乎上提问。\n"
+            "请把用户的自然语言问题拆解为 1 到 2 个最适合社区站内搜索的简洁短词。\n"
+            "要求：\n"
+            "1. 保留问题里的核心专有名词、英文工具名或关键场景词（如发现明显拼写残缺/笔误，例如 aiski 明显指 AI skill，第 1 个检索词补全为更准确的标准写法“美赛 AI skill”）；\n"
+            "2. 去掉“有什么”“推荐”“求避坑”等空泛口语，每条 2-14 字；\n"
+            "3. 若拆 2 个词，建议一个偏精准概念词、一个偏场景实战/工具词，扩大有效覆盖面。\n"
             "只输出 JSON 对象：{\"queries\": [\"短词1\", ...], \"reason\": \"简短说明\"}。"
-            "检索词必须简短精准（2-12字），去掉口语废话和问号。"
         )
         user_msg = f"目标平台：{platform_str}\n用户问题：{question}"
     else:
@@ -273,17 +349,23 @@ def _build_plan_messages(
 
 def _build_select_messages(question: str, candidates: List[Dict[str, Any]], limit: int) -> List[Dict[str, str]]:
     lines = []
-    for idx, item in enumerate(candidates[:40]):
+    for idx, item in enumerate(candidates[:MAX_SELECTOR_CANDIDATES]):
         p_name = PLATFORM_NAMES.get(item.get("platform", ""), item.get("platform", ""))
-        title = (item.get("title") or "").replace("\n", " ")[:70]
-        snippet = (item.get("snippet") or "").replace("\n", " ")[:90]
+        ctype = str(item.get("content_type") or "")
+        kind = "视频" if ctype in {"video", "zvideo"} else "文章" if ctype == "article" else "回答" if ctype == "answer" else "图文"
+        title = (item.get("title") or "").replace("\n", " ")[:90]
+        snippet = (item.get("snippet") or "").replace("\n", " ")[:160]
         metrics = item.get("metrics") or {}
         likes = metrics.get("like_count") or 0
         comments = metrics.get("comment_count") or 0
-        lines.append(f"[{idx}] {p_name} | {title} | {snippet} (赞{likes}/评{comments})")
+        lines.append(f"[{idx}] {p_name}/{kind} | {title} | {snippet} (赞{likes}/评{comments})")
     sys_msg = (
-        f"你是资料筛选助手。请从候选列表里选出最能回答用户问题的最多 {limit} 条高质量内容。"
-        "优先选信息量大、真实经验多、避坑测评类和不同平台视角的帖子，避开纯水帖或无关广告。"
+        f"你是资料筛选助手。请从候选列表里精准挑出最能直接回答用户问题的最多 {limit} 条内容。\n"
+        "筛选硬原则（务必严格遵守）：\n"
+        "1. **相关性绝对第一，禁止唯点赞数论**：哪怕点赞不高但直接命中用户问的具体工具/步骤/经验/对比的帖子，必须优先入选；"
+        "高赞但只聊泛泛心态、日常 Vlog、情绪吐槽或跑题的内容一律淘汰；\n"
+        "2. 注重信息密度与干货浓度：优先有具体名单、参数、实操步骤、避坑总结的内容；\n"
+        "3. 兼顾多个勾选平台与互补视角，凑足高相关帖子即可。\n"
         "只输出 JSON 对象：{\"selected\": [编号1, 编号2, ...]}。"
     )
     user_msg = f"用户问题：{question}\n\n候选列表：\n" + "\n".join(lines)
@@ -299,14 +381,22 @@ def _build_answer_messages(
 ) -> List[Dict[str, str]]:
     platform_str = "、".join(PLATFORM_NAMES.get(p, p) for p in platforms)
     sys_msg = (
-        f"你是四野的 AI 助手（定位类似小红书“点点”，覆盖{platform_str}四个社区平台）。\n"
-        "请严格依据下方提供的社区来源内容（正文、热门评论、视频字幕/章节、图片文字）回答用户问题：\n"
-        "1. 像靠谱的朋友整理真实攻略/口碑一样自然作答，直接给结论、重点对比和可落地的建议；\n"
-        "2. 高度重视【热门评论】里的反转、吐槽和避坑提示，有争议时直说不同声音；\n"
-        "3. 在关键观点或具体经验后使用 [S1]、[S2] 标注引用来源编号（必须与来源清单完全一致，严禁编造未出现的编号或未读内容）；\n"
-        "4. 若某些平台未返回结果或资料有限，简短如实说明即可，不要硬凑；\n"
-        "5. 默认使用简体中文，结构清晰（适度使用小标题、加粗和条目列表）；\n"
-        "6. 在完整回答的最末尾另起一行附上 2 到 3 个用户最可能继续追问的问题，严格使用格式：\n"
+        f"你是四野的 AI 助手（覆盖{platform_str}四个平台的一手实战资料）。\n"
+        "你的任务是**把检索到的材料彻底消化吸收后，像一个懂行的朋友直接把答案、思路和现成做法交到用户手里**。\n"
+        "请严格遵守以下表达与排版规范：\n"
+        "1. **直接给内容，不要做“材料解说员”**：\n"
+        "   - 严禁用“抖音那条视频提到…”“小红书有篇帖子说…”“评论区有人分享…”“根据 [S1] 可以看出…”作为段落主角；\n"
+        "   - 错误示范：『视频里提到了一套流程 [S4]，评论区有人把具体名字整理出来了 [S4]。』\n"
+        "   - 正确示范：『整套流程可以拆成审题→建模→写论文→查错→出图 5 步，每个环节直接对应一个 Skill [S4]：』然后直接给出清晰方案；\n"
+        "   - 只在具体细节/观点后安静地附上 [S1]、[S2] 作为依据脚注（只有在身份确实增加说服力时才简提一次，如“往届 O 奖选手的实战习惯 [S3]”）。\n"
+        "2. **按问题主题与解决思路组织结构**（不要逐篇或逐平台报流水账）：\n"
+        "   - 开头用 2～3 句直接亮出核心判断、推荐路径或结论；\n"
+        "   - 正文用 `##` / `###` 小标题按主题（如“核心推荐 / 工具搭配 / 实操步骤 / 常见踩坑”）自然展开；\n"
+        "   - 遇到多方案对比、清单、参数对照时，优先用标准 Markdown 表格（注意表格前后各留一个空行，例如 `| 列1 | 列2 |`），或有层次的编号列表与加粗关键词；\n"
+        "   - 把评论区里真实踩坑、反转和替代方案直接揉进对应的建议或“避坑提醒”小节，保留不同声音与适用条件。\n"
+        "3. **事实与边界严守**：只依据下方材料给出具体名称、步骤与结论，严禁编造未出现的引用编号 [S...] 或原文未提及的工具/数据；若部分平台受限或资料不足，仅在末尾一句如实点明。\n"
+        "4. 默认使用流畅、干净、无废话的简体中文作答；\n"
+        "5. 在完整回答的最末尾另起一行附上 2 到 3 个有价值的追问建议，严格使用格式：\n"
         "<!--FOLLOWUPS:[\"追问1\",\"追问2\",\"追问3\"]-->"
     )
     messages: List[Dict[str, str]] = [{"role": "system", "content": sys_msg}]
@@ -372,19 +462,56 @@ class AiModeService:
             lambda creds, msgs, on_delta, cancel_ev: stream_chat(creds, msgs, on_delta, cancel_event=cancel_ev)
         )
         self._lock = asyncio.Lock()
+        self._platform_io_lock = asyncio.Lock()
         self._runs: Dict[str, Dict[str, Any]] = {}
         self._run_order: List[str] = []
-        self._active_run_id: Optional[str] = None
+        self._active_runs_by_conv: Dict[str, str] = {}
         self._subscribers: Dict[str, List[asyncio.Queue]] = {}
 
     def _trim_runs(self) -> None:
-        while len(self._run_order) > MAX_RUN_CACHE:
-            oldest = self._run_order[0]
-            if oldest == self._active_run_id:
+        active_ids = set(self._active_runs_by_conv.values())
+        for idx, run_id in enumerate(list(self._run_order)):
+            if len(self._run_order) <= MAX_RUN_CACHE:
                 break
-            self._run_order.pop(0)
-            self._runs.pop(oldest, None)
-            self._subscribers.pop(oldest, None)
+            if run_id in active_ids:
+                continue
+            self._run_order.remove(run_id)
+            self._runs.pop(run_id, None)
+            self._subscribers.pop(run_id, None)
+
+    @staticmethod
+    async def _acquire_lock_cancellable(lock: asyncio.Lock, cancel_event: asyncio.Event) -> None:
+        if cancel_event.is_set():
+            raise asyncio.CancelledError()
+        acq = asyncio.create_task(lock.acquire())
+        cancel_wait = asyncio.create_task(cancel_event.wait())
+        acquired = False
+        try:
+            await asyncio.wait({acq, cancel_wait}, return_when=asyncio.FIRST_COMPLETED)
+            if acq.done() and not acq.cancelled() and acq.exception() is None:
+                acquired = True
+            if cancel_event.is_set():
+                if acquired:
+                    lock.release()
+                    acquired = False
+                raise asyncio.CancelledError()
+            if not acquired:
+                await acq
+                acquired = True
+        finally:
+            if not acq.done():
+                acq.cancel()
+                await asyncio.gather(acq, return_exceptions=True)
+            if not cancel_wait.done():
+                cancel_wait.cancel()
+                await asyncio.gather(cancel_wait, return_exceptions=True)
+
+    def list_active_runs(self) -> List[Dict[str, Any]]:
+        return [
+            self._run_snapshot(self._runs[rid])
+            for rid in list(self._active_runs_by_conv.values())
+            if rid in self._runs and self._runs[rid].get("status") == "running"
+        ]
 
     def _broadcast(self, run_id: str, event: Dict[str, Any]) -> None:
         for queue in list(self._subscribers.get(run_id, [])):
@@ -448,7 +575,7 @@ class AiModeService:
         req = SearchJobRequestSchema(
             keyword=keyword,
             platforms=platforms,  # type: ignore[arg-type]
-            limit_per_platform=10,
+            limit_per_platform=15,
             bypass_cache=False,
         )
         job = None
@@ -517,7 +644,7 @@ class AiModeService:
             sessions=sessions,
             session_errors=session_errors,
             comment_limit=25,
-            max_ocr_images=12,
+            max_ocr_images=10,
         )
 
         # Group by platform: different platforms run in parallel, same platform runs serially.
@@ -582,10 +709,19 @@ class AiModeService:
             raise AiValidationError(str(err)) from None
 
         async with self._lock:
-            if self._active_run_id is not None:
-                active = self._runs.get(self._active_run_id)
+            if conversation_id and conversation_id in self._active_runs_by_conv:
+                active = self._runs.get(self._active_runs_by_conv[conversation_id])
                 if active and active["status"] == "running":
-                    raise AiConflictError("AI 模式正在回答上一条问题，请等待完成或先停止")
+                    raise AiConflictError("当前对话正在回答中，请等待完成或新建其他对话同时提问")
+                self._active_runs_by_conv.pop(conversation_id, None)
+
+            live_count = sum(
+                1
+                for rid in list(self._active_runs_by_conv.values())
+                if self._runs.get(rid, {}).get("status") == "running"
+            )
+            if live_count >= MAX_CONCURRENT_RUNS:
+                raise AiConflictError(f"当前同时运行的 AI 对话已达上限（{MAX_CONCURRENT_RUNS} 个），请等待其中一个完成")
 
             if conversation_id:
                 conv = self.store.get_conversation(conversation_id)
@@ -636,7 +772,7 @@ class AiModeService:
             }
             self._runs[run_id] = run
             self._run_order.append(run_id)
-            self._active_run_id = run_id
+            self._active_runs_by_conv[conv["id"]] = run_id
             self._trim_runs()
 
             task = asyncio.create_task(self._execute_run(run, conv, turn, creds))
@@ -671,8 +807,7 @@ class AiModeService:
         return True
 
     async def cleanup(self) -> None:
-        run_id = self._active_run_id
-        if run_id:
+        for run_id in list(self._active_runs_by_conv.values()):
             await self.cancel_run(run_id)
 
     async def _execute_run(
@@ -723,54 +858,61 @@ class AiModeService:
 
             newly_added_refs: List[str] = []
             if need_search:
-                # 2. Search selected platforms
-                self._set_step(
-                    run,
-                    "search",
-                    "搜索勾选的平台",
-                    "running",
-                    "、".join(PLATFORM_NAMES.get(p, p) for p in turn["platforms"]),
-                )
+                # 2. Search selected platforms (serialized across concurrent sessions on platform I/O)
+                if self._platform_io_lock.locked():
+                    self._set_step(run, "search", "搜索勾选的平台", "running", "排队等待平台检索通道…")
+                else:
+                    self._set_step(
+                        run,
+                        "search",
+                        "搜索勾选的平台",
+                        "running",
+                        "、".join(PLATFORM_NAMES.get(p, p) for p in turn["platforms"]),
+                    )
                 candidates_map: Dict[Tuple[str, str], Dict[str, Any]] = {}
                 seen_existing = {(s["platform"], str(s["content_id"])) for s in existing_sources}
                 platform_status_summary: Dict[str, str] = {}
 
-                for q_idx, q_word in enumerate(queries, 1):
-                    if cancel_event.is_set():
-                        raise asyncio.CancelledError()
-                    step_detail = (
-                        f"第 {q_idx}/{len(queries)} 轮：「{q_word}」"
-                        if len(queries) > 1
-                        else f"搜索「{q_word}」"
-                    )
-                    self._set_step(run, "search", "搜索勾选的平台", "running", step_detail)
-                    try:
-                        res = await self._search_fn(q_word, turn["platforms"], cancel_event)
-                    except asyncio.CancelledError:
-                        raise
-                    except Exception as err:
-                        if candidates_map:
-                            logger.warning(
-                                "AI Mode sub-query %r failed (%s); keeping %d candidates",
-                                q_word,
-                                type(err).__name__,
-                                len(candidates_map),
-                            )
-                            platform_notes.append(f"检索词「{q_word}」暂时受限，已保留其余结果")
-                            continue
-                        raise
-                    for p, p_info in (res.get("platforms") or {}).items():
-                        status = str((p_info or {}).get("status") or "")
-                        if status == "succeeded" or p not in platform_status_summary:
-                            platform_status_summary[p] = status
-                    for row in res.get("results") or []:
-                        p = str(row.get("platform") or "")
-                        cid = str(row.get("content_id") or "")
-                        if not p or not cid:
-                            continue
-                        key = (p, cid)
-                        if key not in candidates_map:
-                            candidates_map[key] = row
+                await self._acquire_lock_cancellable(self._platform_io_lock, cancel_event)
+                try:
+                    for q_idx, q_word in enumerate(queries, 1):
+                        if cancel_event.is_set():
+                            raise asyncio.CancelledError()
+                        step_detail = (
+                            f"第 {q_idx}/{len(queries)} 轮：「{q_word}」"
+                            if len(queries) > 1
+                            else f"搜索「{q_word}」"
+                        )
+                        self._set_step(run, "search", "搜索勾选的平台", "running", step_detail)
+                        try:
+                            res = await self._search_fn(q_word, turn["platforms"], cancel_event)
+                        except asyncio.CancelledError:
+                            raise
+                        except Exception as err:
+                            if candidates_map:
+                                logger.warning(
+                                    "AI Mode sub-query %r failed (%s); keeping %d candidates",
+                                    q_word,
+                                    type(err).__name__,
+                                    len(candidates_map),
+                                )
+                                platform_notes.append(f"检索词「{q_word}」暂时受限，已保留其余结果")
+                                continue
+                            raise
+                        for p, p_info in (res.get("platforms") or {}).items():
+                            status = str((p_info or {}).get("status") or "")
+                            if status == "succeeded" or p not in platform_status_summary:
+                                platform_status_summary[p] = status
+                        for row in res.get("results") or []:
+                            p = str(row.get("platform") or "")
+                            cid = str(row.get("content_id") or "")
+                            if not p or not cid:
+                                continue
+                            key = (p, cid)
+                            if key not in candidates_map:
+                                candidates_map[key] = row
+                finally:
+                    self._platform_io_lock.release()
 
                 for p, st in platform_status_summary.items():
                     p_name = PLATFORM_NAMES.get(p, p)
@@ -807,32 +949,43 @@ class AiModeService:
                 if not all_candidates:
                     platform_notes.append("本轮补充搜索未命中新内容，继续参考前文资料")
                 else:
+                    # Pre-rank candidates by relevance so the selector and fallback both prefer on-topic posts.
+                    all_candidates.sort(
+                        key=lambda item: _relevance_score(turn["question"], queries, item),
+                        reverse=True,
+                    )
                     # 3. Select high-value posts
                     if len(all_candidates) <= MAX_SELECTED_SOURCES:
                         selected = list(all_candidates)
                     else:
-                        self._set_step(run, "select", "筛选高价值内容", "running")
+                        self._set_step(run, "select", "按相关性精选内容", "running")
                         sel_indices: List[int] = []
+                        candidate_pool = all_candidates[:MAX_SELECTOR_CANDIDATES]
                         try:
                             sel_res = await self._llm_json_fn(
                                 creds,
-                                _build_select_messages(turn["question"], all_candidates, MAX_SELECTED_SOURCES),
+                                _build_select_messages(turn["question"], candidate_pool, MAX_SELECTED_SOURCES),
                             )
                             raw_sel = sel_res.get("selected") if isinstance(sel_res.get("selected"), list) else []
                             for val in raw_sel:
-                                if isinstance(val, int) and 0 <= val < len(all_candidates) and val not in sel_indices:
+                                if isinstance(val, int) and 0 <= val < len(candidate_pool) and val not in sel_indices:
                                     sel_indices.append(val)
                                 if len(sel_indices) >= MAX_SELECTED_SOURCES:
                                     break
                         except Exception:
                             sel_indices = []
                         if not sel_indices:
-                            sel_indices = _heuristic_select(all_candidates, MAX_SELECTED_SOURCES)
-                        selected = [all_candidates[i] for i in sel_indices]
-                        self._set_step(run, "select", "筛选高价值内容", "completed", f"已精选 {len(selected)} 条")
+                            sel_indices = _heuristic_select(
+                                candidate_pool, MAX_SELECTED_SOURCES, turn["question"], queries
+                            )
+                        selected = [candidate_pool[i] for i in sel_indices]
+                        self._set_step(run, "select", "按相关性精选内容", "completed", f"已精选 {len(selected)} 条")
 
-                    # 4. Deep-read正文/热评/字幕/OCR
-                    self._set_step(run, "read", "深读正文、热评与字幕", "running", f"0/{len(selected)}")
+                    # 4. Deep-read正文/热评/字幕/OCR (serialized across concurrent sessions on platform I/O)
+                    if self._platform_io_lock.locked():
+                        self._set_step(run, "read", "深读正文、热评与字幕", "running", "排队等待平台深读通道…")
+                    else:
+                        self._set_step(run, "read", "深读正文、热评与字幕", "running", f"0/{len(selected)}")
                     read_lock = asyncio.Lock()
                     read_done = 0
 
@@ -885,7 +1038,11 @@ class AiModeService:
                             )
                             self._set_step(run, "read", "深读正文、热评与字幕", "running", f"{read_done}/{len(selected)}")
 
-                    await self._collect_fn(selected, on_material_ready, cancel_event)
+                    await self._acquire_lock_cancellable(self._platform_io_lock, cancel_event)
+                    try:
+                        await self._collect_fn(selected, on_material_ready, cancel_event)
+                    finally:
+                        self._platform_io_lock.release()
                     self._set_step(run, "read", "深读正文、热评与字幕", "completed", f"已读取 {len(selected)} 条资料")
 
             conv["sources"] = list(existing_sources)
@@ -972,8 +1129,8 @@ class AiModeService:
             self._broadcast(run_id, {"type": "error", "message": message, "run": self._run_snapshot(run)})
         finally:
             async with self._lock:
-                if self._active_run_id == run_id:
-                    self._active_run_id = None
+                if self._active_runs_by_conv.get(conv["id"]) == run_id:
+                    self._active_runs_by_conv.pop(conv["id"], None)
 
 
 ai_mode_service = AiModeService()

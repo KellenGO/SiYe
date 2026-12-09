@@ -273,6 +273,9 @@
     "profileUpdated": "已更新该模型配置",
     "composerHint": "Enter 发送 · Shift+Enter 换行",
     "activeModelLabel": "当前模型",
-    "dismissError": "关闭提示"
+    "dismissError": "关闭提示",
+    "runningBadge": "回答中",
+    "copyCode": "复制代码",
+    "codeCopied": "已复制"
   }
 }

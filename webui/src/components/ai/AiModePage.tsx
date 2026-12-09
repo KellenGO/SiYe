@@ -167,6 +167,7 @@ export function AiModePage({
     activeConv,
     loadingConv,
     activeRun,
+    runningConvIds,
     isRunning,
     error,
     setError,
@@ -373,7 +374,6 @@ export function AiModePage({
           <button
             type="button"
             className="btn primary small ai-new-chat-btn"
-            disabled={isRunning}
             onClick={() => {
               setError("");
               onSelectConversation(null);
@@ -401,12 +401,12 @@ export function AiModePage({
           ) : (
             conversations.map((item) => {
               const isActive = (activeConv?.id || conversationId) === item.id;
+              const isConvRunning = runningConvIds.has(item.id);
               return (
                 <div key={item.id} className={`ai-history-item ${isActive ? "active" : ""}`}>
                   <button
                     type="button"
                     className="ai-history-open"
-                    disabled={isRunning && !isActive}
                     onClick={() => onSelectConversation(item.id)}
                   >
                     <span className="ai-history-title" title={item.title}>{item.title}</span>
@@ -416,14 +416,21 @@ export function AiModePage({
                           <i key={p} style={{ backgroundColor: PLATFORM_COLORS[p] || "#4ca4dc" }} />
                         ))}
                       </span>
-                      <span>{item.turn_count} 轮</span>
+                      {isConvRunning ? (
+                        <span className="ai-history-running">
+                          <Loader2 className="w-2.5 h-2.5 animate-spin" />
+                          {t("ai.runningBadge")}
+                        </span>
+                      ) : (
+                        <span>{item.turn_count} 轮</span>
+                      )}
                     </span>
                   </button>
                   <button
                     type="button"
                     className="ai-history-delete"
                     aria-label={`删除对话 ${item.title}`}
-                    disabled={isRunning && isActive}
+                    disabled={isConvRunning}
                     onClick={() => setDeleteTarget(item.id)}
                   >
                     <Trash2 className="w-3.5 h-3.5" />
