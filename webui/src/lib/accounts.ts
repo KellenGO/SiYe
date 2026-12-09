@@ -52,25 +52,6 @@ export interface AccountStatusInfo {
   usage?: Partial<Record<"search" | "favorites", { status: string; checked_at: string }>>;
 }
 
-export type DiagnosticTone = "normal" | "available" | "limited" | "unavailable";
-
-export function diagnosticTone(
-  diagnostic: Pick<PlatformDiagnostic, "search_available" | "snippet_available" | "fallback_active">,
-): DiagnosticTone {
-  if (!diagnostic.search_available) return "unavailable";
-  // A search-time snippet is enough for the user-facing capability. Do not
-  // label a platform as limited merely because it has no detail hydrator.
-  if (diagnostic.snippet_available === false) return "limited";
-  if (diagnostic.fallback_active) return "available";
-  return "normal";
-}
-
-export function diagnosticToneLabel(tone: DiagnosticTone): string {
-  if (tone === "normal" || tone === "available") return "可尝试搜索";
-  if (tone === "limited") return "可搜索 · 简介可能缺失";
-  return "暂时无法搜索";
-}
-
 export function accountUsageHint(acc: AccountStatusInfo): string {
   // Historical search outcomes must not override a newly verified login.
   if (isAccountVerified(acc)) return "登录信息已确认，无需重复登录。";
@@ -81,21 +62,10 @@ export function accountUsageHint(acc: AccountStatusInfo): string {
   return "请先扫码登录；也可以从已登录的浏览器同步。";
 }
 
-export function diagnosticSearchModeLabel(mode: PlatformDiagnostic["search_mode"]): string {
-  if (mode === "fast_path") return "快速路径";
-  if (mode === "browser_fallback") return "浏览器备用路径";
-  if (mode === "api") return "接口路径";
-  if (mode === "page") return "页面路径";
-  if (mode === "unavailable") return "当前不可用";
-  return "—";
-}
-
 /**
  * 账号状态的基础文案 —— 状态集合的**唯一枚举来源**。
  *
- * 三处语境（账号设置页卡片 / 卡片里的诊断行 / 顶栏登录浮层）在此之上做少量
- * 措辞覆盖，避免状态集合散落在多个表里各自漂移（历史上同一状态出现过
- * "已导入，未确认登录" 与 "未验证" 两种文案）。
+ * 账号设置页卡片与顶栏登录浮层共享基础状态，各自补充必要的文案。
  */
 const ACCOUNT_STATUS_LABELS: Record<string, string> = {
   connected: "已验证",
@@ -107,11 +77,6 @@ const ACCOUNT_STATUS_LABELS: Record<string, string> = {
   syncing: "同步中",
   disconnected: "未同步",
 };
-
-/** 诊断行的状态文案（与基础文案一致）。 */
-export function diagnosticAccountStateLabel(state: string): string {
-  return ACCOUNT_STATUS_LABELS[state] || "状态未知";
-}
 
 /**
  * 账号卡上的状态文案（账号设置页卡片语境）。
@@ -293,16 +258,6 @@ export function loginExpiryToastKey(
   lastVerifiedAt: string | null
 ): string {
   return `${platform}:${lastVerifiedAt ?? "?"}`;
-}
-
-/** 过滤掉已提醒过的失效事件（相同状态签名不重复提醒）。 */
-export function pendingLoginExpiryNotices(
-  events: readonly LoginExpiryEvent[],
-  notifiedKeys: ReadonlySet<string>
-): LoginExpiryEvent[] {
-  return events.filter(
-    (e) => !notifiedKeys.has(loginExpiryToastKey(e.platform, e.lastVerifiedAt))
-  );
 }
 
 /** 未登录（unverified）平台数："有 N 个平台尚未确认登录"提示用。 */

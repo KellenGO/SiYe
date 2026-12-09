@@ -118,6 +118,6 @@
 ## 测试怎么跑
 
 - 后端：`tests/test_library_store.py`、`tests/test_library_api.py`、`tests/test_library_migration.py`、`tests/test_favorite_snapshot.py`
-- 前端：`webui/tests/libraryApi.test.ts`、`webui/tests/resultLibrary.test.ts`、`webui/tests/localFolderView.test.ts`
+- 前端：`webui/tests/libraryApi.test.ts`、`webui/tests/resultLibrary.test.ts`、`webui/tests/contentView.test.ts`
 - 浏览器：`scripts/favorites_ui_smoke.py`（隔离库：文件夹图标导航、内容双视图及详情备注编辑、根页排序与导航、内容封面/无封面、抽屉外部点击与键盘关闭、嵌套确认、备注失败保留、390px 抽屉、500 条分批显示与完整导出；也覆盖收藏夹编辑、收藏/归属/稍后再看、跨平台收藏和窄屏布局）
 - 跑法（`--basetemp`、node 绝对路径）见根目录 `AGENTS.md`。

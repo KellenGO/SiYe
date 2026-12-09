@@ -94,11 +94,3 @@ export function failureCodeInfo(code: string | null | undefined): FailureCode | 
   if (!code) return null;
   return FAILURE_CODES[code] ?? null;
 }
-
-/** 界面上显示的紧凑标签：`失败 · S01`。 */
-export function failureLabel(status: PlatformStatus | string): string | null {
-  const code = failureCodeFor(status);
-  const info = failureCodeInfo(code);
-  if (!code || !info) return null;
-  return `失败 · ${code}`;
-}

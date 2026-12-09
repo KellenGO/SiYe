@@ -58,4 +58,4 @@
 .venv/Scripts/python.exe -m pytest -q --basetemp=.tmp_pytest_run tests/test_health.py tests/test_platform_doctor.py tests/test_browser_resolver.py
 ```
 
-前端：`webui/tests/environmentHealth.test.ts`、`statusDisplay.test.ts`。
+前端：`webui/tests/useAccountsOptions.test.ts`、`webui/tests/statusDisplay.test.ts`。

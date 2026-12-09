@@ -30,7 +30,6 @@ export const GUIDE_STEPS = [
   { key: "help", route: "#/help" },
 ] as const satisfies readonly GuideStep[];
 
-export type GuideStepKey = (typeof GUIDE_STEPS)[number]["key"];
 
 /** 取这一步要高亮的元素选择器；不需要高亮的步骤返回 undefined。 */
 export function guideHighlight(step: GuideStep): string | undefined {

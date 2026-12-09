@@ -583,11 +583,6 @@ function mergeRetryResultsCached(
   return results;
 }
 
-/** 仅供测试：丢弃合并缓存。 */
-export function __resetPresentationCacheForTests(): void {
-  retryMergeCache = null;
-}
-
 export function selectSearchPresentation(state: ExperienceState): SearchPresentation {
   const d = state.display;
   const live = d.liveResponse;

@@ -292,18 +292,6 @@ export async function fetchCollections(): Promise<LibraryCollection[]> {
   return toCollections(data);
 }
 
-export async function addItems(
-  entries: { result: UnifiedSearchResult; fetched_at: string | null; in_default?: boolean; watch_later?: boolean }[],
-  collectionIds: number[] = [],
-): Promise<ImportStats> {
-  if (!entries.length) return { added: 0, updated: 0, skipped: 0 };
-  const { data } = await axios.post<ImportStats>(`${LIBRARY_API_BASE}/items/batch`, {
-    entries,
-    collection_ids: collectionIds,
-  });
-  return data;
-}
-
 export type SystemCollectionKey = "default" | "watch_later";
 
 export async function addItemsToSystemCollection(
@@ -345,12 +333,6 @@ export async function removeItems(keys: string[]): Promise<RestoreEntry[]> {
   if (!parsed.length) return [];
   const { data } = await axios.delete(`${LIBRARY_API_BASE}/items`, { data: { keys: parsed } });
   return Array.isArray(data?.restore) ? (data.restore as RestoreEntry[]) : [];
-}
-
-/** 把删除时拿到的快照写回（撤销窗口内调用）。 */
-export async function restoreItems(entries: RestoreEntry[]): Promise<void> {
-  if (!entries.length) return;
-  await axios.post(`${LIBRARY_API_BASE}/items/restore`, { entries });
 }
 
 export async function updateNote(key: string, note: string): Promise<void> {

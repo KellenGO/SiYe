@@ -71,9 +71,3 @@ export function usePlatformLimits(): UsePlatformLimitsResult {
 
   return { limits, setLimit, resetAll };
 }
-
-/** 仅供测试：丢弃模块级缓存，让下一次读取重新落回 localStorage。 */
-export function __resetPlatformLimitsCacheForTests(): void {
-  current = null;
-  listeners.clear();
-}

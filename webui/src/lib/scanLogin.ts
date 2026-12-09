@@ -34,17 +34,6 @@ export const SCAN_LOGIN_POLL_INTERVAL_MS = 1500;
 /** 与后端 LOGIN_TOTAL_TIMEOUT 对齐的超时说明（用于界面提示，不做前端计时）。 */
 export const SCAN_LOGIN_TOTAL_TIMEOUT_MS = 620_000;
 
-/**
- * 后端登录任务的状态集合（api/routers/search.py 的 status 字段）。
- * pending/running 为进行中，其余三个为终态。
- */
-export type ScanLoginStatus =
-  | "pending"
-  | "running"
-  | "succeeded"
-  | "failed"
-  | "timed_out";
-
 /** 登录任务（POST 与 GET 的响应字段，GET 另有 created_at/completed_at，此处不需要）。 */
 export interface ScanLoginJob {
   job_id: string;
@@ -171,14 +160,6 @@ export function scanLoginErrorMessage(err: unknown): string {
     return "该平台不支持扫码登录。";
   }
   return detail || `扫码登录请求失败（HTTP ${resp.status}），请稍后重试。`;
-}
-
-/** 一组账号里是否已有任意平台完成登录（决定首页是否提示"先登录"）。 */
-export function hasAnyVerifiedAccount(
-  accounts: readonly { status: string; verified: boolean }[] | null | undefined
-): boolean {
-  if (!accounts) return false;
-  return accounts.some((a) => a.status === "connected" && a.verified === true);
 }
 
 // ── 进行中登录的进程级登记（供搜索侧避让）────────────────────────────

@@ -20,16 +20,11 @@ import {
   accountSummaryLabel,
   accountTone,
   consumeUnverifiedWarning,
-  diagnosticAccountStateLabel,
-  diagnosticSearchModeLabel,
-  diagnosticTone,
-  diagnosticToneLabel,
   isAccountVerified,
   loginBadgeFrom,
   loginExpiryEvents,
   loginExpiryToastKey,
   markLoginExpiryNotified,
-  pendingLoginExpiryNotices,
   resetAccountNoticeStateForTests,
   summarizeAccounts,
   unverifiedWarningCount,
@@ -69,44 +64,6 @@ function diagnostic(overrides: Partial<PlatformDiagnostic>): PlatformDiagnostic 
     ...overrides,
   };
 }
-
-test("Platform Doctor: XHS 未验证但 fallback 可用仍显示搜索可用", () => {
-  const value = diagnostic({});
-  assert.equal(diagnosticTone(value), "available");
-  assert.equal(diagnosticToneLabel(diagnosticTone(value)), "可尝试搜索");
-  assert.equal(diagnosticSearchModeLabel(value.search_mode), "浏览器备用路径");
-  assert.equal(diagnosticAccountStateLabel(value.account_state), "未验证");
-});
-
-test("Platform Doctor: 抖音搜索结果自带简介，不因没有 hydrator 显示受限", () => {
-  const value = diagnostic({
-    platform: "douyin",
-    search_mode: "page",
-    account_state: "connected",
-    snippet_available: true,
-    hydration_available: false,
-    fallback_active: false,
-    limitation_code: null,
-  });
-  assert.equal(diagnosticTone(value), "normal");
-  assert.equal(diagnosticToneLabel(diagnosticTone(value)), "可尝试搜索");
-  assert.equal(diagnosticSearchModeLabel(value.search_mode), "页面路径");
-  assert.equal(diagnosticAccountStateLabel(value.account_state), "已验证");
-});
-
-test("Platform Doctor: 搜索失败显示不可用", () => {
-  const value = diagnostic({
-    search_available: false,
-    search_mode: "unavailable",
-    snippet_available: false,
-    hydration_available: false,
-    fallback_active: false,
-    limitation_code: "platform_unavailable",
-  });
-  assert.equal(diagnosticTone(value), "unavailable");
-  assert.equal(diagnosticToneLabel(diagnosticTone(value)), "暂时无法搜索");
-  assert.equal(diagnosticSearchModeLabel(value.search_mode), "当前不可用");
-});
 
 // ── 登录数量定义：仅 connected + verified ──────────────────────────────
 
@@ -274,28 +231,12 @@ test("loginExpiryToastKey: 平台 + 失效前验证时间构成签名", () => {
   assert.notEqual(loginExpiryToastKey("bilibili", "T1"), loginExpiryToastKey("xhs", "T1"));
 });
 
-test("pendingLoginExpiryNotices: 已提醒的签名被过滤（相同签名不重复）", () => {
-  const events = [
-    { platform: "bilibili", label: "B站", lastVerifiedAt: "T1" },
-    { platform: "xhs", label: "小红书", lastVerifiedAt: "T2" },
-  ];
-  const notified = new Set([loginExpiryToastKey("bilibili", "T1")]);
-  const pending = pendingLoginExpiryNotices(events, notified);
-  assert.equal(pending.length, 1);
-  assert.equal(pending[0].platform, "xhs");
-});
-
 test("模块级去重：标记后同一签名不再提醒（StrictMode/轮询安全）", () => {
   resetAccountNoticeStateForTests();
   const key = loginExpiryToastKey("bilibili", "T1");
   assert.equal(wasLoginExpiryNotified(key), false);
   markLoginExpiryNotified(key);
   assert.equal(wasLoginExpiryNotified(key), true);
-  // 相同签名第二次仍已提醒 → 组件侧不会再次 toast
-  assert.equal(pendingLoginExpiryNotices(
-    [{ platform: "bilibili", label: "B站", lastVerifiedAt: "T1" }],
-    new Set([key]),
-  ).length, 0);
 });
 
 // ── 未登录平台一次性提示 ───────────────────────────────────────────────
@@ -406,19 +347,6 @@ test("accountCardStatusLabel: 小红书风控特例 → 验证请求受限", () 
 
 test("accountCardStatusLabel: 未知状态回退为原始状态码", () => {
   assert.equal(accountCardStatusLabel({ status: "mystery" }), "mystery");
-});
-
-test("状态文案单一来源：卡片与诊断行对同一状态不再产生两套措辞", () => {
-  // 除卡片显式覆盖的三个语境差异外，两者必须一致
-  const cardOverrides = new Set(["connected", "unverified", "failed"]);
-  for (const status of ["disconnected", "syncing", "verifying", "expired", "unavailable"]) {
-    assert.ok(!cardOverrides.has(status), status);
-    assert.equal(
-      accountCardStatusLabel({ status }),
-      diagnosticAccountStateLabel(status),
-      `状态 ${status} 在两处语境应一致`,
-    );
-  }
 });
 
 import { accountOperationLabel } from "../src/lib/accounts.js";

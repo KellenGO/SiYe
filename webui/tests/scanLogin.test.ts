@@ -22,7 +22,6 @@ import {
   activeScanLoginPlatforms,
   clearAllScanLogins,
   clearScanLoginActive,
-  hasAnyVerifiedAccount,
   isAnyScanLoginActive,
   isScanLoginActive,
   isScanLoginTerminal,
@@ -233,22 +232,6 @@ test("scanLoginErrorMessage：异常对象形状不确定时也不抛错", () =>
     assert.equal(typeof msg, "string");
     assert.ok(msg.length > 0);
   }
-});
-
-// ── 首次使用提示判定 ───────────────────────────────────────────────────
-
-test("hasAnyVerifiedAccount：只有 connected + verified 才算已登录", () => {
-  assert.equal(hasAnyVerifiedAccount(null), false);
-  assert.equal(hasAnyVerifiedAccount([]), false);
-  assert.equal(hasAnyVerifiedAccount([
-    { status: "unverified", verified: false },
-    { status: "connected", verified: false },
-    { status: "expired", verified: false },
-  ]), false);
-  assert.equal(hasAnyVerifiedAccount([
-    { status: "connected", verified: true },
-    { status: "unverified", verified: false },
-  ]), true);
 });
 
 // ── 进行中登录的登记（搜索侧避让）──────────────────────────────────────
