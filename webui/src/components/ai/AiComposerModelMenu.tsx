@@ -15,6 +15,7 @@ import {
 interface AiComposerModelMenuProps {
   config: AiConfigPublic | undefined;
   disabled: boolean;
+  onConfigPendingChange: (pending: boolean) => void;
   onOpenSettings: () => void;
 }
 
@@ -48,7 +49,7 @@ function quickModelsForEndpoint(baseUrl: string, currentModel: string): string[]
   return list;
 }
 
-export function AiComposerModelMenu({ config, disabled, onOpenSettings }: AiComposerModelMenuProps) {
+export function AiComposerModelMenu({ config, disabled, onConfigPendingChange, onOpenSettings }: AiComposerModelMenuProps) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
@@ -72,8 +73,7 @@ export function AiComposerModelMenu({ config, disabled, onOpenSettings }: AiComp
 
   useEffect(() => {
     setModelDraft(activeProfile?.model || "");
-    setPreviewIndex(null);
-  }, [activeProfile?.id, activeProfile?.model, activeProfile?.reasoning_effort]);
+  }, [activeProfile?.id, activeProfile?.model]);
 
   useEffect(() => {
     return () => {
@@ -124,6 +124,12 @@ export function AiComposerModelMenu({ config, disabled, onOpenSettings }: AiComp
   const displayIndex = previewIndex !== null ? previewIndex : savedIndex;
   const displayOption = EFFORT_OPTIONS[displayIndex] || EFFORT_OPTIONS[0];
   const quickModels = quickModelsForEndpoint(activeProfile.base_url, activeProfile.model);
+  const modelControlsDisabled = disabled || busy || previewIndex !== null;
+
+  const setSaving = (saving: boolean) => {
+    setBusy(saving);
+    onConfigPendingChange(saving);
+  };
 
   const toggleOpen = () => {
     if (!open) {
@@ -133,8 +139,8 @@ export function AiComposerModelMenu({ config, disabled, onOpenSettings }: AiComp
   };
 
   const handleActivate = async (profileId: string) => {
-    if (!profileId || profileId === activeProfile.id || busy || disabled) return;
-    setBusy(true);
+    if (!profileId || profileId === activeProfile.id || modelControlsDisabled) return;
+    setSaving(true);
     try {
       const next = await activateAiProfile(profileId);
       queryClient.setQueryData(AI_CONFIG_QUERY_KEY, next);
@@ -142,18 +148,18 @@ export function AiComposerModelMenu({ config, disabled, onOpenSettings }: AiComp
     } catch (err) {
       toast.error(extractAiError(err));
     } finally {
-      setBusy(false);
+      setSaving(false);
     }
   };
 
   const handleApplyModel = async (targetModel: string, returnToEffort = false) => {
     const trimmed = targetModel.trim();
-    if (!trimmed || busy || disabled) return;
+    if (!trimmed || modelControlsDisabled) return;
     if (trimmed === activeProfile.model) {
       if (returnToEffort) setView("effort");
       return;
     }
-    setBusy(true);
+    setSaving(true);
     try {
       const next = await updateAiProfile(activeProfile.id, {
         name: activeProfile.name,
@@ -168,15 +174,19 @@ export function AiComposerModelMenu({ config, disabled, onOpenSettings }: AiComp
     } catch (err) {
       toast.error(extractAiError(err, t("ai.saveFailed")));
     } finally {
-      setBusy(false);
+      setSaving(false);
     }
   };
 
   const commitEffortIndex = async (idx: number) => {
     const clamped = Math.max(0, Math.min(3, idx));
     const opt = EFFORT_OPTIONS[clamped];
-    if (!opt || opt.value === (activeProfile.reasoning_effort || "") || disabled) return;
-    setBusy(true);
+    if (opt.value === (activeProfile.reasoning_effort || "")) {
+      setPreviewIndex(null);
+      onConfigPendingChange(false);
+      return;
+    }
+    setSaving(true);
     try {
       const next = await updateAiProfile(activeProfile.id, {
         name: activeProfile.name,
@@ -187,15 +197,16 @@ export function AiComposerModelMenu({ config, disabled, onOpenSettings }: AiComp
       queryClient.setQueryData(AI_CONFIG_QUERY_KEY, next);
       toast.success(t("ai.effortUpdated", { effort: t(opt.labelKey) }));
     } catch (err) {
-      setPreviewIndex(null);
       toast.error(extractAiError(err, t("ai.saveFailed")));
     } finally {
-      setBusy(false);
+      setPreviewIndex(null);
+      setSaving(false);
     }
   };
 
   const scheduleEffortCommit = (idx: number) => {
     setPreviewIndex(idx);
+    onConfigPendingChange(true);
     if (commitTimerRef.current !== null) {
       window.clearTimeout(commitTimerRef.current);
     }
@@ -313,6 +324,7 @@ export function AiComposerModelMenu({ config, disabled, onOpenSettings }: AiComp
                   className="ai-codex-models-gear"
                   title={t("ai.manageKeysLink")}
                   aria-label={t("ai.manageKeysLink")}
+                  disabled={modelControlsDisabled}
                   onClick={() => {
                     setOpen(false);
                     onOpenSettings();
@@ -333,7 +345,7 @@ export function AiComposerModelMenu({ config, disabled, onOpenSettings }: AiComp
                           key={profile.id}
                           type="button"
                           className={`ai-codex-list-item ${isActive ? "is-active" : ""}`}
-                          disabled={busy || disabled}
+                          disabled={modelControlsDisabled}
                           onClick={() => void handleActivate(profile.id)}
                         >
                           <span className="truncate">{profile.name}</span>
@@ -355,7 +367,7 @@ export function AiComposerModelMenu({ config, disabled, onOpenSettings }: AiComp
                         key={presetModel}
                         type="button"
                         className={`ai-codex-list-item ${isCurrent ? "is-active" : ""}`}
-                        disabled={busy || disabled}
+                        disabled={modelControlsDisabled}
                         onClick={() => void handleApplyModel(presetModel, true)}
                       >
                         <span className="truncate">{presetModel}</span>
@@ -374,7 +386,7 @@ export function AiComposerModelMenu({ config, disabled, onOpenSettings }: AiComp
                     className="field ai-popover-model-input"
                     value={modelDraft}
                     maxLength={200}
-                    disabled={busy || disabled}
+                    disabled={modelControlsDisabled}
                     placeholder={t("ai.quickModelPlaceholder")}
                     onChange={(e) => setModelDraft(e.target.value)}
                     onKeyDown={(e) => {
@@ -388,7 +400,7 @@ export function AiComposerModelMenu({ config, disabled, onOpenSettings }: AiComp
                   <button
                     type="button"
                     className="btn small"
-                    disabled={busy || disabled || !modelDraft.trim() || modelDraft.trim() === activeProfile.model}
+                    disabled={modelControlsDisabled || !modelDraft.trim() || modelDraft.trim() === activeProfile.model}
                     onClick={() => void handleApplyModel(modelDraft, true)}
                   >
                     {t("ai.applyModel")}
@@ -399,6 +411,7 @@ export function AiComposerModelMenu({ config, disabled, onOpenSettings }: AiComp
               <button
                 type="button"
                 className="ai-popover-footer-btn"
+                disabled={modelControlsDisabled}
                 onClick={() => {
                   setOpen(false);
                   onOpenSettings();

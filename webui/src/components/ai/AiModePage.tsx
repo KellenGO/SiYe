@@ -178,6 +178,7 @@ export function AiModePage({
 
   const [historyOpen, setHistoryOpen] = useState(() => (typeof window === "undefined" ? true : window.innerWidth > 900));
   const [draft, setDraft] = useState("");
+  const [configPending, setConfigPending] = useState(false);
   const [selectedPlatforms, setSelectedPlatforms] = useState<Set<PlatformSlug>>(() => {
     const saved = typeof window !== "undefined" ? readPlatformPref(window.localStorage) : [];
     return new Set(saved.length ? saved : PLATFORM_SLUGS);
@@ -254,7 +255,7 @@ export function AiModePage({
   const sendQuestion = useCallback(
     async (text: string, convIdOverride?: string | null) => {
       const trimmed = text.trim();
-      if (!trimmed || isRunning) return;
+      if (!trimmed || isRunning || configPending) return;
       const platforms = Array.from(selectedPlatforms);
       if (!platforms.length) {
         toast.info(t("onboarding.emptyPlatformPrompt"));
@@ -266,7 +267,7 @@ export function AiModePage({
         onSelectConversation(run.conversation_id);
       }
     },
-    [isRunning, selectedPlatforms, ask, activeConv?.id, conversationId, onSelectConversation, t],
+    [isRunning, configPending, selectedPlatforms, ask, activeConv?.id, conversationId, onSelectConversation, t],
   );
 
   const handleCopyAnswer = useCallback(async (turn: AiTurn, sources: AiSource[]) => {
@@ -554,7 +555,7 @@ export function AiModePage({
                     key={prompt}
                     type="button"
                     className="ai-starter-card"
-                    disabled={isRunning || !isConfigured}
+                    disabled={isRunning || !isConfigured || configPending}
                     onClick={() => void sendQuestion(prompt, null)}
                   >
                     <span>{prompt}</span>
@@ -693,7 +694,7 @@ export function AiModePage({
                             <button
                               type="button"
                               className="btn small"
-                              disabled={isRunning}
+                              disabled={isRunning || configPending}
                               onClick={() => void retry(activeConv.id, turn.id)}
                             >
                               <RotateCcw className="w-3.5 h-3.5" />
@@ -710,7 +711,7 @@ export function AiModePage({
                               key={q}
                               type="button"
                               className="ai-followup-chip"
-                              disabled={isRunning}
+                              disabled={isRunning || configPending}
                               onClick={() => void sendQuestion(q)}
                             >
                               <span>{q}</span>
@@ -777,6 +778,7 @@ export function AiModePage({
                 <AiComposerModelMenu
                   config={config}
                   disabled={isRunning}
+                  onConfigPendingChange={setConfigPending}
                   onOpenSettings={onOpenAiSettings}
                 />
 
@@ -794,7 +796,7 @@ export function AiModePage({
                   <button
                     type="submit"
                     className="ai-composer-send"
-                    disabled={!draft.trim() || !isConfigured}
+                    disabled={!draft.trim() || !isConfigured || configPending}
                     aria-label={t("ai.send")}
                     title={t("ai.send")}
                   >
