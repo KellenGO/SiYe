@@ -479,33 +479,6 @@ class AiModeService:
             self._runs.pop(run_id, None)
             self._subscribers.pop(run_id, None)
 
-    @staticmethod
-    async def _acquire_lock_cancellable(lock: asyncio.Lock, cancel_event: asyncio.Event) -> None:
-        if cancel_event.is_set():
-            raise asyncio.CancelledError()
-        acq = asyncio.create_task(lock.acquire())
-        cancel_wait = asyncio.create_task(cancel_event.wait())
-        acquired = False
-        try:
-            await asyncio.wait({acq, cancel_wait}, return_when=asyncio.FIRST_COMPLETED)
-            if acq.done() and not acq.cancelled() and acq.exception() is None:
-                acquired = True
-            if cancel_event.is_set():
-                if acquired:
-                    lock.release()
-                    acquired = False
-                raise asyncio.CancelledError()
-            if not acquired:
-                await acq
-                acquired = True
-        finally:
-            if not acq.done():
-                acq.cancel()
-                await asyncio.gather(acq, return_exceptions=True)
-            if not cancel_wait.done():
-                cancel_wait.cancel()
-                await asyncio.gather(cancel_wait, return_exceptions=True)
-
     def list_active_runs(self) -> List[Dict[str, Any]]:
         return [
             self._run_snapshot(self._runs[rid])
@@ -709,18 +682,9 @@ class AiModeService:
             raise AiValidationError(str(err)) from None
 
         async with self._lock:
-            if conversation_id and conversation_id in self._active_runs_by_conv:
-                active = self._runs.get(self._active_runs_by_conv[conversation_id])
-                if active and active["status"] == "running":
-                    raise AiConflictError("当前对话正在回答中，请等待完成或新建其他对话同时提问")
-                self._active_runs_by_conv.pop(conversation_id, None)
-
-            live_count = sum(
-                1
-                for rid in list(self._active_runs_by_conv.values())
-                if self._runs.get(rid, {}).get("status") == "running"
-            )
-            if live_count >= MAX_CONCURRENT_RUNS:
+            if conversation_id in self._active_runs_by_conv:
+                raise AiConflictError("当前对话正在回答中，请等待完成或新建其他对话同时提问")
+            if len(self._active_runs_by_conv) >= MAX_CONCURRENT_RUNS:
                 raise AiConflictError(f"当前同时运行的 AI 对话已达上限（{MAX_CONCURRENT_RUNS} 个），请等待其中一个完成")
 
             if conversation_id:
@@ -767,6 +731,7 @@ class AiModeService:
                 "error": None,
                 "created_at": now,
                 "completed_at": None,
+                "started": False,
                 "cancel_event": cancel_event,
                 "task": None,
             }
@@ -784,26 +749,31 @@ class AiModeService:
         if conv is None:
             raise AiValidationError("找不到对应的历史对话")
         turns = conv.get("turns") or []
-        idx = next((i for i, t in enumerate(turns) if t.get("id") == turn_id), None)
-        if idx is None:
+        target = next((t for t in turns if t.get("id") == turn_id), None)
+        if target is None:
             raise AiValidationError("找不到要重试的问答轮次")
-        target = turns[idx]
         question = str(target.get("question") or "").strip()
         platforms = list(target.get("platforms") or conv.get("platforms") or [])
-        # Drop the failed/cancelled target turn and any subsequent turns before re-running.
-        conv["turns"] = turns[:idx]
-        self.store.save_conversation(conv)
         return await self.start_ask(question=question, platforms=platforms, conversation_id=conversation_id)
+
+    async def delete_conversation(self, conversation_id: str) -> bool:
+        async with self._lock:
+            if conversation_id in self._active_runs_by_conv:
+                raise AiConflictError("请等待回答结束或停止回答后再删除对话")
+            return self.store.delete_conversation(conversation_id)
 
     async def cancel_run(self, run_id: str) -> bool:
         run = self._runs.get(run_id)
         if run is None or run["status"] != "running":
             return False
-        run["cancel_event"].set()
         task: Optional[asyncio.Task] = run.get("task")
+        if not run["cancel_event"].is_set():
+            run["cancel_event"].set()
+            # Let a queued task enter its cancellation handler before stopping it.
+            if run["started"] and task is not None and not task.done():
+                task.cancel()
         if task is not None and not task.done():
-            task.cancel()
-            await asyncio.gather(task, return_exceptions=True)
+            await asyncio.shield(asyncio.gather(task, return_exceptions=True))
         return True
 
     async def cleanup(self) -> None:
@@ -824,6 +794,9 @@ class AiModeService:
         platform_notes: List[str] = []
 
         try:
+            run["started"] = True
+            if cancel_event.is_set():
+                raise asyncio.CancelledError()
             # 1. Plan queries
             self._set_step(run, "plan", "理解问题并拆解检索词", "running")
             plan_msgs = _build_plan_messages(turn["question"], turn["platforms"], prior_turns, existing_sources)
@@ -873,8 +846,7 @@ class AiModeService:
                 seen_existing = {(s["platform"], str(s["content_id"])) for s in existing_sources}
                 platform_status_summary: Dict[str, str] = {}
 
-                await self._acquire_lock_cancellable(self._platform_io_lock, cancel_event)
-                try:
+                async with self._platform_io_lock:
                     for q_idx, q_word in enumerate(queries, 1):
                         if cancel_event.is_set():
                             raise asyncio.CancelledError()
@@ -911,8 +883,6 @@ class AiModeService:
                             key = (p, cid)
                             if key not in candidates_map:
                                 candidates_map[key] = row
-                finally:
-                    self._platform_io_lock.release()
 
                 for p, st in platform_status_summary.items():
                     p_name = PLATFORM_NAMES.get(p, p)
@@ -1038,11 +1008,10 @@ class AiModeService:
                             )
                             self._set_step(run, "read", "深读正文、热评与字幕", "running", f"{read_done}/{len(selected)}")
 
-                    await self._acquire_lock_cancellable(self._platform_io_lock, cancel_event)
-                    try:
+                    async with self._platform_io_lock:
+                        if cancel_event.is_set():
+                            raise asyncio.CancelledError()
                         await self._collect_fn(selected, on_material_ready, cancel_event)
-                    finally:
-                        self._platform_io_lock.release()
                     self._set_step(run, "read", "深读正文、热评与字幕", "completed", f"已读取 {len(selected)} 条资料")
 
             conv["sources"] = list(existing_sources)

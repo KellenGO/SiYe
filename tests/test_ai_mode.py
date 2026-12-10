@@ -316,6 +316,80 @@ async def test_ai_mode_cancel_and_empty_search_error(tmp_path):
     assert "小红书未登录" in evs[-1]["message"]
 
 
+@pytest.mark.asyncio
+async def test_retry_keeps_history_when_rejected_and_appends_when_accepted(tmp_path):
+    cfg = AiConfig(path=tmp_path / "cfg.json", cipher=_identity_cipher)
+    store = AiStore(tmp_path / "convs")
+    svc = AiModeService(config=cfg, store=store)
+    conv = store.new_conversation("保留记录", ["xhs"])
+    conv["turns"] = [
+        {"id": "earlier", "question": "第一轮", "status": "failed", "platforms": ["xhs"]},
+        {"id": "later", "question": "第二轮", "status": "completed", "answer": "保留回答"},
+    ]
+    store.save_conversation(conv)
+    with pytest.raises(AiValidationError, match="请先在设置中配置"):
+        await svc.retry_turn(conv["id"], "earlier")
+    assert store.get_conversation(conv["id"])["turns"] == conv["turns"]
+
+    cfg.save("https://llm.example/v1", "test-model", "sk-test")
+    run = await svc.retry_turn(conv["id"], "earlier")
+    with pytest.raises(AiConflictError):
+        await svc.retry_turn(conv["id"], "earlier")
+    assert await svc.cancel_run(run["run_id"])
+    turns = store.get_conversation(conv["id"])["turns"]
+    assert turns[:2] == conv["turns"]
+    assert turns[2]["question"] == "第一轮"
+    assert turns[2]["status"] == "cancelled"
+    assert svc.get_run(run["run_id"])["status"] == "cancelled"
+    assert svc.list_active_runs() == []
+
+
+@pytest.mark.asyncio
+async def test_cancel_queued_platform_run_leaves_lock_available(tmp_path):
+    cfg = AiConfig(path=tmp_path / "cfg.json", cipher=_identity_cipher)
+    cfg.save("https://llm.example/v1", "test-model", "sk-test")
+    planned = asyncio.Event()
+    searches = []
+
+    async def plan(*_):
+        planned.set()
+        return {"queries": ["测试"]}
+
+    async def search(keyword, *_):
+        searches.append(keyword)
+        return {"results": []}
+
+    svc = AiModeService(config=cfg, store=AiStore(tmp_path / "convs"), search_fn=search, llm_json_fn=plan)
+    async with svc._platform_io_lock:
+        queued = await svc.start_ask("排队后取消", ["xhs"])
+        await asyncio.wait_for(planned.wait(), 2)
+        assert searches == []
+
+    await asyncio.wait_for(svc.cancel_run(queued["run_id"]), 2)
+    assert svc.get_run(queued["run_id"])["status"] == "cancelled"
+    assert not svc._platform_io_lock.locked()
+    next_run = await svc.start_ask("后续检索", ["xhs"])
+    await asyncio.wait_for(_collect_events(svc.subscribe(next_run["run_id"])), 2)
+    assert searches == ["测试"]
+
+
+@pytest.mark.asyncio
+async def test_delete_running_conversation_requires_cancellation(tmp_path, monkeypatch):
+    cfg = AiConfig(path=tmp_path / "cfg.json", cipher=_identity_cipher)
+    cfg.save("https://llm.example/v1", "test-model", "sk-test")
+    svc = AiModeService(config=cfg, store=AiStore(tmp_path / "convs"), llm_json_fn=lambda *_: asyncio.Event().wait())
+    monkeypatch.setattr(ai_router_module, "ai_mode_service", svc)
+
+    run = await svc.start_ask("删除测试", ["xhs"])
+    path = f"/api/ai/conversations/{run['conversation_id']}"
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://testserver") as client:
+        assert (await client.delete(path)).status_code == 409
+        assert (await client.get(path)).status_code == 200
+        assert (await client.post(f"/api/ai/runs/{run['run_id']}/cancel")).json() == {"cancelled": True}
+        assert (await client.delete(path)).status_code == 200
+        assert (await client.get(path)).status_code == 404
+
+
 # ── FastAPI routes & local origin guard ─────────────────────────────────
 
 def test_ai_routes_crud_and_guard(tmp_path, monkeypatch):

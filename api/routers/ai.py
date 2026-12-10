@@ -154,7 +154,9 @@ async def get_ai_conversation(conv_id: str):
 @ai_router.delete("/conversations/{conv_id}")
 async def delete_ai_conversation(conv_id: str):
     try:
-        deleted = ai_mode_service.store.delete_conversation(conv_id)
+        deleted = await ai_mode_service.delete_conversation(conv_id)
+    except AiConflictError as err:
+        raise HTTPException(status_code=409, detail=str(err)) from None
     except ValueError as err:
         raise HTTPException(status_code=400, detail=str(err)) from None
     if not deleted:
