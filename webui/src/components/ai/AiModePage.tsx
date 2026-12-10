@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
   ArrowLeft,
@@ -8,14 +7,12 @@ import {
   ChevronDown,
   ChevronRight,
   Copy,
-  Cpu,
   Loader2,
   MessageSquarePlus,
   PanelLeftClose,
   PanelLeftOpen,
   RotateCcw,
   Search,
-  Settings,
   Sparkles,
   Square,
   Trash2,
@@ -26,12 +23,13 @@ import { useTranslation } from "react-i18next";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { LocalContentDrawer } from "@/components/favorites/LocalContentDrawer";
 import { useBookmarks } from "@/hooks/useBookmarks";
-import { AI_CONFIG_QUERY_KEY, useAiConfig, useAiMode } from "@/hooks/useAiMode";
-import { activateAiProfile, extractAiError, type AiSource, type AiStep, type AiTurn } from "@/lib/aiApi";
+import { useAiConfig, useAiMode } from "@/hooks/useAiMode";
+import type { AiSource, AiStep, AiTurn } from "@/lib/aiApi";
 import { PLATFORM_SLUGS } from "@/lib/platformMeta";
 import { readPlatformPref, writePlatformPref } from "@/lib/searchExperience";
 import { PLATFORM_COLORS, PLATFORM_LABELS, type PlatformSlug, type UnifiedSearchResult } from "@/types/search";
 import { AiAnswerView } from "./AiAnswerView";
+import { AiComposerModelMenu } from "./AiComposerModelMenu";
 
 export interface PendingAiPrompt {
   id: number;
@@ -159,7 +157,6 @@ export function AiModePage({
   onOpenAiSettings,
 }: AiModePageProps) {
   const { t } = useTranslation();
-  const queryClient = useQueryClient();
   const library = useBookmarks();
   const { data: config } = useAiConfig();
   const {
@@ -188,7 +185,6 @@ export function AiModePage({
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [drawerResult, setDrawerResult] = useState<UnifiedSearchResult | null>(null);
-  const [switchingProfile, setSwitchingProfile] = useState(false);
   const drawerFallbackFocus = useRef<HTMLDivElement>(null);
   const chatEndRef = useRef<HTMLDivElement>(null);
   const composerInputRef = useRef<HTMLTextAreaElement>(null);
@@ -340,23 +336,8 @@ export function AiModePage({
   }, [activeConv, activeRun]);
 
   const isConfigured = config ? config.configured : true;
-  const savedProfiles = config?.profiles ?? [];
   const lastTurnError = renderedTurns.length ? renderedTurns[renderedTurns.length - 1]?.error : null;
   const showTopErrorBanner = Boolean(error && error !== lastTurnError);
-
-  const handleSwitchProfile = async (profileId: string) => {
-    if (!profileId || profileId === config?.active_id) return;
-    setSwitchingProfile(true);
-    try {
-      const next = await activateAiProfile(profileId);
-      queryClient.setQueryData(AI_CONFIG_QUERY_KEY, next);
-      toast.success(t("ai.activated"));
-    } catch (err) {
-      toast.error(extractAiError(err));
-    } finally {
-      setSwitchingProfile(false);
-    }
-  };
 
   return (
     <div className="ai-mode-shell" ref={drawerFallbackFocus} tabIndex={-1}>
@@ -793,55 +774,11 @@ export function AiModePage({
               </div>
 
               <div className="ai-composer-controls">
-                <div className="ai-composer-model-group">
-                  {savedProfiles.length > 1 ? (
-                    <>
-                      <select
-                        className="ai-composer-model-select"
-                        aria-label={t("ai.activeModelLabel")}
-                        value={config?.active_id || ""}
-                        disabled={isRunning || switchingProfile}
-                        onChange={(e) => void handleSwitchProfile(e.target.value)}
-                      >
-                        {savedProfiles.map((p) => (
-                          <option key={p.id} value={p.id}>
-                            {p.name} · {p.model}
-                          </option>
-                        ))}
-                      </select>
-                      <button
-                        type="button"
-                        className="ai-composer-settings-btn"
-                        onClick={onOpenAiSettings}
-                        aria-label={t("ai.modelSettings")}
-                        title={t("ai.modelSettings")}
-                      >
-                        <Settings className="w-3.5 h-3.5" />
-                      </button>
-                    </>
-                  ) : savedProfiles.length === 1 ? (
-                    <button
-                      type="button"
-                      className="ai-composer-model-btn"
-                      onClick={onOpenAiSettings}
-                      title={t("ai.modelSettings")}
-                      aria-label={t("ai.modelSettings")}
-                    >
-                      <Cpu className="w-3.5 h-3.5 flex-shrink-0" />
-                      <span className="truncate">{savedProfiles[0].name} · {savedProfiles[0].model}</span>
-                      <Settings className="w-3 h-3 opacity-70 flex-shrink-0" />
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      className="ai-composer-model-btn is-unconfigured"
-                      onClick={onOpenAiSettings}
-                    >
-                      <Settings className="w-3.5 h-3.5 flex-shrink-0" />
-                      <span>{t("ai.goConfigure")}</span>
-                    </button>
-                  )}
-                </div>
+                <AiComposerModelMenu
+                  config={config}
+                  disabled={isRunning}
+                  onOpenSettings={onOpenAiSettings}
+                />
 
                 {isRunning ? (
                   <button

@@ -276,6 +276,19 @@
     "dismissError": "Dismiss",
     "runningBadge": "Running",
     "copyCode": "Copy",
-    "codeCopied": "Copied"
+    "codeCopied": "Copied",
+    "quickConfigTitle": "Model & reasoning",
+    "savedProfileSection": "Saved profiles",
+    "quickModelSection": "Model",
+    "quickModelPlaceholder": "Enter model name",
+    "applyModel": "Apply",
+    "reasoningSection": "Reasoning effort",
+    "effortShortDefault": "Default",
+    "effortShortLow": "Low",
+    "effortShortMedium": "Med",
+    "effortShortHigh": "High",
+    "manageKeysLink": "Manage API keys & endpoints",
+    "modelSwitched": "Model switched to {{model}}",
+    "effortUpdated": "Reasoning effort set to {{effort}}"
   }
 }

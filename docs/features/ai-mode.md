@@ -16,14 +16,14 @@
 | 本机 AI 接口（含流式 SSE） | `api/routers/ai.py`（`ai_router`） |
 | 前端接口与流式订阅、Markdown 引用解析 | `webui/src/lib/aiApi.ts`、`webui/src/lib/aiMarkdown.ts`、`webui/src/hooks/useAiMode.ts` |
 | 首页搜索框右侧「AI 模式」入口 | `webui/src/components/search/SearchBar.tsx`、`webui/src/components/search/SearchPage.tsx` |
-| 全页 AI 对话、过程时间线、来源抽屉与历史栏 | `webui/src/components/ai/AiModePage.tsx`、`webui/src/components/ai/AiAnswerView.tsx` |
+| 全页 AI 对话、过程时间线、来源抽屉与历史栏 | `webui/src/components/ai/AiModePage.tsx`、`webui/src/components/ai/AiAnswerView.tsx`、`webui/src/components/ai/AiComposerModelMenu.tsx` |
 | 设置页 AI 模型配置 | `webui/src/components/accounts/AiSettings.tsx`、`webui/src/components/accounts/AccountsPage.tsx` |
 
 ## 关键决定
 
 - **纯四平台边界**：AI 模式只检索与读取用户勾选的小红书、抖音、B站、知乎四个社区平台内容，不混合泛网页搜索。
 - **二合一首页入口与纯净结果页**：仅在首页大搜索框右侧展示 Google 风格的「AI 模式」按钮（去除首页多余箭头提交按钮，普通搜索直接回车触发）；框空点击进入 `#/ai` 对话与历史页，框有字点击直接发起提问。普通搜索结果页保留明确提交按钮，不插入 AI 切换按钮。
-- **全屏锁定 AI 工作台与边角模型控制**：`#/ai` 页面锁定视口高度（`100dvh`）并避免整页纵向滚动，保证输入框与对话内容同屏清晰可见；历史会话栏支持平滑收起/展开侧边栏（窄屏下改为抽屉浮层）；模型切换器与「模型设置」入口置于底部输入框右下角，与平台勾选胶囊、发送/停止按钮构成一体化输入卡片。
+- **全屏锁定 AI 工作台与边角模型控制**：`#/ai` 页面锁定视口高度（`100dvh`）并避免整页纵向滚动，保证输入框与对话内容同屏清晰可见；历史会话栏支持平滑收起/展开侧边栏（窄屏下改为抽屉浮层）；底部输入卡片右下角内置向上浮层菜单（`AiComposerModelMenu`），可直接在当前页面切换已保存配置、快速改换或自定义模型名称、调节推理强度（默认/低/中/高），并保留前往完整「设置 · AI 模型」的入口。
 - **轻量化 Agentic 流程与直达式回答**：首轮由模型将自然语言问题拆成 1–2 个精准检索词（保留核心专有名词/工具名），复用现有搜索任务通道各拉取最多 15 条候选；先按主题相关性而非单纯高赞选出最多 10 条高干货内容，再并发跨平台深读正文、热门评论（至多 25 条）、原生字幕、视频章节（B站 `view_points`、抖音 `chapter_list`）与小红书图文 OCR（至多 10 张，移除耗时的本地视频 ASR）；最终将资料内化后直接给出结论、主题化方案、GFM 表格对比与 `[S1]` 可点击引用（不把回答写成“某帖子/评论区说……”的转述报告），并附 2–3 个追问建议。多轮追问时优先复用已读资料。
 - **内建配置与多 Key 管理**：移除独立插件和扩展管理页，模型配置移入「设置 · AI 模型」；支持保存多组模型配置与 API Key，并可随时切换当前使用的配置、直接测试已保存配置、编辑备注/模型或单独删除。密钥使用 Windows DPAPI（CurrentUser）加密存放在用户数据目录 `ai-config.json`，首次读取时兼容迁移旧版单配置 `research-ai.json`。
 - **简体中文默认界面与多轮检索交接**：WebUI 默认以 `zh-CN` 简体中文显示（不再因系统或浏览器语言自动切为英文）；AI 模式每轮最多拆解 2 个短词并在多轮子检索间等待上一条搜索任务完全收尾，避免子检索间触发并发冲突。
