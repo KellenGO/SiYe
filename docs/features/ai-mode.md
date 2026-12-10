@@ -18,6 +18,7 @@
 | 首页搜索框右侧「AI 模式」入口 | `webui/src/components/search/SearchBar.tsx`、`webui/src/components/search/SearchPage.tsx` |
 | 全页 AI 对话、过程时间线、来源抽屉与历史栏 | `webui/src/components/ai/AiModePage.tsx`、`webui/src/components/ai/AiAnswerView.tsx`、`webui/src/components/ai/AiComposerModelMenu.tsx` |
 | 设置页 AI 模型配置 | `webui/src/components/accounts/AiSettings.tsx`、`webui/src/components/accounts/AccountsPage.tsx` |
+| 旧问答与空间笔记导出 | `scripts/export_legacy_research.py`（`export_legacy_research`） |
 
 ## 关键决定
 
@@ -40,3 +41,15 @@
 
 - 后端：`.venv/Scripts/python.exe -m pytest tests/test_ai_mode.py tests/test_local_origin_guard.py tests/test_webui_ui_contract.py tests/test_docs_wiki.py --basetemp=.tmp_pytest_aimode/ai`
 - 前端：`webui/` 目录执行 `npm run test:search`、`npm run lint`、`npm run build`。
+
+## 从旧版导出问答和空间笔记
+
+新版历史页使用独立的对话格式。旧版问答和空间笔记可导出为本机 ZIP，打开其中的 Markdown 阅读。ZIP 同时保留旧问答 JSON 和空间笔记的格式数据。
+
+退出四野，在仓库根目录执行以下命令。输出路径须是尚不存在的文件，默认从 `%LOCALAPPDATA%\SiYe\data` 读取旧数据。
+
+```powershell
+.venv/Scripts/python.exe scripts/export_legacy_research.py --output "$env:USERPROFILE\Desktop\四野旧版研究.zip"
+```
+
+旧数据放在其他位置时，加上 `--data-dir "旧数据目录"`。目录可来自已有备份，须包含 `research-history` 或旧版 `library.db`。导出以只读方式访问旧文件，ZIP 不包含模型配置和收藏数据库。
