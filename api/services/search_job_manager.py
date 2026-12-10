@@ -103,21 +103,16 @@ class SearchJobManager:
         deadline = time.monotonic() + max(0.0, timeout)
         while True:
             job = self._active_job
-            if stop_hydration and job is not None:
-                await self._stop_hydration_task(job)
             if job is None or not self.is_search_active():
+                if stop_hydration and job is not None:
+                    await self._stop_hydration_task(job)
                 return True
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 return False
             task = job.task
             if task is not None and not task.done():
-                wait_slice = min(remaining, 0.5)
-                try:
-                    await asyncio.wait_for(asyncio.shield(task), timeout=wait_slice)
-                except (asyncio.TimeoutError, asyncio.CancelledError, Exception):
-                    pass
-                await asyncio.sleep(0)
+                await asyncio.wait({task}, timeout=min(remaining, 0.5))
             else:
                 await asyncio.sleep(min(remaining, 0.1))
 
@@ -901,9 +896,9 @@ class SearchJobManager:
                 return
             task.cancel()
             try:
-                await asyncio.wait_for(task, timeout=GRACE_PERIOD_SECONDS)
-            except (asyncio.TimeoutError, asyncio.CancelledError, Exception):
-                pass
+                await asyncio.wait({task}, timeout=GRACE_PERIOD_SECONDS)
+                if task.done() and not task.cancelled():
+                    task.exception()
             finally:
                 job.hydration_status = "completed"
                 job.notify_changed()

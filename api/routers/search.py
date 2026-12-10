@@ -363,7 +363,7 @@ async def create_search_job(req: SearchJobRequestSchema):
                 raise HTTPException(status_code=409,
                                     detail="A login session is active. Wait for it to complete before searching.")
         raise HTTPException(status_code=409,
-                            detail="账号操作进行中，请等待完成后再搜索。")
+                            detail="其他平台操作进行中，请等待完成后再搜索。")
 
     try:
         # Check active login

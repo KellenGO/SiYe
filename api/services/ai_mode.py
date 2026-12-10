@@ -594,6 +594,28 @@ class AiModeService:
         on_item: Callable[[Dict[str, Any], Dict[str, Any]], Awaitable[None]],
         cancel_event: asyncio.Event,
     ) -> None:
+        from .operation_coordinator import operation_coordinator
+        from .search_job_manager import search_job_manager
+
+        busy_message = "其他搜索或平台操作正在运行，请等待完成后重试 AI 深读"
+        if not await search_job_manager.wait_until_idle():
+            raise AiConflictError(busy_message)
+        if not await operation_coordinator.acquire_exclusive("reading"):
+            raise AiConflictError(busy_message)
+        try:
+            # A normal search may have started between the idle check and lease acquisition.
+            if not await search_job_manager.wait_until_idle():
+                raise AiConflictError(busy_message)
+            await self._collect_platform_materials(selected, on_item, cancel_event)
+        finally:
+            await operation_coordinator.release_exclusive("reading")
+
+    async def _collect_platform_materials(
+        self,
+        selected: List[Dict[str, Any]],
+        on_item: Callable[[Dict[str, Any], Dict[str, Any]], Awaitable[None]],
+        cancel_event: asyncio.Event,
+    ) -> None:
         from .accounts import ensure_session_snapshot
         from .platform_materials import MaterialCollector, body_from_reading
         from .reading import reading_service
@@ -645,9 +667,14 @@ class AiModeService:
                 collected = await collector.collect({"key": key, "result": item}, previous=previous)
                 await on_item(item, collected)
 
+        tasks = [asyncio.create_task(collect_platform_group(rows)) for rows in grouped.values()]
         try:
-            await asyncio.gather(*(collect_platform_group(rows) for rows in grouped.values()))
+            await asyncio.gather(*tasks)
         finally:
+            for task in tasks:
+                if not task.done():
+                    task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
             await collector.close()
 
     def _set_step(self, run: Dict[str, Any], key: str, label: str, status: str, detail: str = "") -> None:

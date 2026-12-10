@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -388,6 +389,54 @@ async def test_delete_running_conversation_requires_cancellation(tmp_path, monke
         assert (await client.post(f"/api/ai/runs/{run['run_id']}/cancel")).json() == {"cancelled": True}
         assert (await client.delete(path)).status_code == 200
         assert (await client.get(path)).status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_ai_deep_read_waits_for_search_and_holds_platform_lease(tmp_path, monkeypatch):
+    from api.services import operation_coordinator as coordinator_module
+    from api.services import search_job_manager as search_module
+
+    manager = search_module.SearchJobManager()
+    coordinator = coordinator_module.OperationCoordinator()
+    monkeypatch.setattr(search_module, "search_job_manager", manager)
+    monkeypatch.setattr(coordinator_module, "operation_coordinator", coordinator)
+    svc = AiModeService(store=AiStore(tmp_path / "convs"))
+    searching = asyncio.Event()
+    collecting = asyncio.Event()
+    finish_search = asyncio.Event()
+
+    async def collect(*_):
+        collecting.set()
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(svc, "_collect_platform_materials", collect)
+
+    async def run_search():
+        searching.set()
+        await finish_search.wait()
+
+    search_task = asyncio.create_task(run_search())
+    manager._active_job = SimpleNamespace(task=search_task, is_terminal=search_task.done)
+    await searching.wait()
+    cancelled_wait = asyncio.create_task(svc._default_collect([], None, asyncio.Event()))
+    await asyncio.sleep(0)
+    cancelled_wait.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await cancelled_wait
+    assert not search_task.done()
+
+    deep_read = asyncio.create_task(svc._default_collect([], None, asyncio.Event()))
+    try:
+        await asyncio.sleep(0)
+        assert not collecting.is_set()
+        finish_search.set()
+        await asyncio.wait_for(collecting.wait(), 2)
+        assert not await coordinator.acquire_exclusive("search")
+    finally:
+        finish_search.set()
+        deep_read.cancel()
+        await asyncio.gather(search_task, deep_read, return_exceptions=True)
+    assert await coordinator.acquire_exclusive("search")
 
 
 # ── FastAPI routes & local origin guard ─────────────────────────────────
