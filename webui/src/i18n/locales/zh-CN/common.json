@@ -289,6 +289,9 @@
     "effortShortHigh": "高",
     "manageKeysLink": "管理 API Key 与服务地址",
     "modelSwitched": "已切换模型为 {{model}}",
-    "effortUpdated": "推理强度已设为「{{effort}}」"
+    "effortUpdated": "推理强度已设为「{{effort}}」",
+    "selectModelTitle": "选择模型",
+    "recommendedModels": "推荐模型",
+    "customModelLabel": "自定义模型"
   }
 }

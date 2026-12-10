@@ -289,6 +289,9 @@
     "effortShortHigh": "High",
     "manageKeysLink": "Manage API keys & endpoints",
     "modelSwitched": "Model switched to {{model}}",
-    "effortUpdated": "Reasoning effort set to {{effort}}"
+    "effortUpdated": "Reasoning effort set to {{effort}}",
+    "selectModelTitle": "Select model",
+    "recommendedModels": "Recommended models",
+    "customModelLabel": "Custom model"
   }
 }
