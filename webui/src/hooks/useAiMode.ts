@@ -108,25 +108,34 @@ export function useAiMode(initialConvId: string | null) {
         });
       };
 
+      let reachedEnd = false;
       const finishRun = async (finalRun: AiRunSnapshot) => {
-        streamsRef.current.delete(finalRun.run_id);
-        setRunsByConv((prev) => {
-          const cur = prev[finalRun.conversation_id];
-          if (!cur || cur.run_id !== finalRun.run_id) return prev;
-          const rest = { ...prev };
-          delete rest[finalRun.conversation_id];
-          return rest;
-        });
-        refreshConversations();
-        if (currentConvIdRef.current === finalRun.conversation_id) {
-          try {
+        if (reachedEnd || abort.signal.aborted) return;
+        reachedEnd = true;
+        updateTargetRun(() => finalRun);
+        try {
+          refreshConversations();
+          if (currentConvIdRef.current === finalRun.conversation_id) {
+            if (finalRun.error) setError(finalRun.error);
             const conv = await getAiConversation(finalRun.conversation_id);
-            if (currentConvIdRef.current === finalRun.conversation_id) {
+            const currentRun = runsByConvRef.current[finalRun.conversation_id];
+            if (!abort.signal.aborted && currentConvIdRef.current === finalRun.conversation_id
+                && (!currentRun || currentRun.run_id === finalRun.run_id)) {
               setActiveConv(conv);
             }
-          } catch {
-            // Keep visible state if fetch fails momentarily
           }
+          if (abort.signal.aborted) return;
+          setRunsByConv((prev) => {
+            const cur = prev[finalRun.conversation_id];
+            if (!cur || cur.run_id !== finalRun.run_id) return prev;
+            const rest = { ...prev };
+            delete rest[finalRun.conversation_id];
+            return rest;
+          });
+        } catch {
+          // The final snapshot stays visible until the conversation can be reloaded.
+        } finally {
+          streamsRef.current.delete(finalRun.run_id);
         }
       };
 
@@ -134,9 +143,10 @@ export function useAiMode(initialConvId: string | null) {
         await streamAiRun(
           run.run_id,
           (event) => {
-            if (abort.signal.aborted) return;
+            if (abort.signal.aborted || reachedEnd) return;
             if (event.type === "snapshot") {
-              updateTargetRun(() => event.run);
+              if (event.run.status === "running") updateTargetRun(() => event.run);
+              else void finishRun(event.run);
             } else if (event.type === "step") {
               updateTargetRun((prev) => ({ ...prev, steps: event.steps }));
             } else if (event.type === "sources") {
@@ -144,29 +154,26 @@ export function useAiMode(initialConvId: string | null) {
             } else if (event.type === "delta") {
               updateTargetRun((prev) => ({ ...prev, answer: prev.answer + event.delta }));
             } else if (event.type === "done" || event.type === "cancelled" || event.type === "error") {
-              if (event.type === "error" && currentConvIdRef.current === run.conversation_id) {
-                setError(event.message);
-              }
               void finishRun(event.run);
             }
           },
           abort.signal,
         );
+        if (!reachedEnd && !abort.signal.aborted) throw new Error("回答连接提前结束，请重试");
       } catch (err) {
-        if (abort.signal.aborted) return;
+        if (reachedEnd || abort.signal.aborted) return;
         // Fallback polling if SSE disconnects prematurely
         try {
           let latest = await getAiRun(run.run_id);
           while (latest.status === "running" && !abort.signal.aborted) {
             updateTargetRun(() => latest);
             await new Promise((r) => setTimeout(r, 800));
+            if (abort.signal.aborted) return;
             latest = await getAiRun(run.run_id);
-          }
-          if (latest.status === "failed" && latest.error && currentConvIdRef.current === run.conversation_id) {
-            setError(latest.error);
           }
           await finishRun(latest);
         } catch (pollErr) {
+          if (abort.signal.aborted) return;
           if (currentConvIdRef.current === run.conversation_id) {
             setError(extractAiError(pollErr, extractAiError(err, "连接中断，请重试")));
           }
