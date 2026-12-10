@@ -1,5 +1,6 @@
 """Built UI + real local APIs, with mocked Zhihu and an isolated temporary library."""
 
+import argparse
 import json
 import os
 import re
@@ -23,7 +24,7 @@ class QuietHandler(SimpleHTTPRequestHandler):
         pass
 
 
-def main():
+def main(web_dist=ROOT / "webui" / "dist", output=ROOT / "build" / "zhihu-questions-ui"):
     with TemporaryDirectory(prefix=".tmp_zhihu_question_ui_", dir=ROOT) as temp:
         os.environ["SIYE_DATA_DIR"] = temp
         from fastapi import FastAPI
@@ -31,9 +32,7 @@ def main():
         from aggregate_search.adapters.zhihu import ZhihuAdapter, search_reading_payload
         from api.routers.library import library_router
         from api.routers.reading import reading_router, get_reading_service
-        from api.routers.spaces import spaces_router
         from api.services.library_store import LibraryStore, get_library_store
-        from api.services.spaces_store import SpacesStore, get_spaces_store
         from api.services import reading
         from api.services.operation_coordinator import OperationCoordinator
 
@@ -46,14 +45,10 @@ def main():
         source = adapter.adapt([low])[0]
         reader = reading.ReadingService()
         store = LibraryStore(Path(temp) / "library.db")
-        spaces = SpacesStore(Path(temp) / "library.db")
-        space = spaces.create_space("知乎验证空间", "")
-        spaces.set_active(space["id"])
         app = FastAPI()
-        for router in (library_router, reading_router, spaces_router):
+        for router in (library_router, reading_router):
             app.include_router(router)
         app.dependency_overrides[get_library_store] = lambda: store
-        app.dependency_overrides[get_spaces_store] = lambda: spaces
         app.dependency_overrides[get_reading_service] = lambda: reader
         errors, views, requests, comments = [], [], [], []
         fail_page = [False]
@@ -75,9 +70,8 @@ def main():
                     "entries": [{"id": f"c{identity}", "author": "评论作者", "text": f"回答{identity}的评论", "like_count": 1}],
                     "limited": False, "sort": "平台默认", "notice": ""}
 
-        output = ROOT / "build" / "zhihu-questions-ui"
         output.mkdir(parents=True, exist_ok=True)
-        server = ThreadingHTTPServer(("127.0.0.1", 0), partial(QuietHandler, directory=str(ROOT / "webui" / "dist")))
+        server = ThreadingHTTPServer(("127.0.0.1", 0), partial(QuietHandler, directory=str(web_dist)))
         threading.Thread(target=server.serve_forever, daemon=True).start()
         origin = f"http://127.0.0.1:{server.server_port}"
         job = {"job_id": "zhihu-question-ui", "keyword": "小樽", "overall": "completed", "hydration_status": "completed",
@@ -97,7 +91,7 @@ def main():
                     parsed = urlparse(route.request.url)
                     if not route.request.url.startswith(origin + "/"):
                         route.abort()
-                    elif parsed.path.startswith(("/api/library/", "/api/reading/")) or parsed.path.startswith("/api/spaces"):
+                    elif parsed.path.startswith(("/api/library/", "/api/reading/")):
                         response = client.request(route.request.method, parsed.path + ("?" + parsed.query if parsed.query else ""),
                                                   content=route.request.post_data, headers={"content-type": "application/json"})
                         route.fulfill(status=response.status_code, body=response.content, content_type="application/json")
@@ -127,7 +121,6 @@ def main():
                 expect(membership).to_be_visible()
                 membership.get_by_role("button", name="完成", exact=True).click()
                 high_section.get_by_role("button", name="稍后再看 你去过最离谱的景区是什么？", exact=True).click()
-                high_section.get_by_role("button", name="加入空间：你去过最离谱的景区是什么？", exact=True).click()
                 high_section.get_by_role("button", name="阅读 作者99 的回答", exact=True).click()
                 expect(high_section.get_by_text("回答99的独立正文", exact=True)).to_be_visible()
                 expect(high_section.get_by_text("当前正文可能不完整，请结合原文查看。", exact=True)).to_have_count(0)
@@ -163,7 +156,7 @@ def main():
                 expect(drawer).to_have_count(0)
                 saved = client.get("/api/library/items").json()["items"]
                 assert [item["result"]["content_id"] for item in saved] == ["99"]
-                assert [item["result"]["content_id"] for item in spaces.get_space(space["id"])["items"]] == ["99"]
+                assert saved[0]["watch_later"]
                 assert not errors, errors
                 browser.close()
                 print(json.dumps({"passed": True, "question_pages": len(requests), "saved_answer": "99", "comments": comments,
@@ -174,4 +167,8 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--web-dist", type=Path, default=ROOT / "webui" / "dist")
+    parser.add_argument("--output", type=Path, default=ROOT / "build" / "zhihu-questions-ui")
+    args = parser.parse_args()
+    main(args.web_dist, args.output)

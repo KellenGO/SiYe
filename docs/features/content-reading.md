@@ -73,6 +73,7 @@
 
 - 搜索正文：`tests/test_zhihu_search_reading.py` 检查两条 worker 搜索路径、分页私有传递、正文及图片、摘要不冒充正文、权限／容量／时效／账号隔离、错误任务事件拒绝及公开响应不带正文。
 - 问题阅读：`tests/test_zhihu_questions.py` 与 `webui/tests/zhihuQuestions.test.ts` 检查问题归属、两层指标、分页去重、失败保留、游标／账号隔离与加载上限。构建后运行 `scripts/zhihu_questions_ui_smoke.py`，以临时收藏库、模拟平台、独立 Edge 验证高赞顺序、逐条收藏／稍后再看、评论身份、失败重试、全屏与 320／390px；截图在 `build/zhihu-questions-ui/`。
+- `zhihu_questions_ui_smoke.py` 的 `main` 可通过 `--web-dist` 使用独立前端构建，并用 `--output` 指定截图目录。
 - 评论：`tests/test_reading_comments.py` 检查按需获取、来源校验、取消释放及错误隐私；前端评论响应检查在 `webui/tests/reading.test.ts`，`scripts/reading_ui_smoke.py` 验证点击加载、回复展示及全屏保留。
 - 后端：`tests/test_reading.py`、`tests/test_reading_platforms.py`，使用 `.venv/Scripts/python.exe -m pytest tests/test_reading.py tests/test_reading_platforms.py --basetemp=.tmp_pytest_reader_<唯一编号>`；覆盖身份、来源、受限／空正文、取数与浏览器关闭、缓存、取消、搜索互斥、本机接口、媒体句柄与 Range／HEAD、重定向／私网阻止、大小和 MIME 限制及异常隐私。
 - 页面适配：`tests/test_reading_browser.py` 检查延迟正文、精确响应域、媒体等待、过期路由、验证分类与取消。`.venv/Scripts/python.exe scripts/reading_page_smoke.py` 在独立 Edge 中执行实际脚本，全部页面和网络响应使用替身，验证 fetch／XHR、无长度／超限响应、错配 ID、编码页面状态、大整数精度、图集及严格 DOM；不使用真实账号。

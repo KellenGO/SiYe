@@ -717,4 +717,3 @@ def test_home_search_bar_exposes_ai_mode_only_on_home():
     assert "'/settings/ai'" in _APP
     assert "AiModePage" in _APP
     assert "AiSettings" in _ACCOUNTS
-
