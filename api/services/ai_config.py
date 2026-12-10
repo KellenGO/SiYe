@@ -42,6 +42,12 @@ def _infer_profile_name(base_url: str, model: str) -> str:
     return host or (model or "").strip() or "自定义模型"
 
 
+def _service_origin(base_url: str) -> tuple[str, str | None, int | None]:
+    url = urlsplit(base_url)
+    port = url.port if url.port is not None else {"http": 80, "https": 443}.get(url.scheme)
+    return url.scheme, url.hostname, port
+
+
 def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
@@ -230,6 +236,10 @@ class AiConfig:
             raise ValueError("请输入有效的服务基础地址，例如 https://api.deepseek.com/v1（不要填写完整请求接口）")
         if url.path.rstrip("/").endswith(("/chat/completions", "/messages")):
             raise ValueError("请输入服务基础地址，不要包含 /chat/completions 或 /messages")
+        try:
+            origin = _service_origin(base_url)
+        except ValueError:
+            raise ValueError("请输入有效的服务基础地址和端口") from None
         if not model or len(model) > 200 or any(ord(char) < 32 for char in model):
             raise ValueError("请输入模型名称")
         if reasoning_effort is not None and reasoning_effort not in {"", "low", "medium", "high"}:
@@ -253,6 +263,12 @@ class AiConfig:
                 encrypted_key = self.cipher(cleaned_key)
                 key_mask = mask_api_key(cleaned_key)
             elif existing and existing.get("key"):
+                try:
+                    existing_origin = _service_origin(str(existing.get("base_url") or ""))
+                except ValueError:
+                    existing_origin = None
+                if existing_origin != origin:
+                    raise ValueError("服务地址已更改，请重新填写对应服务的 API Key")
                 encrypted_key = existing["key"]
                 key_mask = str(existing.get("key_mask") or "••••••••")
             else:

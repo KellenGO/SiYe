@@ -59,10 +59,19 @@ def test_ai_config_save_mask_preserve_key_and_legacy_fallback(tmp_path):
     assert "old-secret" not in json.dumps(pub)
 
     # Save without api_key preserves existing encrypted key
-    updated = cfg.save("https://api.deepseek.com/v1/", "deepseek-chat", api_key=None, reasoning_effort="low")
-    assert updated["base_url"] == "https://api.deepseek.com/v1"
+    updated = cfg.save("https://LEGACY.example:443/v2/", "deepseek-chat", api_key=None, reasoning_effort="low")
+    assert updated["base_url"] == "https://LEGACY.example:443/v2"
     assert cfg.credentials()["api_key"] == "old-secret"
     assert cfg.credentials()["reasoning_effort"] == "low"
+
+    for changed_url in ("https://other.example/v1", "http://legacy.example/v1", "https://legacy.example:8443/v1"):
+        with pytest.raises(ValueError, match="请重新填写"):
+            cfg.save(changed_url, "different-model")
+        assert cfg.credentials()["base_url"] == updated["base_url"]
+        assert cfg.credentials()["api_key"] == "old-secret"
+
+    cfg.save("https://other.example/v1", "different-model", "new-secret")
+    assert cfg.credentials()["api_key"] == "new-secret"
 
     # Reject endpoint suffixes and invalid URLs
     with pytest.raises(ValueError, match="不要包含"):
@@ -402,6 +411,13 @@ def test_ai_config_multi_profile_routes(tmp_path, monkeypatch):
         assert r_upd.status_code == 200
         assert r_upd.json()["active_id"] == p2_id
         assert cfg.credentials(p1["id"])["api_key"] == "sk-deepseek-12345678"
+
+        wrong_origin = client.post("/api/ai/config/test", json={
+            "profile_id": p1["id"], "base_url": "https://other.example/v1", "model": "m",
+        })
+        assert wrong_origin.status_code == 400
+        assert not tested_models
+        assert cfg.public()["active_id"] == p2_id
 
         # 3. Test saved profile directly without sending api_key
         r_test = client.post(f"/api/ai/config/profiles/{p1['id']}/test")

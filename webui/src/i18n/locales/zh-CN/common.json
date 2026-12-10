@@ -212,7 +212,7 @@
     "modelName": "模型名称",
     "apiKey": "API Key",
     "apiKeySavedHint": "已加密保存（{{mask}}），留空则保留原密钥",
-    "apiKeyPlaceholder": "填写对应服务的 API Key",
+    "apiKeyPlaceholder": "填写当前服务地址对应的 API Key",
     "apiKeyDesc": "密钥仅在本机使用 Windows 当前用户凭据加密保存，不会上传或明文返回。",
     "reasoningEffort": "推理强度（仅推理模型生效）",
     "reasoningDefault": "服务默认",

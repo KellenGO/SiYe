@@ -31,6 +31,14 @@ function displayHost(url: string): string {
   }
 }
 
+function sameOrigin(left: string, right: string): boolean {
+  try {
+    return new URL(left).origin === new URL(right).origin;
+  } catch {
+    return false;
+  }
+}
+
 export function AiSettings() {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
@@ -63,6 +71,7 @@ export function AiSettings() {
   }, [isLoading, profiles.length, editingId]);
 
   const editingProfile = editingId ? profiles.find((p) => p.id === editingId) || null : null;
+  const canKeepKey = Boolean(editingProfile?.has_key && sameOrigin(baseUrl, editingProfile.base_url));
 
   const startAddNew = () => {
     setEditingId(null);
@@ -449,7 +458,7 @@ export function AiSettings() {
                       value={apiKey}
                       onChange={(e) => setApiKey(e.target.value)}
                       placeholder={
-                        editingProfile?.has_key
+                        canKeepKey && editingProfile
                           ? t("ai.apiKeySavedHint", { mask: editingProfile.key_mask })
                           : t("ai.apiKeyPlaceholder")
                       }
@@ -486,7 +495,7 @@ export function AiSettings() {
                   <button
                     type="button"
                     className="btn primary"
-                    disabled={saving || testing}
+                    disabled={saving || testing || (!canKeepKey && !apiKey.trim())}
                     onClick={() => void handleSaveAndTest()}
                   >
                     {testing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
@@ -495,7 +504,7 @@ export function AiSettings() {
                   <button
                     type="button"
                     className="btn"
-                    disabled={saving || testing}
+                    disabled={saving || testing || (!canKeepKey && !apiKey.trim())}
                     onClick={() => void handleSave()}
                   >
                     {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : null}

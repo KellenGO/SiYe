@@ -212,7 +212,7 @@
     "modelName": "Model name",
     "apiKey": "API key",
     "apiKeySavedHint": "Saved encrypted ({{mask}}); leave blank to keep existing key",
-    "apiKeyPlaceholder": "Enter your provider API key",
+    "apiKeyPlaceholder": "Enter the API key for this service address",
     "apiKeyDesc": "Stored encrypted on this device via Windows user credentials and never returned in plaintext.",
     "reasoningEffort": "Reasoning effort (for reasoning models)",
     "reasoningDefault": "Provider default",
