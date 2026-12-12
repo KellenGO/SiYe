@@ -23,6 +23,8 @@
 
 ## 关键决定
 
+- `api/services/ai_mode.py` 的 `_format_material_context` 为主节选之外的图片文字、画面解读、字幕或章节保留 `media_excerpts`。可在 `webui/src/components/ai/AiSources.tsx` 的 `SourceExcerpt` 中展开资料行或打开引用详情核对，内容来自本轮送入模型的文字。旧记录不会据此重新访问平台。
+
 - 「设置 → AI 模型 → 编辑 → 图片理解」按配置启用，默认关闭。更换服务地址或模型后需重新开启，调整推理强度不影响开关。开启后，`api/services/ai_mode.py` 的 `_describe_images` 用当前兼容图片输入的模型，集中解读最多三篇小红书或抖音图集的前两张缩略图。只向所选服务提交本轮问题、图片编号和缩略图，可能额外计费，20 秒超时或不支持时退回文字资料。连接测试只检查文字请求。图像描述是模型推断，按原图编号与 OCR 文字分开保存，可用于后续追问。详见[本机图片处理](image-ocr.md)。
 
 - `api/services/reading_browser.py` 的 `douyin_page_detail` 在 AI 读取时把 `libs/reading_douyin_captions.js` 注入页面状态和响应采集两条路径，保留匹配原帖的字幕地址和章节。支持平台提供的 JSON、SRT 和 WebVTT 字幕。每分集最多尝试三个不同地址，B 站最多读取前 20 个分集，优先中文，有缺集会标注。字幕带时间点和可用的分集号，未获取字幕时只把章节当作目录。无原生字幕时不下载整段视频或自动转写音频。

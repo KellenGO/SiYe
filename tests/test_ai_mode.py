@@ -250,6 +250,23 @@ def test_long_material_keeps_opening_and_late_feedback_without_displacing_replie
     assert "半年后更新" in evidence["excerpt"] and evidence["excerpt"] in context
 
 
+def test_media_excerpts_stay_in_context_and_retain_late_image_number():
+    evidence = _format_material_context({}, {
+        "body": {"text": "实测清洗滤网要拆开滚筒。"},
+        "ocr": {"entries": [{"state": "ok", "image": 1, "text": "介绍产品" * 600},
+                            {"state": "ok", "image": 7, "text": "操作说明" * 800 + "滤网不能浸泡。"}]},
+        "vision": {7: "图示有两个卡扣"},
+        "subtitles": {"entries": [{"text": "在水龙头下冲洗", "part": 2, "start": 70}]},
+    }, "清洗滤网要拆开滚筒吗")
+    context = evidence["context_text"]
+    assert len(context) <= MAX_SOURCE_CONTEXT_CHARS and "图7: …" in context
+    assert evidence["excerpt_section"] == "body"
+    assert "滤网不能浸泡" in evidence["media_excerpts"]["ocr"]
+    assert "[P2 01:10]" in evidence["media_excerpts"]["subtitles"]
+    assert "图7: 图示有两个卡扣" in evidence["media_excerpts"]["vision"]
+    assert all(text in context for text in evidence["media_excerpts"].values())
+
+
 def test_material_preview_uses_a_contiguous_match_or_keeps_the_start():
     middle = "开场白" * 1100 + "维修记录在这里" + "片尾" * 1700
     evidence = _format_material_context({}, {

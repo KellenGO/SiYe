@@ -43,6 +43,7 @@ def conversation():
         sources.append({**result, "result": result, "ref": f"S{index}", "read_sections": ["body"]})
     sources[0]["result"]["cover_url"] = None  # Older snapshot with the cover on the source only.
     sources[0].update(read_sections=["body", "vision", "comments"], excerpt_section="body", comment_count=8,
+                      media_excerpts={"vision": "图2: 折叠后的车把向外突出。"},
                       excerpt="到站后要扛两层楼，折起来容易，但每天上下楼还是得看重量。",
                       comment_reply_indexes=[1, 3, 6],
                       comment_previews=["我们站早高峰不能带车，买之前最好先问一下。", "我这边装袋后能进站，各站规定可能不同。",
@@ -170,6 +171,7 @@ def main():
                 posters.first.press("Enter")
                 expect(page.get_by_role("dialog")).to_contain_text("早高峰不能带车")
                 expect(page.locator(".ai-source-preview")).to_contain_text("模型读图")
+                expect(page.locator(".ai-source-preview .ai-media-excerpt")).to_contain_text("图2: 折叠后的车把")
                 page.keyboard.press("Escape")
                 expect(posters.first).to_be_focused()
                 page.locator(".ai-evidence-list").evaluate("el => el.scrollTop = el.scrollHeight")
@@ -200,6 +202,7 @@ def main():
                 rows.locator("button[aria-expanded=false]").click()
                 expect(page.locator(".ai-source-row blockquote:visible")).to_have_count(2)
                 expect(page.locator(".ai-source-row .ai-excerpt-type")).to_contain_text("正文节选")
+                expect(page.locator(".ai-source-row .ai-media-excerpt")).to_contain_text("模型读图节选")
                 replies = page.locator(".ai-source-row .ai-comment-reply")
                 expect(replies.first).to_contain_text("装袋后能进站")
                 page.screenshot(path=OUTPUT / f"sources-{width}.png")

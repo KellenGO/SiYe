@@ -63,6 +63,7 @@ export interface AiSource {
   read_sections?: string[];
   excerpt?: string;
   excerpt_section?: string | null;
+  media_excerpts?: Record<string, string>;
   comment_count?: number;
   comment_previews?: string[];
   comment_reply_indexes?: number[];

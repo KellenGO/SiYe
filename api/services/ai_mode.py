@@ -381,7 +381,7 @@ def _discussion_rows(entries: List[Dict[str, Any]], question: str, queries: List
     return [row for thread in sorted(threads.values(), key=relevance, reverse=True) for row in thread]
 
 
-def _section_passage(text: str, limit: int, terms: List[str]) -> Tuple[str, str, int]:
+def _section_passage(text: str, limit: int, terms: List[str], *, media: bool = False) -> Tuple[str, str, int]:
     """Keep the opening and the strongest matching passage, marking any gap."""
     opening = min(360, limit // 3)
     width = min(180, limit - opening - 3)
@@ -400,12 +400,29 @@ def _section_passage(text: str, limit: int, terms: List[str]) -> Tuple[str, str,
             if start + width >= len(text):
                 break
     preview = text[offset:offset + width].strip()
+    if media and offset:
+        # Include the cue or page number if this window starts in the middle of a short row.
+        line_start = text.rfind("\n", 0, offset) + 1
+        if offset - line_start <= 80:
+            preview = text[line_start:offset + width].strip()
     if offset + width <= limit:
         return text[:limit], preview, score
     gap = "\n…\n"
     space = limit - opening - len(gap)
     start = min(len(text) - space, offset - (space - width) // 2)
-    return text[:opening].rstrip() + gap + text[start:start + space].strip(), preview, score
+    prefix = ""
+    if media and start and text[start - 1] != "\n":
+        # A long image may have its page label thousands of characters before the hit.
+        markers = re.finditer(r"^(?:图\d{1,3}: |\[(?:P\d+ )?\d{2,}:\d{2}\] )", text, re.M)
+        for match in markers:
+            if match.start() > start:
+                break
+            if start < match.end():
+                start, prefix = match.start(), ""
+                break
+            prefix = match[0] + "…"
+        opening = max(0, opening - len(prefix))
+    return text[:opening].rstrip() + gap + prefix + text[start:start + space].strip(), preview, score
 
 
 def _time_label(row: dict, *, chapter: bool = False) -> str:
@@ -492,9 +509,10 @@ def _format_material_context(
     specific, general = _extract_query_terms(question, queries or [])
     terms = list(dict.fromkeys(specific + general))
     excerpts = {}
+    media = {"ocr", "vision", "subtitles", "chapters"}
     for index, key in enumerate(other):
         limit = min(limits[key], budget // (len(other) - index))
-        sections[key], preview, score = _section_passage(sections[key], limit, terms)
+        sections[key], preview, score = _section_passage(sections[key], limit, terms, media=key in media)
         excerpts[key] = (preview, score)
         budget -= len(sections[key])
     best = max((k for k in sections if k in excerpts), key=lambda k: excerpts[k][1], default=None)
@@ -507,6 +525,7 @@ def _format_material_context(
         "comment_reply_indexes": reply_indexes,
         "excerpt": excerpts[best][0] if best else "",
         "excerpt_section": best,
+        "media_excerpts": {k: preview for k, (preview, _) in excerpts.items() if k in media and k != best},
     }
 
 

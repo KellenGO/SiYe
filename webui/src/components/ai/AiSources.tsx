@@ -13,7 +13,8 @@ function SourceExcerpt({ source, showText = true }: { source: AiSource; showText
   const { t } = useTranslation();
   const sections = source.read_sections || [];
   const primary = source.excerpt_section;
-  const labels = sections.filter((key) => key !== primary).map((key) => t(`ai.section.${key}`));
+  const media = Object.entries(source.media_excerpts ?? {}).filter(([key, text]) => sections.includes(key) && text);
+  const labels = sections.filter((key) => key !== primary && !source.media_excerpts?.[key]).map((key) => t(`ai.section.${key}`));
   if (primary && (primary !== "snippet" || sections.length)) {
     labels.unshift(t("ai.excerptLabel", { kind: t(`ai.section.${primary}`) }));
   }
@@ -32,6 +33,12 @@ function SourceExcerpt({ source, showText = true }: { source: AiSource; showText
     <div className="ai-excerpt">
       <div className="ai-excerpt-type">{labels.join(" · ") || t("ai.snippetOnly")}</div>
       {showText && source.excerpt && <p>{source.excerpt}</p>}
+      {media.map(([key, text]) => (
+        <p key={key} className="ai-media-excerpt">
+          <span className="text-[var(--siye-brand-ink)]">{t("ai.excerptLabel", { kind: t(`ai.section.${key}`) })}</span>
+          {" "}{text}
+        </p>
+      ))}
       {comments.slice(0, 2)}
       {comments.length > 2 && (
         <details className="ai-more-comments">
@@ -76,7 +83,8 @@ function SourceRow({ source, onSelect }: { source: AiSource; onSelect: (source: 
         onOpenDetails={() => onSelect(source)}
         detailsExpanded={expanded}
         onExpandedChange={setExpanded}
-        expandedContent={source.comment_previews?.length ? <SourceExcerpt source={source} showText={false} /> : null}
+        expandedContent={source.comment_previews?.length || Object.keys(source.media_excerpts ?? {}).length
+          ? <SourceExcerpt source={source} showText={false} /> : null}
       />
     </div>
   );
