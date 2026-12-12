@@ -57,6 +57,16 @@ test("extractCitedRefs returns deduplicated citation refs in order of appearance
   assert.deepEqual(extractCitedRefs("结论[S2]，补充[S1, S2]，结尾[S3、S1]"), ["S2", "S1", "S3"]);
 });
 
+test("only visible citation badges count as sources, including table cells and lists", () => {
+  const answer = [
+    "示例 `[S9]` 和 [S8](https://example.org)",
+    "- **实测[S2]**",
+    "| 方案 | 依据 |", "| --- | --- |", "| A | [S1,S2] |",
+    "```", "[S3]", "```",
+  ].join("\n");
+  assert.deepEqual(extractCitedRefs(answer), ["S2", "S1"]);
+});
+
 test("parseMarkdownBlocks parses GFM tables without blank separator, alignments, and inline formatting", () => {
   const md = [
     "推荐清单如下：",

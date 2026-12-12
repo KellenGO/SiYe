@@ -270,15 +270,18 @@ export function parseMarkdownBlocks(markdown: string): MarkdownBlock[] {
 
 export function extractCitedRefs(markdown: string): string[] {
   const seen = new Set<string>();
-  const ordered: string[] = [];
-  for (const match of (markdown || "").matchAll(CITE_GROUP_RE)) {
-    const refs = match[1].split(/\s*[,，、]\s*/).filter(Boolean);
-    for (const ref of refs) {
-      if (!seen.has(ref)) {
-        seen.add(ref);
-        ordered.push(ref);
-      }
+  const collect = (tokens: InlineToken[]) => {
+    for (const token of tokens) {
+      if (token.type === "cite") seen.add(token.ref);
+    }
+  };
+  for (const block of parseMarkdownBlocks(markdown)) {
+    if ("inlines" in block) collect(block.inlines);
+    if (block.type === "list") block.items.forEach(collect);
+    if (block.type === "table") {
+      block.headers.forEach(collect);
+      for (const row of block.rows) row.forEach(collect);
     }
   }
-  return ordered;
+  return [...seen];
 }

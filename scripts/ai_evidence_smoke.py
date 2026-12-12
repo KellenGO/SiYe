@@ -1,0 +1,144 @@
+"""Exercise the built AI page with isolated local fixtures, without a key or platform calls."""
+
+import threading
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from playwright.sync_api import expect, sync_playwright
+
+
+ROOT = Path(__file__).resolve().parents[1]
+OUTPUT = ROOT / "build" / "retrieval-preview"
+
+
+class QuietHandler(SimpleHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+
+def conversation():
+    question = "通勤骑行 8 公里，折叠车还是平把公路车？"
+    sources = []
+    for index, (platform, title, author) in enumerate([
+        ("xhs", "带折叠车坐地铁的第三个月", "岛上骑行"),
+        ("zhihu", "每天通勤十六公里，怎样选车？", "山路以北"),
+        ("bilibili", "通勤车半年使用记录", "游鱼"),
+    ], 1):
+        result = {"platform": platform, "content_id": str(index), "title": title, "author": author,
+                  "url": f"https://example.org/post/{index}", "content_type": "note",
+                  "published_at": "2026-10-12", "snippet": "骑行体验", "metrics": {"comment_count": 999}}
+        sources.append({**result, "result": result, "ref": f"S{index}", "read_sections": ["body"]})
+    sources[0].update(read_sections=["body", "comments"], comment_count=8,
+                      excerpt="到站后要扛两层楼，折起来容易，但每天上下楼还是得看重量。",
+                      comment_previews=["我们站早高峰不能带车，买之前最好先问一下。", "车把折叠后推着走不太稳。"])
+    sources[1].update(excerpt="全程骑行的话，红灯多的路口起步、刹车的手感更重要。")
+    sources[2].update(read_sections=[])
+    turn = {
+        "id": "turn1", "question": question, "platforms": ["xhs", "douyin", "bilibili", "zhihu"],
+        "status": "completed", "queries": ["8公里 骑行通勤", "折叠车 地铁接驳"],
+        "source_refs": ["S1", "S2", "S3"],
+        "steps": [{"key": "search", "label": "搜索勾选的平台", "status": "completed", "detail": "已完成"}],
+        "answer": ("如果全程骑，优先试**平把公路车** [S2]。需要带车坐地铁、上楼或放进工位，再考虑折叠车 [S1]。\n\n"
+                   "## 先看每天最麻烦的那一段\n\n"
+                   "- **需要换乘**。先确认早高峰能不能带车进站，再试试能不能单手拎上两层楼 [S1]。\n"
+                   "- **全程骑行**。带着平时的背包试骑一段，留意频繁起步和刹车时手腕是否舒服 [S2]。"),
+        "followups": ["怎么试出一辆车适不适合自己？", "上下楼多，折叠车该看哪些细节？"],
+    }
+    return {"id": "cycling", "title": question, "platforms": turn["platforms"], "turn_count": 1,
+            "sources": sources, "turns": [turn]}
+
+
+def main():
+    OUTPUT.mkdir(exist_ok=True, parents=True)
+    server = ThreadingHTTPServer(("127.0.0.1", 0), partial(QuietHandler, directory=str(ROOT / "webui/dist")))
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    origin = f"http://127.0.0.1:{server.server_port}"
+    conv = conversation()
+    fixtures = {
+        "/api/health": {"status": "ok", "environment_status": "ok"},
+        "/api/ai/config": {"configured": True, "model": "demo-model", "profiles": [
+            {"id": "local", "name": "Demo", "model": "demo-model", "is_active": True, "reasoning_effort": ""}
+        ]},
+        "/api/ai/conversations": {"items": [conv]},
+        "/api/ai/conversations/cycling": conv,
+        "/api/ai/runs": {"items": []},
+        "/api/library/items": {"items": []},
+        "/api/library/collections": {"collections": []},
+        "/api/search/accounts": {"accounts": []},
+    }
+
+    def respond(route):
+        url = route.request.url
+        if not url.startswith(origin + "/"):
+            return route.abort()
+        path = urlsplit(url).path
+        if path in fixtures:
+            return route.fulfill(json=fixtures[path])
+        if path.startswith("/api/"):
+            return route.fulfill(status=404, json={"detail": "mock unavailable"})
+        return route.continue_()
+
+    try:
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(channel="msedge", headless=True)
+            for width, height, theme in [(1366, 900, "light"), (390, 844, "dark"), (320, 680, "light")]:
+                context = browser.new_context(viewport={"width": width, "height": height}, reduced_motion="reduce")
+                context.route("**/*", respond)
+                context.add_init_script(
+                    "localStorage.setItem('mediacrawler_license_accepted','true');"
+                    "localStorage.setItem('siye_onboarding_preference_v1','completed');"
+                    f"localStorage.setItem('mediacrawler_theme','{theme}');"
+                    "navigator.clipboard.writeText = async text => { window.copiedAnswer = text; };"
+                )
+                errors = []
+                page = context.new_page()
+                page.on("pageerror", lambda error: errors.append(str(error)))
+                page.goto(f"{origin}/#/ai/cycling")
+                toggle = page.locator(".ai-evidence-toggle")
+                expect(toggle).to_contain_text("8 条评论")
+                expect(toggle).not_to_contain_text("999")
+                expect(page.locator(".ai-cite-badge")).to_have_count(4)
+                page.screenshot(path=OUTPUT / f"answer-{width}.png")
+                toggle.click()
+                page.get_by_role("button", name="已引用 2").click()
+                expect(page.locator(".ai-source-row")).to_have_count(2)
+                expect(page.locator(".ai-source-ref").first).to_have_text("S2")
+                page.get_by_role("button", name="有讨论 1").click()
+                expect(page.locator(".ai-source-row")).to_have_count(1)
+                expect(page.locator(".ai-source-row blockquote")).to_have_count(2)
+                page.screenshot(path=OUTPUT / f"sources-{width}.png")
+                assert page.evaluate("""() => ['.ai-chat-scroll', '.ai-composer', '.ai-evidence-list'].every(sel => {
+                  const element = document.querySelector(sel);
+                  return element.scrollWidth <= element.clientWidth + 1;
+                })""")
+                toggle.click()
+                citation = page.locator(".ai-cite-badge").nth(1)
+                citation.click()
+                expect(page.get_by_role("dialog")).to_contain_text("早高峰不能带车")
+                page.keyboard.press("Escape")
+                expect(citation).to_be_focused()
+                page.get_by_role("button", name="复制回答").click()
+                page.wait_for_function("window.copiedAnswer")
+                links = page.evaluate("window.copiedAnswer")
+                assert links.index("/post/2") < links.index("/post/1") and "/post/3" not in links
+                if width == 320:
+                    conv["turns"][0].update(source_refs=["S3"], answer="只查到标题 [S1]")
+                    page.reload()
+                    expect(page.locator(".ai-evidence")).to_contain_text("只有搜索摘要")
+                    expect(page.locator(".ai-evidence")).to_contain_text("未匹配本轮资料")
+                    expect(page.locator(".ai-cite-badge")).to_have_count(0)
+                    expect(page.locator(".ai-composer-platforms")).to_have_css("flex-wrap", "wrap")
+                    assert page.locator(".ai-composer-platforms").evaluate("el => el.clientHeight < 45")
+                assert not errors, errors
+                context.close()
+            browser.close()
+    finally:
+        server.shutdown()
+        server.server_close()
+    print("AI evidence checks passed")
+
+
+if __name__ == "__main__":
+    main()

@@ -17,10 +17,13 @@
 | 前端接口与流式订阅、Markdown 引用解析 | `webui/src/lib/aiApi.ts`、`webui/src/lib/aiMarkdown.ts`、`webui/src/hooks/useAiMode.ts` |
 | 首页搜索框右侧「AI 模式」入口 | `webui/src/components/search/SearchBar.tsx`、`webui/src/components/search/SearchPage.tsx` |
 | 全页 AI 对话、过程时间线、来源抽屉与历史栏 | `webui/src/components/ai/AiModePage.tsx`、`webui/src/components/ai/AiAnswerView.tsx`、`webui/src/components/ai/AiComposerModelMenu.tsx` |
+| 本轮资料、评论节选、引用核对 | `webui/src/components/ai/AiSources.tsx`（`AiSources`、`AiSourcePreview`）、`webui/src/lib/aiMarkdown.ts`（`extractCitedRefs`） |
 | 设置页 AI 模型配置 | `webui/src/components/accounts/AiSettings.tsx`、`webui/src/components/accounts/AccountsPage.tsx` |
 | 旧问答与空间笔记导出 | `scripts/export_legacy_research.py`（`export_legacy_research`） |
 
 ## 关键决定
+
+- 回答上方按本轮实际资料列出平台，展开可切换全部、已引用、有讨论。评论数是纳入的评论和回复条数，旧记录没有统计时不推算。点击正文引用或资料标题打开原帖详情，保留收藏操作。资料和评论为生成时的节选，不表示模型的每句话都得到验证。仅有摘要、没有引用或编号不匹配时提示核对。复制只附正文中确实标注且可匹配的链接，代码示例内的编号不算引用。
 
 - `api/services/ai_mode.py` 的 `_format_material_context` 在每条 4600 字符的材料中先为评论保留最多 1800 字符，再按剩余空间分配正文、图片文字和字幕。由 `_discussion_rows` 在本次取回的前 25 条中按问题相关性与内容长度排列讨论，回复跟随主评论，去掉空白和重复。只计入模型实际收到的评论与回复，最多附两条主评论节选供本机核对。搜索摘要单独标明，不能据此判断看过完整原帖。回答提示词要求标注个例、分歧和材料局限，程序不验证发帖人身份。
 
@@ -43,6 +46,8 @@
 - **多会话并发运行**：同一会话同一时间只允许运行一个任务（防同对话并发），最多支持 4 个不同会话同时问答；平台检索与深读通道按阶段安全排队，问题拆解与模型流式生成完全并行，可随时切回任意进行中的会话查看。
 
 ## 测试怎么跑
+
+- 构建后运行 `.venv/Scripts/python.exe scripts/ai_evidence_smoke.py`，使用独立 Edge 实例和本机模拟数据检验来源、筛选、引用抽屉、复制和窄屏。
 
 - 后端：`.venv/Scripts/python.exe -m pytest tests/test_ai_mode.py tests/test_local_origin_guard.py tests/test_webui_ui_contract.py tests/test_docs_wiki.py --basetemp=.tmp_pytest_aimode/ai`
 - 前端：`webui/` 目录执行 `npm run test:search`、`npm run lint`、`npm run build`。

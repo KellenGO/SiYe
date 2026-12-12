@@ -59,6 +59,9 @@ export interface AiSource {
   cover_url?: string | null;
   metrics?: Record<string, number>;
   read_sections?: string[];
+  excerpt?: string;
+  comment_count?: number;
+  comment_previews?: string[];
   result: UnifiedSearchResult;
 }
 

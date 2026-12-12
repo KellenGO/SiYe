@@ -17,8 +17,9 @@ import { useZhihuAnswers } from "@/hooks/useZhihuAnswers";
 const METRIC_ICONS: Record<string, LucideIcon> = { view_count: Play, like_count: Heart, coin_count: Coins,
   comment_count: MessageCircle, collect_count: Bookmark, share_count: Share2 };
 
-export function LocalContentDrawer({ result, library, onClose, fallbackFocus, savedView = false, fetchedAt = {}, onDelete, renderExtraActions }: {
+export function LocalContentDrawer({ result, library, onClose, fallbackFocus, savedView = false, fetchedAt = {}, onDelete, renderExtraActions, preview }: {
   result: UnifiedSearchResult;
+  preview?: ReactNode;
   library?: BookmarkLibrary;
   savedView?: boolean;
   fetchedAt?: Partial<Record<PlatformSlug, string | null>>;
@@ -160,6 +161,7 @@ export function LocalContentDrawer({ result, library, onClose, fallbackFocus, sa
         <button ref={closeButton} type="button" className="btn small" aria-label="关闭内容详情" disabled={saving} onClick={requestClose}><X aria-hidden="true" />关闭</button>
       </div></div>
       <div className="local-content-drawer-body">
+        {preview}
         {isQuestion && <section className="zhihu-question-heading">
           <p className="local-content-detail-source">知乎 · 问题</p><h3>{result.question!.title}</h3>
           <p className="local-content-detail-meta">已加载 {sources.length} 条回答 · 按已获取回答的赞数排序</p>

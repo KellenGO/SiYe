@@ -27,7 +27,9 @@ import { useAiConfig, useAiMode } from "@/hooks/useAiMode";
 import type { AiSource, AiStep, AiTurn } from "@/lib/aiApi";
 import { PLATFORM_SLUGS } from "@/lib/platformMeta";
 import { readPlatformPref, writePlatformPref } from "@/lib/searchExperience";
-import { PLATFORM_COLORS, PLATFORM_LABELS, type PlatformSlug, type UnifiedSearchResult } from "@/types/search";
+import { PLATFORM_COLORS, PLATFORM_LABELS, type PlatformSlug } from "@/types/search";
+import { AiSources, AiSourcePreview } from "./AiSources";
+import { extractCitedRefs } from "@/lib/aiMarkdown";
 import { AiAnswerView } from "./AiAnswerView";
 import { AiComposerModelMenu } from "./AiComposerModelMenu";
 
@@ -53,31 +55,16 @@ const STARTER_PROMPTS = [
   "新手学剪辑选剪映还是达芬奇？大家实际用下来差别大吗？",
 ];
 
-const SECTION_LABELS: Record<string, string> = {
-  body: "正文",
-  comments: "热评",
-  subtitles: "字幕",
-  chapters: "章节",
-  ocr: "图文字",
-};
-
-function formatCompactCount(value?: number): string | null {
-  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) return null;
-  if (value >= 10000) return `${(value / 10000).toFixed(1).replace(/\.0$/, "")}w`;
-  return String(value);
-}
-
 function StepTimeline({
   steps,
   queries,
   turnStatus,
-  sourceCount,
 }: {
   steps: AiStep[];
   queries: string[];
   turnStatus: AiTurn["status"];
-  sourceCount: number;
 }) {
+  const { t } = useTranslation();
   const hasRunning = turnStatus === "running" || steps.some((s) => s.status === "running");
   const isFailed = turnStatus === "failed" || steps.some((s) => s.status === "failed");
   const isCancelled = turnStatus === "cancelled";
@@ -99,16 +86,15 @@ function StepTimeline({
   if (hasRunning) {
     summaryText = `${activeStep.label}${activeStep.detail ? ` · ${activeStep.detail}` : ""}`;
   } else if (isFailed) {
-    summaryText = `处理中断：${failedStep?.label || "遇到问题"}`;
+    summaryText = t("ai.interrupted", { step: failedStep?.label || activeStep.label });
   } else if (isCancelled) {
-    summaryText = "已停止本轮生成";
+    summaryText = t("ai.cancelledNotice");
   } else {
-    const base = sourceCount > 0 ? `已查阅 ${sourceCount} 篇四平台资料` : "已基于当前上下文整理";
-    summaryText = `${base}${queries.length > 0 ? `（${queries.join(" / ")}）` : ""}`;
+    summaryText = queries.length ? t("ai.searchTerms", { terms: queries.join(" / ") }) : t("ai.reused");
   }
 
   return (
-    <div className={`ai-process-card ${isFailed ? "is-failed" : ""}`}>
+    <div className={`ai-process-card ${isFailed ? "is-failed" : ""} ${turnStatus === "completed" ? "is-completed" : ""}`}>
       <button
         type="button"
         className="ai-process-toggle"
@@ -185,7 +171,7 @@ export function AiModePage({
   });
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
-  const [drawerResult, setDrawerResult] = useState<UnifiedSearchResult | null>(null);
+  const [drawerSource, setDrawerSource] = useState<AiSource | null>(null);
   const drawerFallbackFocus = useRef<HTMLDivElement>(null);
   const chatEndRef = useRef<HTMLDivElement>(null);
   const composerInputRef = useRef<HTMLTextAreaElement>(null);
@@ -271,13 +257,16 @@ export function AiModePage({
   );
 
   const handleCopyAnswer = useCallback(async (turn: AiTurn, sources: AiSource[]) => {
-    const usedRefs = new Set(turn.source_refs || []);
-    const refs = sources.filter((s) => !usedRefs.size || usedRefs.has(s.ref));
+    const byRef = new Map(sources.map((s) => [s.ref, s]));
+    const cited = extractCitedRefs(turn.answer);
+    const refs = cited.flatMap((ref) => byRef.get(ref) ?? []);
+    const missing = cited.filter((ref) => !byRef.has(ref));
+    const note = missing.length ? t("ai.unknownRefs", { refs: missing.join(", ") }) : !refs.length ? t("ai.noCitations") : "";
     const refsText = refs.length
-      ? "\n\n参考来源：\n" + refs.map((s) => `[${s.ref}] ${s.title} (${PLATFORM_LABELS[s.platform] || s.platform}) ${s.url}`).join("\n")
+      ? `\n\n${t("ai.citedLinks")}\n` + refs.map((s) => `[${s.ref}] ${s.title} (${PLATFORM_LABELS[s.platform] || s.platform}) ${s.url}`).join("\n")
       : "";
     try {
-      await navigator.clipboard.writeText(`${turn.answer}${refsText}`);
+      await navigator.clipboard.writeText(`${turn.answer}${note ? `\n\n${note}` : ""}${refsText}`);
       toast.success(t("ai.copied"));
     } catch {
       toast.error(t("ai.copyFailed"));
@@ -355,12 +344,13 @@ export function AiModePage({
         onCancel={() => setDeleteTarget(null)}
       />
 
-      {drawerResult && (
+      {drawerSource && (
         <LocalContentDrawer
-          result={drawerResult}
+          result={drawerSource.result}
+          preview={<AiSourcePreview source={drawerSource} />}
           library={library}
           fallbackFocus={drawerFallbackFocus}
-          onClose={() => setDrawerResult(null)}
+          onClose={() => setDrawerSource(null)}
         />
       )}
 
@@ -595,67 +585,10 @@ export function AiModePage({
                         steps={turn.steps || []}
                         queries={turn.queries || []}
                         turnStatus={turn.status}
-                        sourceCount={turnSources.length}
                       />
 
-                      {turnSources.length > 0 && (
-                        <div className="ai-sources-strip" aria-label={t("ai.sourcesLabel")}>
-                          {turnSources.map((src) => {
-                            const likes = formatCompactCount(src.metrics?.like_count);
-                            const comments = formatCompactCount(src.metrics?.comment_count);
-                            const sections = (src.read_sections || [])
-                              .map((sec) => SECTION_LABELS[sec])
-                              .filter(Boolean)
-                              .slice(0, 3);
-                            return (
-                              <button
-                                key={src.ref}
-                                type="button"
-                                className="ai-source-card"
-                                onClick={() => setDrawerResult(src.result)}
-                              >
-                                <div className="ai-source-card-top">
-                                  <span className="ai-source-ref">{src.ref}</span>
-                                  <span className="ai-source-platform">
-                                    <i style={{ backgroundColor: PLATFORM_COLORS[src.platform] || "#4ca4dc" }} />
-                                    {PLATFORM_LABELS[src.platform] || src.platform}
-                                  </span>
-                                </div>
-                                <div className="ai-source-card-body">
-                                  {src.cover_url && (
-                                    <img
-                                      src={src.cover_url}
-                                      alt=""
-                                      loading="lazy"
-                                      className="ai-source-thumb"
-                                      onError={(e) => {
-                                        e.currentTarget.style.display = "none";
-                                      }}
-                                    />
-                                  )}
-                                  <div className="ai-source-card-title">{src.title || "查看原帖"}</div>
-                                </div>
-                                {sections.length > 0 && (
-                                  <div className="ai-source-tags">
-                                    {sections.map((label) => (
-                                      <span key={label} className="ai-source-tag">{label}</span>
-                                    ))}
-                                  </div>
-                                )}
-                                <div className="ai-source-card-meta">
-                                  <span className="truncate">{src.author || "作者"}</span>
-                                  {(likes || comments) && (
-                                    <span>
-                                      {likes ? `赞 ${likes}` : ""}
-                                      {likes && comments ? " · " : ""}
-                                      {comments ? `评 ${comments}` : ""}
-                                    </span>
-                                  )}
-                                </div>
-                              </button>
-                            );
-                          })}
-                        </div>
+                      {(turnSources.length > 0 || turn.answer) && (
+                        <AiSources sources={turnSources} answer={turn.answer} completed={turn.status === "completed"} onSelect={setDrawerSource} />
                       )}
 
                       {turn.answer ? (
@@ -663,7 +596,7 @@ export function AiModePage({
                           content={turn.answer}
                           sources={turnSources}
                           streaming={turnStreaming}
-                          onSelectSource={(src) => setDrawerResult(src.result)}
+                          onSelectSource={setDrawerSource}
                         />
                       ) : turnStreaming ? (
                         <div className="ai-thinking-line">
