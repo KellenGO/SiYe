@@ -489,7 +489,7 @@ async def test_douyin_broken_captions_keep_chapters_and_limit_requests(monkeypat
     })
     assert len(fetched) == 3 and result["state"] == "failed"
     evidence = _format_material_context({}, {"subtitles": result})
-    assert evidence["read_sections"] == ["chapters"] and "[00:03] 对比" in evidence["context_text"]
+    assert evidence["read_sections"] == ["chapters"] and "00:03 对比" in evidence["context_text"]
     assert "private" not in str(result)
     await collector.close()
 

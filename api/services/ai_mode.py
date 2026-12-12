@@ -395,7 +395,7 @@ def _section_passage(text: str, limit: int, terms: List[str]) -> Tuple[str, str,
     return text[:opening].rstrip() + gap + text[start:start + space].strip(), preview, score
 
 
-def _time_label(row: dict) -> str:
+def _time_label(row: dict, *, chapter: bool = False) -> str:
     if "start" not in row:
         return ""
     try:
@@ -403,7 +403,8 @@ def _time_label(row: dict) -> str:
         part = f"P{int(row['part'])} " if row.get("part") else ""
     except (ValueError, TypeError, OverflowError):
         return ""
-    return f"[{part}{seconds // 60:02d}:{seconds % 60:02d}] "
+    stamp = f"{part}{seconds // 60:02d}:{seconds % 60:02d}"
+    return f"{stamp} " if chapter else f"[{stamp}] "
 
 
 def _format_material_context(
@@ -444,7 +445,7 @@ def _format_material_context(
         for chapter in chapters[:20]:
             title = str(chapter.get("title") or "").strip()
             if title:
-                ch_lines.append(f"- {_time_label(chapter)}{title}")
+                ch_lines.append(f"- {_time_label(chapter, chapter=True)}{title}")
         if ch_lines:
             sections["chapters"] = "\n".join(ch_lines)
 
