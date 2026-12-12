@@ -38,6 +38,8 @@
 
 ## 测试怎么跑
 
+- `scripts/exe_clean_room_smoke.py` 的 `run_web_smoke` 在临时数据目录检查内建 AI 配置、历史搜索与运行列表为空，旧插件接口应返回 404。无需模型 Key 或真实平台账号。
+
 候选构建可加 `scripts/build_exe.ps1` 的 `-OutputDir build/<候选名>/dist`，避免覆盖日常使用目录；便携包与安装器一并输出到该目录。
 - 静态契约：`tests/test_installer_contract.py`、`tests/test_docs_wiki.py`。
 - 构建：`powershell -ExecutionPolicy Bypass -File scripts/build_installer.ps1 -PythonPath .venv/Scripts/python.exe`。

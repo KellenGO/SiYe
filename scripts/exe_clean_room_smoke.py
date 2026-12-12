@@ -135,11 +135,17 @@ def run_web_smoke(
         if health is None:
             raise AssertionError("frozen backend did not pass /api/health")
 
-        status, body = _request(f"{base_url}/api/extensions/ai")
-        extension = json.loads(body) if status == 200 else {}
-        assert extension.get("installed") is False and extension.get("enabled") is False, "clean base package includes AI"
-        status, _ = _request(f"{base_url}/api/research/config")
-        assert status == 409, "AI service accessible without enabled extension"
+        status, body = _request(f"{base_url}/api/ai/config")
+        assert status == 200, "built-in AI configuration unavailable"
+        config = json.loads(body)
+        assert config.get("configured") is False and config.get("has_key") is False
+        assert config.get("profiles") == [] and "api_key" not in config
+        for path in ("/api/ai/conversations", "/api/ai/conversations?q=smoke", "/api/ai/runs"):
+            status, body = _request(f"{base_url}{path}")
+            assert status == 200 and json.loads(body).get("items") == [], f"unexpected AI state at {path}"
+        for path in ("/api/extensions/ai", "/api/research/config"):
+            status, _ = _request(f"{base_url}{path}")
+            assert status == 404, f"retired AI endpoint still exposed: {path}"
 
         for path in ("/", "/accounts"):
             status, body = _request(f"{base_url}{path}")
@@ -229,6 +235,7 @@ def main() -> int:
     print("node/python-free runtime: PASS")
     print("worker protocol: PASS")
     print("web serving: PASS")
+    print("built-in AI config and empty history: PASS")
     print("managed backend graceful shutdown: PASS")
     return 0
 
