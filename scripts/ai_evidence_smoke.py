@@ -4,7 +4,7 @@ import threading
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 from playwright.sync_api import expect, sync_playwright
 
@@ -77,6 +77,10 @@ def main():
         if not url.startswith(origin + "/"):
             return route.abort()
         path = urlsplit(url).path
+        if path == "/api/ai/conversations" and urlsplit(url).query:
+            query = parse_qs(urlsplit(url).query).get("q", [""])[0]
+            match = {"turn_id": "turn1", "field": "answer", "preview": "先确认早高峰能不能带车进站"}
+            return route.fulfill(json={"items": [{**conv, "match": match}] if query == "早高峰" else []})
         if path == "/api/ai/ask":
             asks.append(route.request.post_data_json)
             if asks[-1]["question"] == "新问题":
@@ -153,6 +157,14 @@ def main():
                 page.goto(f"{origin}/#/ai/cycling")
                 expect(draft).to_have_value("上楼提车方便吗")
                 if width == 1366:
+                    history = page.locator(".ai-history-search input")
+                    history.fill("没有这条内容")
+                    expect(page.locator(".ai-history-empty")).to_contain_text("没有匹配")
+                    history.fill("早高峰")
+                    expect(page.locator(".ai-history-match")).to_contain_text("早高峰")
+                    page.locator(".ai-history-open").click()
+                    expect(page.locator('[data-turn-id="turn1"]')).to_be_focused()
+                    history.fill("")
                     page.goto(f"{origin}/#/ai")
                     draft.fill("新问题")
                     draft.press("Enter")

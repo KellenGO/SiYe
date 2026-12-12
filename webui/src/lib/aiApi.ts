@@ -82,6 +82,7 @@ export interface AiTurn {
 
 export interface AiConversationSummary {
   id: string;
+  match?: { turn_id: string; field: "question" | "answer"; preview: string };
   title: string;
   platforms: PlatformSlug[];
   turn_count: number;

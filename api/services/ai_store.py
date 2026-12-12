@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 import threading
+import unicodedata
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -24,6 +25,27 @@ def _valid_conv_id(conv_id: str) -> str:
     if not _VALID_ID_RE.fullmatch(value):
         raise ValueError("无效的对话编号")
     return value
+
+
+def _search_text(value: str) -> str:
+    return " ".join(unicodedata.normalize("NFKC", value).split())
+
+
+def _turn_match(conv: Dict[str, Any], needle: str) -> Optional[Dict[str, str]]:
+    """Return a short, visible match without exposing the private material context."""
+    for turn in reversed(conv.get("turns") or []):
+        if not isinstance(turn, dict):
+            continue
+        for field in ("question", "answer"):
+            text = _search_text(str(turn.get(field) or ""))
+            index = text.lower().find(needle)
+            if index < 0:
+                continue
+            start = max(0, index - 16)
+            end = index + len(needle) + 28
+            preview = ("…" if start else "") + text[start:end] + ("…" if end < len(text) else "")
+            return {"turn_id": turn.get("id"), "field": field, "preview": preview}
+    return None
 
 
 class AiStore:
@@ -103,11 +125,24 @@ class AiStore:
     def list_conversations(self, query: str = "", limit: int = 80) -> List[Dict[str, Any]]:
         with self.lock:
             rows = self._read_index()
-            rows.sort(key=lambda row: str(row.get("updated_at") or ""), reverse=True)
-            needle = (query or "").strip().lower()
-            if needle:
-                rows = [r for r in rows if needle in str(r.get("title") or "").lower()]
-            return rows[: max(1, min(limit, 200))]
+        rows.sort(key=lambda row: str(row.get("updated_at") or ""), reverse=True)
+        count = max(1, min(limit, 200))
+        needle = _search_text(query or "").lower()
+        if not needle:
+            return rows[:count]
+        matches = []
+        for row in rows:
+            conv = self.get_conversation(row["id"])
+            if not conv:
+                continue
+            match = _turn_match(conv, needle)
+            if match:
+                matches.append({**row, "match": match})
+            elif needle in _search_text(str(row.get("title") or "")).lower():
+                matches.append(row)
+            if len(matches) >= count:
+                break
+        return matches
 
     def get_conversation(self, conv_id: str) -> Optional[Dict[str, Any]]:
         path = self._conv_path(conv_id)

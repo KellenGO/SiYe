@@ -145,6 +145,8 @@ export function AiModePage({
   const { data: config, isError: configError } = useAiConfig();
   const {
     conversations,
+    conversationsLoading,
+    conversationsFailed,
     searchQuery,
     setSearchQuery,
     activeConv,
@@ -181,6 +183,7 @@ export function AiModePage({
   const scrollRef = useRef<HTMLDivElement>(null);
   const followStream = useRef(true);
   const [showLatest, setShowLatest] = useState(false);
+  const [historyTarget, setHistoryTarget] = useState<{ conversation: string; turn: string } | null>(null);
   const composerInputRef = useRef<HTMLTextAreaElement>(null);
   const lastConsumedPromptId = useRef<number | null>(null);
 
@@ -288,6 +291,18 @@ export function AiModePage({
   useLayoutEffect(() => {
     if (activeRun && followStream.current) jumpToLatest();
   }, [activeRun, jumpToLatest]);
+
+  useLayoutEffect(() => {
+    if (!historyTarget || historyTarget.conversation !== activeConv?.id) return;
+    const target = Array.from(scrollRef.current?.querySelectorAll<HTMLElement>("[data-turn-id]") ?? [])
+      .find((item) => item.dataset.turnId === historyTarget.turn);
+    if (target) {
+      followStream.current = false;
+      target.scrollIntoView({ block: "start" });
+      target.focus({ preventScroll: true });
+    }
+    setHistoryTarget(null);
+  }, [historyTarget, activeConv]);
 
   const handleCopyAnswer = useCallback(async (turn: AiTurn, sources: AiSource[]) => {
     const byRef = new Map(sources.map((s) => [s.ref, s]));
@@ -428,6 +443,7 @@ export function AiModePage({
             <input
               type="text"
               value={searchQuery}
+              maxLength={100}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder={t("ai.searchHistory")}
               aria-label={t("ai.searchHistory")}
@@ -450,8 +466,11 @@ export function AiModePage({
           </div>
 
           <div className="ai-history-list">
-            {conversations.length === 0 ? (
-              <p className="ai-history-empty">{t("ai.noHistory")}</p>
+            {conversationsLoading || conversationsFailed || conversations.length === 0 ? (
+              <p className="ai-history-empty" role="status">
+                {t(conversationsLoading ? "action.loading" : conversationsFailed ? "ai.historyFailed"
+                  : searchQuery.trim() ? "ai.noHistoryMatch" : "ai.noHistory")}
+              </p>
             ) : (
               conversations.map((item) => {
                 const isActive = (activeConv?.id || conversationId) === item.id;
@@ -461,9 +480,18 @@ export function AiModePage({
                     <button
                       type="button"
                       className="ai-history-open"
-                      onClick={() => handlePickConversation(item.id)}
+                      onClick={() => {
+                        setHistoryTarget(item.match ? { conversation: item.id, turn: item.match.turn_id } : null);
+                        handlePickConversation(item.id);
+                      }}
                     >
                       <span className="ai-history-title" title={item.title}>{item.title}</span>
+                      {item.match && (
+                        <span className="ai-history-match">
+                          <strong>{t(item.match.field === "question" ? "ai.matchQuestion" : "ai.matchAnswer")}</strong>
+                          {item.match.preview}
+                        </span>
+                      )}
                       <span className="ai-history-meta">
                         <span className="ai-history-dots">
                           {(item.platforms || []).map((p) => (
@@ -476,7 +504,7 @@ export function AiModePage({
                             {t("ai.runningBadge")}
                           </span>
                         ) : (
-                          <span>{item.turn_count} 轮</span>
+                          <span>{t("ai.turnCount", { count: item.turn_count })}</span>
                         )}
                       </span>
                     </button>
@@ -606,7 +634,7 @@ export function AiModePage({
                 const turnSources = allSources.filter((s) => turnRefSet.has(s.ref));
 
                 return (
-                  <article key={turn.id} className="ai-turn">
+                  <article key={turn.id} className="ai-turn" tabIndex={-1} data-turn-id={turn.id}>
                     <div className="ai-user-bubble-row">
                       <div className="ai-user-bubble">
                         <p>{turn.question}</p>

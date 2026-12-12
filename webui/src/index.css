@@ -3278,6 +3278,21 @@ html.dark .search-ai-mode[data-has-query="true"] {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.ai-history-match {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  margin: 4px 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--siye-secondary);
+}
+.ai-history-match strong { margin-right: 6px; color: var(--siye-brand-ink); }
+.ai-turn[data-turn-id] { scroll-margin-top: 12px; }
+.ai-turn[data-turn-id]:focus { outline: none; }
+.ai-turn[data-turn-id]:focus .ai-user-bubble { border-color: var(--siye-brand); }
 .ai-history-meta {
   display: flex;
   align-items: center;

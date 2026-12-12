@@ -211,6 +211,25 @@ def test_followup_stream_filter_hides_trailing_marker():
 
 # ── AiStore ─────────────────────────────────────────────────────────────
 
+def test_history_search_finds_latest_visible_turn_and_keeps_index_small(tmp_path):
+    store = AiStore(tmp_path / "convs")
+    conv = store.new_conversation("通勤", ["xhs"])
+    conv["turns"] = [
+        {"id": "first", "question": "8km 骑行", "answer": "追问目标"},
+        {"id": "next", "question": "早高峰换乘？", "answer": "路线" * 1000 + "８ＫＭ  骑行" + "答" * 100},
+    ]
+    conv["sources"] = [{"context_text": "PRIVATE", "result": {"url": "https://example.org/token"}}]
+    store.save_conversation(conv)
+    match = store.list_conversations("8km 骑行")[0]["match"]
+    assert match["field"] == "answer" and match["turn_id"] == "next"
+    assert "8KM 骑行" in match["preview"] and len(match["preview"]) < 60
+    assert store.list_conversations("换乘")[0]["match"]["field"] == "question"
+    assert store.list_conversations("追问目标")[0]["match"]["turn_id"] == "first"
+    assert store.list_conversations("private") == store.list_conversations("token") == []
+    assert "match" not in store.list_conversations()[0]
+    assert "追问目标" not in store._index_path().read_text(encoding="utf-8")
+
+
 def test_ai_store_crud_and_corrupt_tolerance(tmp_path):
     store = AiStore(tmp_path / "convs")
     c1 = store.new_conversation("咖啡机怎么选", ["xhs", "zhihu"])

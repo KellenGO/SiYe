@@ -32,6 +32,11 @@ export function useAiConfig() {
 export function useAiMode(initialConvId: string | null) {
   const queryClient = useQueryClient();
   const [searchQuery, setSearchQuery] = useState("");
+  const [historyQuery, setHistoryQuery] = useState("");
+  useEffect(() => {
+    const timer = window.setTimeout(() => setHistoryQuery(searchQuery.trim()), searchQuery.trim() ? 220 : 0);
+    return () => window.clearTimeout(timer);
+  }, [searchQuery]);
   const [activeConv, setActiveConv] = useState<AiConversation | null>(null);
   const [loadingConv, setLoadingConv] = useState(false);
   const [runsByConv, setRunsByConv] = useState<Record<string, AiRunSnapshot>>({});
@@ -44,8 +49,8 @@ export function useAiMode(initialConvId: string | null) {
   const streamsRef = useRef<Map<string, AbortController>>(new Map());
 
   const conversationsQuery = useQuery({
-    queryKey: [...AI_CONVERSATIONS_QUERY_KEY, searchQuery],
-    queryFn: () => listAiConversations(searchQuery),
+    queryKey: [...AI_CONVERSATIONS_QUERY_KEY, historyQuery],
+    queryFn: () => listAiConversations(historyQuery),
     staleTime: 10_000,
   });
 
@@ -289,7 +294,8 @@ export function useAiMode(initialConvId: string | null) {
 
   return {
     conversations: conversationsQuery.data || [],
-    conversationsLoading: conversationsQuery.isLoading,
+    conversationsLoading: conversationsQuery.isLoading || historyQuery !== searchQuery.trim(),
+    conversationsFailed: conversationsQuery.isError,
     searchQuery,
     setSearchQuery,
     activeConv: activeConv?.id === initialConvId ? activeConv : null,

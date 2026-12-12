@@ -135,7 +135,7 @@ async def delete_ai_profile(profile_id: str):
 
 
 @ai_router.get("/conversations")
-async def list_ai_conversations(q: str = Query(default="", max_length=100)):
+def list_ai_conversations(q: str = Query(default="", max_length=100)):
     return {"items": ai_mode_service.store.list_conversations(query=q)}
 
 
