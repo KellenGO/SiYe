@@ -186,6 +186,45 @@ def test_material_budget_preserves_discussion_and_keeps_replies_together():
     assert evidence["excerpt"] in ctx
 
 
+def test_long_material_keeps_opening_and_late_feedback_without_displacing_replies():
+    evidence = _format_material_context({}, {
+        "body": {"text": "开箱笔记。" + "介绍参数。" * 800 + "半年后更新，清洗时必须拆下滤网。"},
+        "ocr": {"entries": [{"state": "ok", "text": "安装步骤。" * 700 + "滤网不能进洗碗机。"}]},
+        "subtitles": {"entries": [{"text": "片头。" * 900}, {"text": "清洗前要先晾凉。"}]},
+        "comments": {"entries": [{"id": "root", "text": "我买的型号能拆。"},
+                                 {"parent_id": "root", "text": "新款已经不能拆了。"}]},
+    }, "半年后清洗滤网麻烦吗？")
+    context = evidence["context_text"]
+    assert len(context) <= MAX_SOURCE_CONTEXT_CHARS
+    assert "开箱笔记。" in context and "半年后更新，清洗时必须拆下滤网。" in context
+    assert "滤网不能进洗碗机。" in context and "清洗前要先晾凉。" in context
+    assert context.count("\n…\n") == 3 and "↳ 新款已经不能拆了。" in context
+    assert "半年后更新" in evidence["excerpt"] and evidence["excerpt"] in context
+
+
+def test_material_preview_uses_a_contiguous_match_or_keeps_the_start():
+    middle = "开场白" * 1100 + "维修记录在这里" + "片尾" * 1700
+    evidence = _format_material_context({}, {
+        "body": {"text": "视频简介"},
+        "subtitles": {"entries": [{"text": middle}]},
+    }, "维修记录")
+    assert "维修记录" in evidence["excerpt"] and evidence["excerpt"] in middle
+    assert evidence["excerpt"] in evidence["context_text"]
+    assert evidence["excerpt_section"] == "subtitles"
+    unrelated = _format_material_context({}, {"body": {"text": middle}}, "重量")
+    assert unrelated["excerpt"] == middle[:180]
+    assert unrelated["context_text"] == "【正文】\n" + middle[:2400]
+
+
+def test_passage_finds_a_specific_constraint_after_a_generic_product_name():
+    evidence = _format_material_context(
+        {}, {"body": {"text": "扫地机器人开箱。" + "开机和配网。" * 1200 + "用了一年，清洗滤网要拆开滚筒。"}},
+        "我想了解这款扫地机器人用了一年以后清洗滤网费不费劲", ["扫地机器人"],
+    )
+    assert "扫地机器人开箱" in evidence["context_text"]
+    assert "清洗滤网要拆开滚筒" in evidence["excerpt"] and evidence["excerpt"] in evidence["context_text"]
+
+
 def test_empty_material_is_not_reported_as_read():
     empty = {
         "comments": {"entries": [{"text": ""}, {"text": "!!!"}]},

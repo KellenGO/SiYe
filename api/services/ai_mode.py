@@ -113,8 +113,11 @@ def _extract_query_terms(question: str, queries: List[str]) -> Tuple[List[str], 
     for chunk in re.findall(r"[\u4e00-\u9fff]{2,}", raw_cn):
         add_unique(general, chunk)
         if len(chunk) > 2:
-            for idx in range(min(len(chunk) - 1, 10)):
-                add_unique(general, chunk[idx : idx + 2])
+            # Conversational questions often put the specific constraint at the end.
+            parts = (chunk[:17], chunk[-17:]) if len(chunk) > 34 else (chunk,)
+            for part in parts:
+                for idx in range(len(part) - 1):
+                    add_unique(general, part[idx : idx + 2])
 
     return specific, general
 
@@ -228,17 +231,44 @@ def _discussion_rows(entries: List[Dict[str, Any]], question: str) -> List[Dict[
     return [row for thread in sorted(threads.values(), key=relevance, reverse=True) for row in thread]
 
 
+def _section_passage(text: str, limit: int, terms: List[str]) -> Tuple[str, str, int]:
+    """Keep the opening and the strongest matching passage, marking any gap."""
+    width = 180
+    opening = min(360, limit // 3)
+    if len(text) > limit:
+        # The opening is kept anyway. Look for details it doesn't already cover.
+        intro = text[:opening].lower()
+        terms = [term for term in terms if term not in intro]
+    offset, score = 0, 0
+    if terms:
+        for start in range(0, len(text), width // 2):
+            start = min(start, max(0, len(text) - width))
+            window = text[start:start + width].lower()
+            weight = sum(min(8, len(term)) for term in terms if term in window)
+            if weight > score:
+                offset, score = start, weight
+            if start + width >= len(text):
+                break
+    preview = text[offset:offset + width].strip()
+    if offset + width <= limit:
+        return text[:limit], preview, score
+    gap = "\n…\n"
+    space = limit - opening - len(gap)
+    start = min(len(text) - space, offset - (space - width) // 2)
+    return text[:opening].rstrip() + gap + text[start:start + space].strip(), preview, score
+
+
 def _format_material_context(
-    source: Dict[str, Any], collected: Dict[str, Any], question: str = "",
+    source: Dict[str, Any], collected: Dict[str, Any], question: str = "", queries: Optional[List[str]] = None,
 ) -> Dict[str, Any]:
     """Build the model input and its public preview from the same bounded sections."""
     sections: Dict[str, str] = {}
     body = str((collected.get("body") or {}).get("text") or "").strip()
     snippet = str(source.get("snippet") or "").strip()
     if body:
-        sections["body"] = body[:2400]
+        sections["body"] = body
     elif snippet:
-        sections["snippet"] = snippet[:500]
+        sections["snippet"] = snippet
 
     ocr_texts = [
         f"图{row.get('image', idx)}: {str(row['text']).strip()}"
@@ -246,12 +276,12 @@ def _format_material_context(
         if row.get("state") == "ok" and str(row.get("text") or "").strip()
     ]
     if ocr_texts:
-        sections["ocr"] = "\n".join(ocr_texts)[:1600]
+        sections["ocr"] = "\n".join(ocr_texts)
 
     subtitles = collected.get("subtitles") or {}
     sub_text = " ".join(str(row.get("text") or "").strip() for row in subtitles.get("entries") or []).strip()
     if sub_text:
-        sections["subtitles"] = sub_text[:1800]
+        sections["subtitles"] = sub_text
     else:
         chapters = (subtitles.get("metadata") or {}).get("chapters") or []
         ch_lines = []
@@ -261,7 +291,7 @@ def _format_material_context(
                 seconds = int(float(chapter.get("start") or 0))
                 ch_lines.append(f"- {seconds // 60:02d}:{seconds % 60:02d} {title}")
         if ch_lines:
-            sections["chapters"] = "\n".join(ch_lines)[:1000]
+            sections["chapters"] = "\n".join(ch_lines)
 
     # Reserve space for discussion before allocating the remaining budget to longer sections.
     comments = _discussion_rows((collected.get("comments") or {}).get("entries") or [], question)
@@ -286,17 +316,25 @@ def _format_material_context(
               "chapters": "视频章节", "comments": "评论节选"}
     budget = MAX_SOURCE_CONTEXT_CHARS - sum(len(labels[k]) + 5 for k in sections)
     budget -= len(sections.get("comments", ""))
-    other = sorted((k for k in sections if k != "comments"), key=lambda k: len(sections[k]))
+    limits = {"body": 2400, "snippet": 500, "ocr": 1600, "subtitles": 1800, "chapters": 1000}
+    other = sorted((k for k in sections if k != "comments"), key=lambda k: min(limits[k], len(sections[k])))
+    specific, general = _extract_query_terms(question, queries or [])
+    terms = list(dict.fromkeys(specific + general))
+    excerpts = {}
     for index, key in enumerate(other):
-        sections[key] = sections[key][:budget // (len(other) - index)]
+        limit = min(limits[key], budget // (len(other) - index))
+        sections[key], preview, score = _section_passage(sections[key], limit, terms)
+        excerpts[key] = (preview, score)
         budget -= len(sections[key])
+    best = max((k for k in sections if k in excerpts), key=lambda k: excerpts[k][1], default=None)
 
     return {
         "context_text": "\n\n".join(f"【{labels[k]}】\n{text}" for k, text in sections.items()),
         "read_sections": [k for k in sections if k != "snippet"],
         "comment_count": len(comment_lines),
         "comment_previews": previews,
-        "excerpt": next((text[:180] for k, text in sections.items() if k != "comments"), ""),
+        "excerpt": excerpts[best][0] if best else "",
+        "excerpt_section": best,
     }
 
 
@@ -1087,13 +1125,15 @@ class AiModeService:
                     nonlocal read_done
                     async with read_lock:
                         read_done += 1
-                        evidence = _format_material_context(item, collected, turn["question"])
+                        evidence = _format_material_context(item, collected, turn["question"], queries)
                         existing = next((
                             s for s in history
                             if s["platform"] == item["platform"] and str(s["content_id"]) == str(item["content_id"])
                         ), None)
-                        if existing and (existing["context_text"] == evidence["context_text"]
-                                         or not evidence["context_text"]):
+                        if existing and (not evidence["context_text"] or (
+                            existing["context_text"] == evidence["context_text"]
+                            and existing.get("excerpt") == evidence["excerpt"]
+                        )):
                             current_sources.append(existing)
                         elif evidence["context_text"]:
                             source_record = {
