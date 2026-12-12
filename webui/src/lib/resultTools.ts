@@ -6,6 +6,7 @@ export interface ResultFilters {
   days: 0 | 7 | 30;
   contentType: ContentFilter;
   query: string;
+  exclude?: string;
   discussion?: boolean;
   annotated?: boolean;
   revisited?: boolean;
@@ -84,6 +85,7 @@ export function matchesFilters(
   nowMs: number,
   queryTokens: readonly string[] = filterQueryTokens(filters.query),
   metadata?: FilterMetadata,
+  excluded: readonly string[] = filterQueryTokens(filters.exclude ?? ""),
 ): boolean {
   if (filters.days) {
     const date = Date.parse(metadata?.lastViewedAt ?? result.published_at ?? "");
@@ -93,10 +95,11 @@ export function matchesFilters(
   if (filters.annotated && !metadata?.note?.trim()) return false;
   if (filters.revisited && (metadata?.viewCount ?? 0) < 2) return false;
   if (filters.contentType !== "all" && !CONTENT_TYPE_GROUPS[filters.contentType].includes(result.content_type)) return false;
-  if (!queryTokens.length) return true;
+  if (!queryTokens.length && !excluded.length) return true;
   const haystack = normalize([result.title, result.author, result.snippet, result.question?.title,
     metadata?.note, metadata?.collections?.map((tag) => tag.name).join(" ")].filter(Boolean).join(" "));
-  return queryTokens.every((token) => haystack.includes(token));
+  return !excluded.some((token) => haystack.includes(token))
+    && queryTokens.every((token) => haystack.includes(token));
 }
 
 /** All conditions must match the same source; keep only matching versions of a group. */
@@ -108,10 +111,11 @@ export function filterResultGroups(
   const seen = new Set<string>();
   // 每个按键都会走到这里；把查询归一化提到循环外，别对每条结果重算一遍。
   const queryTokens = filterQueryTokens(filters.query);
+  const excluded = filterQueryTokens(filters.exclude ?? "");
   return results.flatMap((result) => {
     const sources = resultSources(result).filter((source) =>
       (platform === "all" || source.platform === platform)
-      && matchesFilters(source, filters, nowMs, queryTokens, metadata?.get(resultKey(source))));
+      && matchesFilters(source, filters, nowMs, queryTokens, metadata?.get(resultKey(source)), excluded));
     if (!sources.length) return [];
     const representative = sources.find((source) => resultKey(source) === resultKey(result)) || sources[0];
     const visible = { ...representative, grouped_sources: sources.length >= 2 ? sources : null };

@@ -121,7 +121,7 @@ export function ResultTabs({
   const [filters, setFilters] = useState<ResultFilters>({ ...DEFAULT_FILTERS });
   const [filtersOpen, setFiltersOpen] = useState(false);
   const filterCount = [filters.days, filters.contentType !== "all", filters.discussion,
-    filters.annotated, filters.revisited].filter(Boolean).length;
+    filters.annotated, filters.revisited, filters.exclude?.trim()].filter(Boolean).length;
   const previousKeyword = useRef(keyword);
   useEffect(() => {
     if (viewScope === "search" && previousKeyword.current !== keyword) {
@@ -358,6 +358,11 @@ export function ResultTabs({
             {history && <button type="button" aria-pressed={!!filters.revisited}
               onClick={() => setFilters({ ...filters, revisited: !filters.revisited })}>{t("search.filter.again")}</button>}
           </div>
+          <label className="result-exclude">
+            <span>{t("search.filter.exclude")}</span>
+            <input className="field" type="search" maxLength={200} placeholder={t("search.filter.excludeHint")}
+              value={filters.exclude ?? ""} onChange={event => setFilters({ ...filters, exclude: event.target.value })} />
+          </label>
         </div>
       )}
 

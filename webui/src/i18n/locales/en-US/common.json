@@ -132,6 +132,8 @@
     "rankHint": "Prioritize query matches. Balance similar results by platform, date and engagement, with less repeated text.",
     "filter": {
       "keyword": "Filter by keyword",
+      "exclude": "Exclude",
+      "excludeHint": "Any of these words, separated by spaces",
       "saved": "Title, author, note or folder",
       "history": "Search history…",
       "results": "Search results…",

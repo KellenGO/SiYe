@@ -19,6 +19,7 @@
 | 本地收藏夹（内置分类 + 自建收藏夹） | [features/favorites-library.md](features/favorites-library.md) | `api/services/library_store.py`、`api/services/library_migration.py`、`webui/src/hooks/useBookmarks.ts` |
 | 跨平台收藏同步（分页导入、轻量更新） | [features/remote-favorites-sync.md](features/remote-favorites-sync.md) | `api/services/remote_favorites_store.py`、`api/services/favorites_job_manager.py`、`aggregate_search/favorites_sync.py` |
 | 搜索体验（排序 / 去重 / 渐进展示 / 冷却） | [features/search-experience.md](features/search-experience.md) | `webui/src/lib/searchExperience.ts`、`webui/src/lib/platformMeta.ts`、`api/services/result_cache.py` |
+| 搜索、收藏和历史筛选的排除词 | [features/search-experience.md](features/search-experience.md) | `webui/src/lib/resultTools.ts`、`webui/src/components/search/ResultTabs.tsx` |
 | 搜索、收藏与历史的本地筛选（类型、时间、讨论、备注与重复浏览） | [features/search-experience.md](features/search-experience.md)、[收藏](features/favorites-library.md)、[历史](features/watch-history.md) | `webui/src/components/search/ResultTabs.tsx`、`webui/src/lib/resultTools.ts` |
 | 环境自检（`/api/health` 与 Platform Doctor） | [features/environment-health.md](features/environment-health.md) | `api/services/environment_health.py`、`webui/src/components/search/PlatformStatus.tsx` |
 | 无窗口启动（托盘启动器） | [features/tray-launcher.md](features/tray-launcher.md) | `tray_main.py`、`MediaCrawler.spec` |

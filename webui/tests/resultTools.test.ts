@@ -34,6 +34,20 @@ test("result tabs keep duplicate remote identities out of every platform view", 
   );
 });
 
+test("exclude any word on the same version, alone or with all positive words", () => {
+  const a = { ...result("xhs", "户外"), snippet: "开箱 教程" };
+  const b = { ...result("douyin", "户外"), snippet: "实测 教程" };
+  const c = { ...result("zhihu", "户外"), author: "ＡＤ 工作室" };
+  const rows = [{ ...a, grouped_sources: [a, b] }, c];
+  const filters = { ...DEFAULT_FILTERS, exclude: "  开箱　ad  " };
+  assert.deepEqual(filterResultGroups(rows, filters, 0).map(item => item.platform), ["douyin"]);
+  assert.equal(filterResultGroups(rows, { ...filters, query: "户外 教程" }, 0)[0].grouped_sources, null);
+  assert.equal(filterResultGroups(rows, { ...filters, query: "开箱" }, 0).length, 0);
+  assert.equal(filterResultGroups(rows, { ...filters, exclude: "   " }, 0).length, 2);
+  const meta = new Map([["douyin|户外", { note: "广告" }]]);
+  assert.equal(filterResultGroups(rows, { ...filters, exclude: "广告" }, 0, "douyin", meta).length, 0);
+});
+
 test("discussion requires a known positive count on the same source as the type and keyword", () => {
   const video = result("bilibili", "demo");
   const note = { ...result("xhs", "post"), content_type: "note", metrics: { comment_count: 1 } };
