@@ -29,7 +29,7 @@ import type { AiSource, AiStep, AiTurn } from "@/lib/aiApi";
 import { PLATFORM_SLUGS } from "@/lib/platformMeta";
 import { readContentView, writeContentView, type ContentView } from "@/lib/contentView";
 import { readPlatformPref, writePlatformPref } from "@/lib/searchExperience";
-import { PLATFORM_LABELS, type PlatformSlug } from "@/types/search";
+import { PLATFORM_COLORS, PLATFORM_LABELS, type PlatformSlug } from "@/types/search";
 import { AiSources, AiSourcePreview } from "./AiSources";
 import { extractCitedRefs } from "@/lib/aiMarkdown";
 import { groupConversationsByTime } from "@/lib/aiHistoryGroups";
@@ -782,7 +782,12 @@ export function AiModePage({
                       disabled={isRunning || submitting}
                       onClick={() => togglePlatform(p)}
                     >
-                      <PlatformGlyph platform={p} size={14} className="ai-platform-glyph" />
+                      <span
+                        className="ai-platform-dot"
+                        style={{ backgroundColor: PLATFORM_COLORS[p] }}
+                        aria-hidden="true"
+                      />
+                      <PlatformGlyph platform={p} size={15} variant="brand" className="ai-platform-glyph" />
                       <span>{PLATFORM_LABELS[p]}</span>
                     </button>
                   );

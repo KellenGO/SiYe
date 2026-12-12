@@ -4258,42 +4258,104 @@ html.dark .search-ai-mode[data-has-query="true"] {
 .ai-composer-platforms {
   display: flex;
   flex-wrap: wrap;
-  gap: 7px;
+  gap: 8px;
   min-width: 0;
 }
 .ai-composer-platforms .platform-choice.ai-platform-pill {
-  height: 31px;
-  padding: 0 11px !important;
-  gap: 5px;
-  border-radius: 999px !important;
-  border: 1px solid var(--siye-line) !important;
-  background: var(--siye-surface-elevated) !important;
-  color: var(--siye-secondary) !important;
+  height: 32px;
+  padding: 0 11px 0 9px !important;
+  gap: 6px;
+  border-radius: 9px !important;
+  border: 0 !important;
+  background: color-mix(in srgb, var(--siye-soft) 92%, var(--siye-bg)) !important;
+  color: var(--siye-muted) !important;
   font-size: 12.5px !important;
   font-weight: 500;
   line-height: 1;
-  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+  opacity: 0.46;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--siye-line) 80%, transparent);
+  transition:
+    opacity 0.16s ease,
+    transform 0.16s ease,
+    background-color 0.16s ease,
+    color 0.16s ease,
+    box-shadow 0.18s ease;
 }
 .ai-composer-platforms .platform-choice.ai-platform-pill:hover:not(:disabled) {
-  background: var(--siye-soft) !important;
-  border-color: var(--siye-line-strong) !important;
-  color: var(--siye-ink) !important;
+  opacity: 0.78;
+  background: var(--siye-surface-elevated) !important;
+  color: var(--siye-secondary) !important;
+  box-shadow:
+    0 1px 2px rgb(15 23 42 / 0.06),
+    0 2px 6px -2px rgb(15 23 42 / 0.08),
+    0 0 0 1px color-mix(in srgb, var(--siye-line-strong) 75%, transparent);
 }
 .ai-composer-platforms .platform-choice.ai-platform-pill[aria-pressed="true"] {
-  background: color-mix(in srgb, var(--siye-brand) 11%, var(--siye-surface-elevated)) !important;
-  border-color: color-mix(in srgb, var(--siye-brand) 36%, transparent) !important;
-  color: var(--siye-brand-ink) !important;
-  font-weight: 600;
+  opacity: 1;
+  background: #ffffff !important;
+  color: var(--siye-ink) !important;
+  font-weight: 500;
+  box-shadow:
+    0 1px 2px rgb(15 23 42 / 0.08),
+    0 4px 10px -2px rgb(15 23 42 / 0.11),
+    0 0 0 1px rgb(15 23 42 / 0.06);
 }
 .ai-composer-platforms .platform-choice.ai-platform-pill[aria-pressed="true"]:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--siye-brand) 16%, var(--siye-surface-elevated)) !important;
-  border-color: color-mix(in srgb, var(--siye-brand) 48%, transparent) !important;
+  transform: translateY(-1px);
+  background: #ffffff !important;
+  box-shadow:
+    0 2px 4px rgb(15 23 42 / 0.09),
+    0 6px 14px -3px rgb(15 23 42 / 0.14),
+    0 0 0 1px rgb(15 23 42 / 0.08);
+}
+.ai-composer-platforms .platform-choice.ai-platform-pill:active:not(:disabled) {
+  transform: translateY(0);
+}
+html.dark .ai-composer-platforms .platform-choice.ai-platform-pill {
+  background: color-mix(in srgb, var(--siye-bg) 78%, var(--siye-soft)) !important;
+  opacity: 0.42;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--siye-line) 70%, transparent);
+}
+html.dark .ai-composer-platforms .platform-choice.ai-platform-pill:hover:not(:disabled) {
+  opacity: 0.76;
+  background: var(--siye-surface-elevated) !important;
+}
+html.dark .ai-composer-platforms .platform-choice.ai-platform-pill[aria-pressed="true"] {
+  opacity: 1;
+  background: color-mix(in srgb, #ffffff 10%, var(--siye-surface-elevated)) !important;
+  color: var(--siye-ink) !important;
+  box-shadow:
+    0 2px 6px rgb(0 0 0 / 0.42),
+    0 1px 0 inset rgb(255 255 255 / 0.08),
+    0 0 0 1px rgb(255 255 255 / 0.1);
+}
+html.dark .ai-composer-platforms .platform-choice.ai-platform-pill[aria-pressed="true"]:hover:not(:disabled) {
+  background: color-mix(in srgb, #ffffff 14%, var(--siye-surface-elevated)) !important;
+}
+.ai-composer-platforms .ai-platform-dot {
+  width: 5.5px;
+  height: 5.5px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  filter: grayscale(1);
+  opacity: 0.55;
+  transition: filter 0.16s ease, opacity 0.16s ease;
+}
+.ai-composer-platforms .platform-choice.ai-platform-pill[aria-pressed="true"] .ai-platform-dot {
+  filter: none;
+  opacity: 1;
+}
+html.dark .ai-composer-platforms .platform-choice.ai-platform-pill[data-platform="douyin"][aria-pressed="true"] .ai-platform-dot {
+  background-color: #e2e8f0 !important;
 }
 .ai-composer-platforms .ai-platform-glyph {
   flex-shrink: 0;
-  opacity: 0.88;
+  filter: grayscale(1);
+  opacity: 0.65;
+  transition: filter 0.16s ease, opacity 0.16s ease;
 }
 .ai-composer-platforms .platform-choice.ai-platform-pill[aria-pressed="true"] .ai-platform-glyph {
+  filter: none;
   opacity: 1;
 }
 .ai-composer-controls {
@@ -4719,9 +4781,14 @@ html.dark .ai-composer-send {
   .ai-composer-platforms { gap: 4px; }
   .ai-composer-platforms .platform-choice.ai-platform-pill {
     height: 27px;
-    padding: 0 7px !important;
+    padding: 0 6px 0 5px !important;
     gap: 3px;
+    border-radius: 7px !important;
     font-size: 11px !important;
+  }
+  .ai-composer-platforms .ai-platform-dot {
+    width: 4px;
+    height: 4px;
   }
   .ai-composer-platforms .ai-platform-glyph {
     width: 12px;
