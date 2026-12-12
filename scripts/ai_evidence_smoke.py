@@ -10,7 +10,7 @@ from playwright.sync_api import expect, sync_playwright
 
 
 ROOT = Path(__file__).resolve().parents[1]
-OUTPUT = ROOT / "build" / "ai-covers-preview"
+OUTPUT = ROOT / "build" / "ai-list-preview"
 
 
 class QuietHandler(SimpleHTTPRequestHandler):
@@ -174,7 +174,24 @@ def main():
                 page.get_by_role("button", name="有讨论 1").click()
                 expect(posters).to_have_count(1)
                 page.get_by_role("button", name="列表", exact=True).click()
-                expect(page.locator(".ai-source-row")).to_have_count(1)
+                rows = page.locator(".ai-source-row .result-row")
+                expect(rows).to_have_count(1)
+                expect(rows.locator(".result-number")).to_have_text("S1")
+                expect(rows.locator(".result-number")).to_be_visible()
+                expect(rows.locator(".result-cover img")).to_have_attribute("src", "/covers/1")
+                expect(rows.locator(".result-description")).to_contain_text("到站后要扛两层楼")
+                expect(rows.locator(".result-platform")).to_contain_text("小红书")
+                expect(rows.locator(".result-byline")).to_contain_text("岛上骑行")
+                expect(rows.locator(".result-metric")).to_have_count(2)
+                expect(rows.locator("blockquote")).to_have_count(0)
+                expect(rows.locator('[aria-label="从历史中移除"]')).to_have_count(0)
+                for selector in (".result-reader-cover", ".result-title", ".details-toggle:not([aria-expanded])"):
+                    trigger = rows.locator(selector)
+                    trigger.click()
+                    expect(page.get_by_role("dialog")).to_contain_text("早高峰不能带车")
+                    page.keyboard.press("Escape")
+                    expect(trigger).to_be_focused()
+                rows.locator("button[aria-expanded=false]").click()
                 expect(page.locator(".ai-source-row blockquote:visible")).to_have_count(2)
                 expect(page.locator(".ai-source-row .ai-excerpt-type")).to_contain_text("正文节选")
                 replies = page.locator(".ai-source-row .ai-comment-reply")
@@ -194,10 +211,24 @@ def main():
                 })""")
                 more.press("Space")
                 expect(page.locator(".ai-source-row blockquote:visible")).to_have_count(2)
+                rows.locator("button[aria-expanded=true]").click()
+                expect(rows.locator("blockquote")).to_have_count(0)
                 page.reload()
                 toggle.click()
-                expect(page.locator(".ai-source-row")).to_have_count(10)
+                expect(rows).to_have_count(10)
+                expect(rows.nth(2).locator(".local-content-duration")).to_have_text("07:21")
+                expect(rows.last.locator(".result-number")).to_have_text("S10")
+                assert rows.first.evaluate("""(el, wide) => {
+                  const image = el.querySelector('.result-cover').getBoundingClientRect();
+                  const title = el.querySelector('.result-title').getBoundingClientRect();
+                  return el.scrollWidth <= el.clientWidth + 1 && (wide ? image.right < title.left : image.bottom < title.top);
+                }""", width > 700)
+                page.screenshot(path=OUTPUT / f"list-{width}.png")
+                page.get_by_role("button", name="已引用 2").click()
+                expect(rows.first.locator(".result-number")).to_have_text("S2")
                 page.get_by_role("button", name="网格", exact=True).click()
+                expect(posters).to_have_count(2)
+                page.get_by_role("button", name="全部 10").click()
                 expect(posters).to_have_count(10)
                 toggle.click()
                 citation = page.locator(".ai-cite-badge").nth(1)

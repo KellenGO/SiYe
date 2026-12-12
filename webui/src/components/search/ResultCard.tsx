@@ -10,7 +10,9 @@ import { answerMetrics } from "@/lib/zhihuQuestions";
 
 interface ResultCardProps {
   result: UnifiedSearchResult;
-  index?: number;
+  index?: number | string;
+  openInDrawer?: boolean;
+  expandedContent?: ReactNode;
   highlightQuery?: string;
   renderBookmark?: (result: UnifiedSearchResult) => ReactNode;
   /** 历史页：删除单条记录的回调（点击时不会触发跳转）。 */
@@ -46,21 +48,21 @@ function SourceLine({ source, query, onOpen }: { source: GroupedSource; query: s
   return url ? <a href={url} target="_blank" rel="noreferrer" onClick={onOpen}>{row}</a> : row;
 }
 
-function ResultCardView({ result, index = 0, highlightQuery = "", renderBookmark, onDelete, onOpenDetails, detailsExpanded, onExpandedChange }: ResultCardProps) {
+function ResultCardView({ result, index = 0, openInDrawer, expandedContent, highlightQuery = "", renderBookmark, onDelete, onOpenDetails, detailsExpanded, onExpandedChange }: ResultCardProps) {
   const [contentClipped, setContentClipped] = useState(false);
   const titleRef = useRef<HTMLHeadingElement>(null);
   const descriptionRef = useRef<HTMLParagraphElement>(null);
   const bylineRef = useRef<HTMLDivElement>(null);
   const metaRef = useRef<HTMLDivElement>(null);
   const url = safeUrl(result.url);
-  const readsHere = !!onOpenDetails && supportsReading(result);
+  const readsHere = !!onOpenDetails && (openInDrawer || supportsReading(result));
   // 用户点开结果链接即记一条观看历史；fire-and-forget，失败不阻塞跳转。
   const handleOpen = () => { void recordView(result); };
   const groupedSources = result.grouped_sources && result.grouped_sources.length >= 2 ? result.grouped_sources : null;
   const title = <><Highlight text={result.title || "无标题内容"} query={highlightQuery} />{url && !readsHere && <ArrowUpRight />}</>;
   const metrics = orderedMetrics(answerMetrics(result));
   const platforms = Array.from(new Set((groupedSources || [result]).map((source) => source.platform)));
-  const hasDetails = detailsExpanded || contentClipped || !!groupedSources;
+  const hasDetails = detailsExpanded || contentClipped || !!groupedSources || !!expandedContent;
 
   useLayoutEffect(() => {
     if (detailsExpanded) return;
@@ -79,7 +81,7 @@ function ResultCardView({ result, index = 0, highlightQuery = "", renderBookmark
 
   return (
     <article className="result-row">
-      <span className="result-number">{String(index + 1).padStart(2, "0")}</span>
+      <span className="result-number">{typeof index === "string" ? index : String(index + 1).padStart(2, "0")}</span>
       <div className="result-cover">{readsHere ? <button type="button" className="result-reader-cover" aria-label={`站内阅读：${result.title}`} onClick={onOpenDetails}><LocalContentCover result={result} /></button> : <LocalContentCover result={result} />}</div>
       <div className="result-content">
         <div className={`result-preview ${detailsExpanded ? "is-expanded" : ""}`}>
@@ -96,6 +98,7 @@ function ResultCardView({ result, index = 0, highlightQuery = "", renderBookmark
           {metrics.length > 0 && <div ref={metaRef} className="result-meta">
             {metrics.map((metric) => <ContentMetric key={metric.key} result={result} metric={metric} className="result-metric" />)}
           </div>}
+          {detailsExpanded && expandedContent}
           {detailsExpanded && groupedSources && <div className="result-expanded-sources">
             <div className="result-details-heading">{groupedSources.length} 个平台的内容版本</div>
             {groupedSources.map((source) => <SourceLine key={`${source.platform}-${source.content_id}`} source={source} query={highlightQuery} onOpen={() => { void recordView({ ...source, grouped_sources: null }); }} />)}
@@ -138,6 +141,7 @@ function ResultCardView({ result, index = 0, highlightQuery = "", renderBookmark
  */
 function sameCardProps(prev: ResultCardProps, next: ResultCardProps): boolean {
   if (prev.index !== next.index) return false;
+  if (prev.openInDrawer !== next.openInDrawer || prev.expandedContent !== next.expandedContent) return false;
   if (prev.highlightQuery !== next.highlightQuery) return false;
   if (prev.detailsExpanded !== next.detailsExpanded) return false;
   if (prev.onOpenDetails !== next.onOpenDetails) return false;

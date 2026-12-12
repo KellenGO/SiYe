@@ -1,13 +1,14 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
-import { BookOpen, ChevronDown, ChevronRight, CornerDownRight, Grid2X2, List, MessageSquareQuote } from "lucide-react";
+import { BookOpen, ChevronDown, CornerDownRight, Grid2X2, List, MessageSquareQuote } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { LocalContentCover } from "@/components/favorites/LocalContentCard";
+import { ResultCard } from "@/components/search/ResultCard";
 import type { AiSource } from "@/lib/aiApi";
 import type { ContentView } from "@/lib/contentView";
 import { extractCitedRefs } from "@/lib/aiMarkdown";
 import { PLATFORM_COLORS, PLATFORM_LABELS } from "@/types/search";
 
-function SourceExcerpt({ source }: { source: AiSource }) {
+function SourceExcerpt({ source, showText = true }: { source: AiSource; showText?: boolean }) {
   const { t } = useTranslation();
   const sections = source.read_sections || [];
   const primary = source.excerpt_section;
@@ -29,7 +30,7 @@ function SourceExcerpt({ source }: { source: AiSource }) {
   return (
     <div className="ai-excerpt">
       <div className="ai-excerpt-type">{labels.join(" · ") || t("ai.snippetOnly")}</div>
-      {source.excerpt && <p>{source.excerpt}</p>}
+      {showText && source.excerpt && <p>{source.excerpt}</p>}
       {comments.slice(0, 2)}
       {comments.length > 2 && (
         <details className="ai-more-comments">
@@ -55,13 +56,34 @@ export function AiSourcePreview({ source }: { source: AiSource }) {
   );
 }
 
-function SourcePoster({ source, onSelect }: { source: AiSource; onSelect: (source: AiSource) => void }) {
-  const { t } = useTranslation();
-  const result = {
+function sourceResult(source: AiSource) {
+  return {
     ...source.result,
     cover_url: source.result.cover_url || source.cover_url || null,
     snippet: source.excerpt || source.result.snippet,
   };
+}
+
+function SourceRow({ source, onSelect }: { source: AiSource; onSelect: (source: AiSource) => void }) {
+  const [expanded, setExpanded] = useState(false);
+  return (
+    <div className="ai-source-row">
+      <ResultCard
+        result={sourceResult(source)}
+        index={source.ref}
+        openInDrawer
+        onOpenDetails={() => onSelect(source)}
+        detailsExpanded={expanded}
+        onExpandedChange={setExpanded}
+        expandedContent={source.comment_previews?.length ? <SourceExcerpt source={source} showText={false} /> : null}
+      />
+    </div>
+  );
+}
+
+function SourcePoster({ source, onSelect }: { source: AiSource; onSelect: (source: AiSource) => void }) {
+  const { t } = useTranslation();
+  const result = sourceResult(source);
   const comments = source.comment_count ?? 0;
   const discussionLabel = t("ai.commentsRead", { count: comments });
   return (
@@ -157,18 +179,7 @@ export function AiSources({ sources, answer, completed, view, onViewChange, onSe
             {groups[active].map((source) => view === "grid" ? (
               <SourcePoster key={source.ref} source={source} onSelect={onSelect} />
             ) : (
-              <article key={source.ref} className="ai-source-row">
-                <button type="button" className="ai-source-card" onClick={() => onSelect(source)}>
-                  <span className="ai-source-ref">{source.ref}</span>
-                  <span className="ai-source-title">
-                    <strong>{source.title || source.ref}</strong>
-                    <span>{[PLATFORM_LABELS[source.platform], source.author, source.result.published_at?.slice(0, 10)]
-                      .filter(Boolean).join(" · ")}</span>
-                  </span>
-                  <ChevronRight size={16} aria-hidden="true" />
-                </button>
-                <SourceExcerpt source={source} />
-              </article>
+              <SourceRow key={source.ref} source={source} onSelect={onSelect} />
             ))}
           </div>
         </div>

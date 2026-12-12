@@ -23,7 +23,9 @@
 
 ## 关键决定
 
-- `webui/src/components/ai/AiSources.tsx` 的 `SourcePoster` 复用历史页的 `LocalContentCover`。展开资料默认按可用宽度排成 2 至 4 列，保留来源编号。封面上的互动指标来自原帖，作者旁的讨论数仅计本轮纳入的评论与回复。点击卡片打开原帖详情和回答时的节选。切换列表可直接对照多条摘录，保留本轮筛选。`webui/src/lib/contentView.ts` 的 `readContentView` 和 `writeContentView` 单独保存 AI 资料视图，不影响历史或收藏。
+- AI 资料的列表模式由 `webui/src/components/ai/AiSources.tsx` 的 `SourceRow` 复用历史页的 `webui/src/components/search/ResultCard.tsx`（`ResultCard`）。保留 S 编号，按原帖展示封面、标题、平台、作者、发布时间和互动指标。摘要优先显示回答时的节选，行内展开可查看完整节选和讨论。封面、标题和信息按钮均打开资料详情。历史页专用的浏览时间与移除操作不出现在这里。
+
+- `webui/src/components/ai/AiSources.tsx` 的 `SourcePoster` 复用历史页的 `LocalContentCover`。展开资料默认按可用宽度排成 2 至 4 列，保留来源编号。封面上的互动指标来自原帖，作者旁的讨论数仅计本轮纳入的评论与回复。点击卡片打开原帖详情和回答时的节选。切换列表保留本轮筛选。`webui/src/lib/contentView.ts` 的 `readContentView` 和 `writeContentView` 单独保存 AI 资料视图，不影响历史或收藏。
 
 - `api/services/ai_mode.py` 的 `_section_passage` 按问题和检索词的文字匹配挑选连续节选。正文、图片文字或字幕过长时先保留开头，若后面的片段覆盖更多尚未出现的词，保留该片段及前后文，用省略号分隔。未命中时沿用开头。公开预览取自送给模型的文本，片段匹配不判断观点真伪。
 

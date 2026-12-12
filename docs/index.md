@@ -6,7 +6,7 @@
 | 功能 | 文档 | 主要代码入口 |
 |---|---|---|
 | 核心 AI 模式（搜索框右置入口 + 四平台流式直答与对话） | [features/ai-mode.md](features/ai-mode.md) | `api/services/ai_mode.py`、`api/routers/ai.py`、`webui/src/components/ai/AiModePage.tsx`、`webui/src/components/accounts/AiSettings.tsx` |
-| AI 资料封面网格、来源核对、展开评论与回复、引用筛选 | [features/ai-mode.md](features/ai-mode.md) | `webui/src/components/ai/AiSources.tsx`、`webui/src/lib/aiMarkdown.ts` |
+| AI 资料封面网格与图文列表、来源核对、展开评论与回复、引用筛选 | [features/ai-mode.md](features/ai-mode.md) | `webui/src/components/ai/AiSources.tsx`、`webui/src/components/search/ResultCard.tsx`、`webui/src/lib/aiMarkdown.ts` |
 | 在本机搜索历史提问与回答、定位命中轮次 | [features/ai-mode.md](features/ai-mode.md) | `api/services/ai_store.py`、`webui/src/components/ai/AiModePage.tsx` |
 | 站内阅读、知乎问题与多回答、视频播放及评论 | [features/content-reading.md](features/content-reading.md) | `api/services/reading.py`、`webui/src/components/reading/ReadingBody.tsx`、`webui/src/lib/zhihuQuestions.ts` |
 | 小红书图片文字 OCR（本地中文识别 + 多图缓存与分区读取） | [features/image-ocr.md](features/image-ocr.md) | `api/services/research_ocr.py`、`scripts/research_ocr_worker.ps1` |
