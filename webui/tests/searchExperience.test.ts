@@ -285,6 +285,45 @@ test("readPlatformPref: 存储不可用时默认全选", () => {
 
 // ── 7. 综合排序 V1 ────────────────────────────────────────────────────
 
+test("综合优先展示同一平台的四条维修费用内容，不因开箱热度或平台分布挤掉条件命中", () => {
+  const related = ["换水泵", "过保换主板", "两年三修", "能报销吗"].map((part, rank) =>
+    makeResult("xhs", part, { rank, title: "扫地机器人维修费用 " + part }));
+  const general = (["douyin", "bilibili", "zhihu"] as const).flatMap(platform =>
+    ["开箱", "年度横评", "购买建议", "操作指引"].map((part, rank) =>
+      makeResult(platform, part, { rank, title: "扫地机器人" + part, metrics: { like_count: 50000 - rank },
+        published_at: "2026-12-12T00:00:00Z" })));
+  const inputs = [...general, ...related];
+  for (const keyword of ["扫地机器人 维修费用", "扫地机器人维修费用"]) {
+    const sorted = aggregateSortResults(inputs, keyword, { nowMs: Date.parse("2026-12-12T00:00:00Z") });
+    assert.deepEqual(sorted.slice(0, 4), related);
+    assert.equal(sorted.length, inputs.length);
+  }
+});
+
+test("综合允许同一回答的问题标题和摘要共同满足条件，短型号和全角字符参与匹配", () => {
+  const answer = makeResult("zhihu", "answer", {
+    title: "我的经历", snippet: "X10 维修换泵花了一百元",
+    question: { id: "10", title: "扫地机器人用多久会出问题？", url: "https://www.zhihu.com/question/10", metrics: {} },
+  });
+  const general = makeResult("xhs", "general", { title: "扫地机器人 X100 维修", author: "X10" });
+  const sorted = aggregateSortResults([general, answer], "扫地机器人 Ｘ１０ 维修", { nowMs: 0 });
+  assert.equal(sorted[0], answer);
+});
+
+test("综合后移明显引流、夸张标题和重复文案，不删除来源或改变最新排序", () => {
+  const clean = makeResult("xhs", "clean", { title: "咖啡机清洗教程，拆解步骤图示", rank: 2 });
+  const copy = makeResult("douyin", "copy", { title: "咖啡机清洗教程：拆解步骤图示！", rank: 0 });
+  const unique = makeResult("bilibili", "another", { title: "咖啡机清洗教程之蒸汽管维护", rank: 1 });
+  const ad = makeResult("zhihu", "ad", { title: "咖啡机清洗教程", snippet: "私信我领优惠券", rank: 0 });
+  const bait = makeResult("douyin", "bait", { title: "震惊！咖啡机清洗教程，看完就删", rank: 1 });
+  const input = [ad, bait, clean, copy, unique];
+  const sorted = aggregateSortResults(input, "咖啡机清洗教程", { nowMs: 0 });
+  assert.ok(sorted.slice(0, 2).includes(unique));
+  assert.equal(sorted.slice(0, 2).filter(r => r === clean || r === copy).length, 1);
+  assert.deepEqual(new Set(sorted), new Set(input));
+  assert.deepEqual(sortResults(input, "latest"), input);
+});
+
 test("aggregateSortResults: 关键词完整命中优先于无关标题", () => {
   const results = [
     makeResult("xhs", "unrelated", { title: "旅行日记", rank: 0 }),

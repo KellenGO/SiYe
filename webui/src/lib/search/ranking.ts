@@ -29,7 +29,7 @@ export function engagementScore(metrics: Record<string, number>): number {
     + toFiniteNumber(m.view_count) * 0.01;
 }
 
-// ── Cross-platform aggregate ranking V1 ───────────────────────────────
+// ── Cross-platform aggregate ranking ──────────────────────────────────
 
 export interface AggregateSortOptions {
   /** 必须注入当前时间，保证核心排序函数可复现。 */
@@ -39,15 +39,16 @@ export interface AggregateSortOptions {
 }
 
 const AGGREGATE_WEIGHTS = {
-  relevance: 0.4,
-  rank: 0.25,
-  freshness: 0.2,
-  engagement: 0.15,
+  relevance: 0.55,
+  rank: 0.2,
+  freshness: 0.15,
+  engagement: 0.1,
 } as const;
 const FRESHNESS_HALF_LIFE_DAYS = 30;
 const DAY_MS = 24 * 60 * 60 * 1000;
-const DIVERSITY_CONSECUTIVE_PENALTY = 0.35;
-const DIVERSITY_OVERREPRESENTATION_PENALTY = 0.1;
+const RELEVANCE_WINDOW = 0.12;
+const DIVERSITY_CONSECUTIVE_PENALTY = 0.14;
+const DIVERSITY_OVERREPRESENTATION_PENALTY = 0.04;
 
 function normalizeSearchText(value: string): string {
   return value
@@ -97,10 +98,53 @@ export function keywordRelevanceScore(
   const normalizedKeyword = normalizeSearchText(keyword);
   if (!normalizedKeyword) return 0;
   const tokens = keywordTokens(keyword);
-  const title = fieldRelevanceScore(result.title, normalizedKeyword, tokens);
+  const title = Math.max(
+    fieldRelevanceScore(result.title, normalizedKeyword, tokens),
+    fieldRelevanceScore(result.question?.title, normalizedKeyword, tokens)
+  );
   const snippet = fieldRelevanceScore(result.snippet, normalizedKeyword, tokens);
   const author = fieldRelevanceScore(result.author, normalizedKeyword, tokens);
   return Math.min(1, title * 0.6 + snippet * 0.3 + author * 0.1);
+}
+
+// 每个空格分隔的条件权重相同，避免长主题词淹没短型号或「维修」等限定词。
+// 同一帖的标题与摘要可以互补，作者名不能替代内容命中。
+function queryConditions(keyword: string) {
+  return [...new Set(keyword.normalize("NFKC").toLowerCase().trim().split(/\s+/u))]
+    .map((term) => {
+      const text = normalizeSearchText(term);
+      // 独立的型号不在更长的数字串中命中，例如 X10 和 X100。
+      const model = /^[a-z]*\d+[a-z\d]*$/u.test(text) ? new RegExp("(?<![a-z0-9])" + text + "(?![a-z0-9])", "u") : null;
+      return { text, tokens: keywordTokens(term), model };
+    })
+    .filter(({ text }) => text);
+}
+
+function searchQuality(
+  result: UnifiedSearchResult, keyword: string, conditions: ReturnType<typeof queryConditions>
+): number {
+  if (!conditions.length) return 0;
+  const raw = [result.title, result.question?.title, result.snippet].filter(Boolean).join(" ").normalize("NFKC").toLowerCase();
+  const fields = [result.title, result.question?.title, result.snippet].map(value => normalizeSearchText(value ?? ""));
+  const coverage = conditions.reduce((sum, { text, tokens, model }) => {
+    if (model) return sum + Number(model.test(raw));
+    if (fields.some(field => field.includes(text))) return sum + 1;
+    if (!tokens.length) return sum;
+    const hits = tokens.filter(token => fields.some(field => field.includes(token))).length;
+    return sum + 0.85 * hits / tokens.length;
+  }, 0) / conditions.length;
+  const ad = /私信(?:我)?领|评论区(?:扣|打|回复).{0,6}(?:领|发)|点击(?:左下角|链接)下单|进群领券|限时抢购|直播间下单/u;
+  const bait = /(?:震惊|惊呆|万万没想到|看完就删|不看后悔|最后一个绝了)/u;
+  const penalty = ad.test(fields.join(" ")) && !ad.test(keyword) ? 0.28
+    : bait.test(fields[0]) && !bait.test(keyword) ? 0.16 : 0;
+  return 0.76 * coverage + 0.24 * keywordRelevanceScore(result, keyword) - penalty;
+}
+
+// 只压低重复文案的展示顺序，保留每条独立来源和全部导出内容。
+function copyKeys(result: UnifiedSearchResult): string[] {
+  const title = normalizeSearchText(result.title || "");
+  const snippet = normalizeSearchText(result.snippet || "");
+  return [title.length >= 10 ? "t:" + title : "", snippet.length >= 28 ? "s:" + snippet : ""].filter(Boolean);
 }
 
 function relativeRankScore(
@@ -194,15 +238,12 @@ interface AggregateScoredResult {
   index: number;
   baseScore: number;
   relevance: number;
-  rank: number;
-  freshness: number;
-  engagement: number;
+  copies: string[];
 }
 
 /**
- * V1 综合排序：先在各平台内部计算 rank/互动相对分，再做加权评分，
- * 最后用轻量的连续平台惩罚进行贪心选取。所有计算只依赖输入和 nowMs，
- * 没有 LLM、embedding 或外部服务。
+ * 每次从相关度接近的候选中选一条，平台多样性、热度和时效只在这个范围内生效。
+ * 所有计算只依赖输入和 nowMs，不调用模型或平台。
  */
 export function aggregateSortResults(
   results: UnifiedSearchResult[],
@@ -221,12 +262,13 @@ export function aggregateSortResults(
     grouped.set(result.platform, indexes);
   });
   const engagementScores = platformRelativeEngagementScores(results);
+  const conditions = queryConditions(keyword);
 
   const scored: AggregateScoredResult[] = results.map((result, index) => {
     const indexes = grouped.get(result.platform) || [index];
     const ranks = indexes.map((i) => Math.max(0, toFiniteNumber(results[i].rank)));
     const rankValue = Math.max(0, toFiniteNumber(result.rank));
-    const relevance = keywordRelevanceScore(result, keyword);
+    const relevance = searchQuality(result, keyword, conditions);
     const rank = relativeRankScore(rankValue, ranks, false);
     const engagement = engagementScores[index];
     const freshness = freshnessScore(result.published_at, nowMs);
@@ -234,21 +276,28 @@ export function aggregateSortResults(
       + AGGREGATE_WEIGHTS.rank * rank
       + AGGREGATE_WEIGHTS.freshness * freshness
       + AGGREGATE_WEIGHTS.engagement * engagement;
-    return { result, index, baseScore, relevance, rank, freshness, engagement };
+    return { result, index, baseScore, relevance, copies: conditions.length ? copyKeys(result) : [] };
   });
 
   const remaining = [...scored];
   const selected: AggregateScoredResult[] = [];
   const selectedCounts = new Map<PlatformSlug, number>();
+  const seenCopies = new Set<string>();
   let lastPlatform: PlatformSlug | null = null;
   let consecutiveCount = 0;
 
   while (remaining.length > 0) {
-    const availablePlatforms = new Set(remaining.map((item) => item.result.platform));
+    const pool = remaining.map(item => {
+      const repeat = item.copies.some(key => seenCopies.has(key)) ? 0.2 : 0;
+      return { item, repeat, quality: item.relevance - repeat };
+    });
+    const cutoff = Math.max(...pool.map(({ quality }) => quality)) - RELEVANCE_WINDOW;
+    const nearby = pool.filter(({ quality }) => quality >= cutoff);
+    const availablePlatforms = new Set(nearby.map(({ item }) => item.result.platform));
     const minSelectedCount = Math.min(
       ...[...availablePlatforms].map((platform) => selectedCounts.get(platform) || 0)
     );
-    const candidates = remaining.map((item) => {
+    const candidates = nearby.map(({ item, repeat }) => {
       const platform = item.result.platform;
       const count = selectedCounts.get(platform) || 0;
       const consecutivePenalty = platform === lastPlatform
@@ -258,7 +307,7 @@ export function aggregateSortResults(
         * DIVERSITY_OVERREPRESENTATION_PENALTY;
       return {
         item,
-        adjustedScore: item.baseScore - consecutivePenalty - overrepresentationPenalty,
+        adjustedScore: item.baseScore - repeat - Math.min(0.2, consecutivePenalty + overrepresentationPenalty),
       };
     });
 
@@ -271,6 +320,7 @@ export function aggregateSortResults(
     });
 
     const next = candidates[0].item;
+    next.copies.forEach(key => seenCopies.add(key));
     remaining.splice(remaining.indexOf(next), 1);
     selected.push(next);
     const platform = next.result.platform;
@@ -284,8 +334,7 @@ export function aggregateSortResults(
 
 /**
  * 按模式排序（稳定：同分/同时保持原始相对顺序，显式 index 比较，不依赖引擎）。
- * - default：综合 → 关键词、平台内原始 rank、时间、平台内互动相对分，
- *   再做轻量平台多样性调整。
+ * - default：综合 → 先看条件匹配和重复文案，相关度接近时兼顾各平台、时间与互动。
  * - latest：published_at 可解析从新到旧；无/非法时间放最后，保持原相对顺序。
  * - engagement：互动分数从高到低；缺失数据按 0；同分保持原顺序。
  */

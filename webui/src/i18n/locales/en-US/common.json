@@ -129,6 +129,7 @@
     "updating": "Updating, showing previous results",
     "searchFor": "Search:",
     "completedAt": "finished at",
+    "rankHint": "Prioritize query matches. Balance similar results by platform, date and engagement, with less repeated text.",
     "filter": {
       "keyword": "Filter by keyword",
       "saved": "Title, author, note or folder",

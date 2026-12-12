@@ -69,8 +69,7 @@ const SORT_MODES: { key: SearchSortMode; label: string }[] = [
 ];
 
 /** 悬停提示：用户不必记「综合」是怎么算的，但想了解时能一眼看到。 */
-const SORT_HINTS: Record<SearchSortMode, string> = {
-  default: "综合：关键词相关度、平台内名次、发布时间与互动量加权",
+const SORT_HINTS = {
   latest: "最新：按发布时间从新到旧，没有时间的排在最后",
   engagement: "互动：点赞、评论、收藏、播放等互动量从高到低",
 };
@@ -305,7 +304,7 @@ export function ResultTabs({
                   key={mode.key}
                   type="button"
                   aria-pressed={sortMode === mode.key}
-                  title={SORT_HINTS[mode.key]}
+                  title={mode.key === "default" ? t("search.rankHint") : SORT_HINTS[mode.key]}
                   onClick={() => onSortModeChange(mode.key)}
                 >
                   {mode.label}
