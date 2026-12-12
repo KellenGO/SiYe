@@ -30,6 +30,9 @@ const AiModePage = lazy(() =>
 const HelpPage = lazy(() =>
   import('@/components/help/HelpPage').then((m) => ({ default: m.HelpPage }))
 )
+const LocalSearchPage = lazy(() =>
+  import('@/components/localSearch/LocalSearchPage').then((m) => ({ default: m.LocalSearchPage }))
+)
 
 /** 浅蓝色 Suspense 占位（不闪屏）。 */
 function PageLoading() {
@@ -54,6 +57,7 @@ function routeFromHash(): { view: ViewMode; settings: SettingsSection; favorites
   if (path.startsWith('/settings/ai')) return { view: 'accounts', settings: 'ai', favorites: 'local', home: false, aiConvId: null }
   if (path.startsWith('/settings/appearance')) return { view: 'accounts', settings: 'appearance', favorites: 'local', home: false, aiConvId: null }
   if (path.startsWith('/settings')) return { view: 'accounts', settings: 'search', favorites: 'local', home: false, aiConvId: null }
+  if (path.startsWith('/local-search')) return { view: 'local-search', settings: 'search', favorites: 'local', home: false, aiConvId: null }
   if (path.startsWith('/history')) return { view: 'history', settings: 'search', favorites: 'local', home: false, aiConvId: null }
   if (path.startsWith('/help')) return { view: 'help', settings: 'search', favorites: 'local', home: false, aiConvId: null }
   if (path.startsWith('/search')) return { view: 'search', settings: 'search', favorites: 'local', home: false, aiConvId: null }
@@ -90,6 +94,7 @@ function AppContent() {
   }, [viewMode])
   const [favoritesSection, setFavoritesSection] = useState<FavoritesSection>(initialRoute.favorites)
   const [aiConvId, setAiConvId] = useState<string | null>(initialRoute.aiConvId)
+  const [aiTurnTarget, setAiTurnTarget] = useState<{ conversation: string; turn: string } | null>(null)
   const [pendingAiPrompt, setPendingAiPrompt] = useState<PendingAiPrompt | null>(null)
   const [selectionDraft, setSelectionDraft] = useState<AiSelectionDraft | null>(null)
   const aiDrafts = useRef(new Map<string | null, string>())
@@ -130,7 +135,9 @@ function AppContent() {
         ? '/favorites/local'
         : mode === 'history'
           ? '/history'
-          : mode === 'help'
+          : mode === 'local-search'
+            ? '/local-search'
+            : mode === 'help'
             ? '/help'
             : mode === 'search' && viewMode === 'search'
               ? '/'
@@ -172,6 +179,11 @@ function AppContent() {
       setAiConvId(convId)
     }
   }, [])
+
+  const openAiConversationAtTurn = useCallback((convId: string, turnId?: string) => {
+    setAiTurnTarget(turnId ? { conversation: convId, turn: turnId } : null)
+    selectAiConversation(convId)
+  }, [selectAiConversation])
 
   const showSearchResultsRoute = () => {
     setHomeRoute(false)
@@ -223,6 +235,8 @@ function AppContent() {
                 {viewMode === 'ai' ? (
                   <AiModePage
                     conversationId={aiConvId}
+                    initialTurnTarget={aiTurnTarget}
+                    onConsumeTurnTarget={() => setAiTurnTarget(null)}
                     drafts={aiDrafts.current}
                     selectionDraft={selectionDraft}
                     onSelectionDraft={setSelectionDraft}
@@ -238,6 +252,16 @@ function AppContent() {
                   <HelpPage onShowDisclaimer={handleShowDisclaimer} onStartGuide={() => onboarding.goTo(0)} />
                 ) : viewMode === 'history' ? (
                   <HistoryPage />
+                ) : viewMode === 'local-search' ? (
+                  <LocalSearchPage
+                    onOpenAiConversation={openAiConversationAtTurn}
+                    onNavigateFavorites={(tab) => {
+                      const next = tab ?? 'local'
+                      setFavoritesSection(next)
+                      window.location.hash = `/favorites/${next}`
+                    }}
+                    onNavigateHistory={() => navigate('history')}
+                  />
                 ) : null}
               </div>}
             </Suspense>

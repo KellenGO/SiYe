@@ -99,6 +99,7 @@
     "navHome": "首页",
     "navFavorites": "收藏",
     "navHistory": "历史",
+    "navLocalSearch": "本机搜索",
     "navSettings": "设置",
     "mainNav": "主导航",
     "customize": "自定义",
@@ -429,5 +430,48 @@
     "selectModelTitle": "选择模型",
     "recommendedModels": "推荐模型",
     "customModelLabel": "自定义模型"
+  },
+  "localSearch": {
+    "title": "在本机记录里一次找齐",
+    "subtitle": "同时搜索本地收藏、跨平台同步收藏、观看历史、收藏备注和 AI 对话；全部在本机完成，不向平台或模型发送个人记录。",
+    "inputLabel": "搜索本机记录",
+    "placeholder": "搜关键词，空格分隔多词（如：咖啡机 维修）…",
+    "clearQuery": "清空搜索词",
+    "submit": "搜索本机",
+    "platformFilter": "按平台筛选",
+    "allPlatforms": "全部平台",
+    "privacyBadge": "仅在本机检索，不上传记录",
+    "loadFailed": "暂时无法读取本机记录，请重试。",
+    "retry": "重试",
+    "overviewLabel": "本机记录概览",
+    "scopeLabel": "本机检索分类",
+    "scopeAll": "全部命中",
+    "hitCount": "{{count}} 条",
+    "viewAllInBucket": "查看全部 {{count}} 条",
+    "browseSection": "去查看",
+    "emptyVaultTitle": "还没有积累本机记录",
+    "emptyVaultDesc": "在搜索结果中点开、收藏内容，写下备注，或发起 AI 对话后，都能在这里一次检索。",
+    "searching": "正在查找本机记录…",
+    "noMatchTitle": "没有找到和“{{query}}”相关的本机记录",
+    "noMatchDesc": "换个关键词试试，或清除排除词和平台筛选。",
+    "resetFilters": "清除筛选条件",
+    "emptyBucketTitle": "「{{bucket}}」里没有匹配内容",
+    "emptyBucketDesc": "可以切换到“全部命中”或其他分类查看。",
+    "watchLaterTag": "稍后再看",
+    "notePrefix": "备注",
+    "bucket": {
+      "favorites": "我的收藏",
+      "notes": "相关备注",
+      "history": "以前看过",
+      "synced": "同步收藏",
+      "ai": "AI 对话"
+    },
+    "bucketDesc": {
+      "favorites": "已收藏到本机的内容与自建夹",
+      "notes": "你亲手写下的备注与判断",
+      "history": "点开浏览过的页面记录",
+      "synced": "从各平台同步下来的收藏归档",
+      "ai": "历史提问与整理过的回答"
+    }
   }
 }

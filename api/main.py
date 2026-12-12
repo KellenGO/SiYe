@@ -37,6 +37,7 @@ from .routers.history import history_router
 from .routers.trending import trending_router
 from .routers.reading import reading_router
 from .routers.ai import ai_router
+from .routers.local_search import local_search_router
 from .schemas.search import HealthResponse
 from .services.environment_health import build_health_response
 from .services.search_job_manager import search_job_manager
@@ -125,6 +126,7 @@ app.include_router(history_router)  # watch history, /api/history prefix
 app.include_router(trending_router)  # platform trending words, /api/trending prefix
 app.include_router(reading_router)
 app.include_router(ai_router)
+app.include_router(local_search_router)
 
 
 @app.get("/api/health", response_model=HealthResponse)

@@ -31,6 +31,7 @@
 | 登录与账号（扩展 / 扫码 / profile） | [features/extension-login.md](features/extension-login.md) | `api/services/accounts.py`、`aggregate_search/worker.py` |
 | 许可与免责声明（首次启动接受门） | [features/license-disclaimer.md](features/license-disclaimer.md) | `webui/src/components/license/LicenseDisclaimer.tsx`、`webui/src/App.tsx` |
 | 观看历史（自动记录点开看过的内容） | [features/watch-history.md](features/watch-history.md) | `api/services/watch_history_store.py`、`webui/src/components/history/HistoryPage.tsx` |
+| 本机统一搜索（一次检索收藏、同步归档、历史、备注与 AI 对话） | [features/local-search.md](features/local-search.md) | `api/services/local_search.py`、`api/routers/local_search.py`、`webui/src/components/localSearch/LocalSearchPage.tsx` |
 | 外观与主题色（8 种色 × 深浅） | [features/appearance-themes.md](features/appearance-themes.md) | `webui/src/store/themeStore.ts`、`webui/src/index.css` |
 | 界面语言（中英双语、`<html lang>` 与标签页标题跟随） | [features/i18n.md](features/i18n.md) | `webui/src/i18n/index.ts`、`webui/src/components/layout/LanguageSwitch.tsx` |
 | 热搜卡片（各平台热词 → 一键聚合搜索） | [features/trending-board.md](features/trending-board.md) | `api/services/trending.py`、`webui/src/components/trending/TrendingBoard.tsx` |

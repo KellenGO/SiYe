@@ -1761,3 +1761,8 @@ class AiModeService:
 
 
 ai_mode_service = AiModeService()
+
+
+def get_ai_store() -> AiStore:
+    """FastAPI dependency returning the local AI conversation store."""
+    return ai_mode_service.store

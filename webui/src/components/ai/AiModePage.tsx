@@ -49,6 +49,8 @@ interface AiModePageProps {
   onSelectionDraft: Dispatch<SetStateAction<AiSelectionDraft | null>>;
   drafts: Map<string | null, string>;
   conversationId: string | null;
+  initialTurnTarget?: { conversation: string; turn: string } | null;
+  onConsumeTurnTarget?: () => void;
   pendingPrompt: PendingAiPrompt | null;
   onConsumePendingPrompt: () => void;
   onSelectConversation: (convId: string | null) => void;
@@ -143,6 +145,8 @@ function StepTimeline({
 
 export function AiModePage({
   conversationId,
+  initialTurnTarget = null,
+  onConsumeTurnTarget,
   selectionDraft,
   onSelectionDraft,
   drafts,
@@ -324,6 +328,12 @@ export function AiModePage({
   useLayoutEffect(() => {
     if (activeRun && followStream.current) jumpToLatest();
   }, [activeRun, jumpToLatest]);
+
+  useEffect(() => {
+    if (!initialTurnTarget) return;
+    setHistoryTarget(initialTurnTarget);
+    onConsumeTurnTarget?.();
+  }, [initialTurnTarget, onConsumeTurnTarget]);
 
   useLayoutEffect(() => {
     if (!historyTarget || historyTarget.conversation !== activeConv?.id) return;
