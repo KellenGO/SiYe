@@ -4267,13 +4267,13 @@ html.dark .search-ai-mode[data-has-query="true"] {
   gap: 6px;
   border-radius: 9px !important;
   border: 0 !important;
-  background: color-mix(in srgb, var(--siye-soft) 92%, var(--siye-bg)) !important;
+  background: transparent !important;
   color: var(--siye-muted) !important;
   font-size: 12.5px !important;
   font-weight: 500;
   line-height: 1;
-  opacity: 0.46;
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--siye-line) 80%, transparent);
+  opacity: 0.44;
+  box-shadow: none;
   transition:
     opacity 0.16s ease,
     transform 0.16s ease,
@@ -4282,13 +4282,10 @@ html.dark .search-ai-mode[data-has-query="true"] {
     box-shadow 0.18s ease;
 }
 .ai-composer-platforms .platform-choice.ai-platform-pill:hover:not(:disabled) {
-  opacity: 0.78;
+  opacity: 0.82;
   background: var(--siye-surface-elevated) !important;
   color: var(--siye-secondary) !important;
-  box-shadow:
-    0 1px 2px rgb(15 23 42 / 0.06),
-    0 2px 6px -2px rgb(15 23 42 / 0.08),
-    0 0 0 1px color-mix(in srgb, var(--siye-line-strong) 75%, transparent);
+  box-shadow: 0 0 0 1px var(--siye-line-strong);
 }
 .ai-composer-platforms .platform-choice.ai-platform-pill[aria-pressed="true"] {
   opacity: 1;
@@ -4296,41 +4293,43 @@ html.dark .search-ai-mode[data-has-query="true"] {
   color: var(--siye-ink) !important;
   font-weight: 500;
   box-shadow:
-    0 1px 2px rgb(15 23 42 / 0.08),
-    0 4px 10px -2px rgb(15 23 42 / 0.11),
-    0 0 0 1px rgb(15 23 42 / 0.06);
+    0 1px 2px rgb(15 23 42 / 0.05),
+    0 4px 10px -3px rgb(15 23 42 / 0.1);
 }
 .ai-composer-platforms .platform-choice.ai-platform-pill[aria-pressed="true"]:hover:not(:disabled) {
   transform: translateY(-1px);
   background: #ffffff !important;
   box-shadow:
-    0 2px 4px rgb(15 23 42 / 0.09),
-    0 6px 14px -3px rgb(15 23 42 / 0.14),
-    0 0 0 1px rgb(15 23 42 / 0.08);
+    0 2px 5px -1px rgb(15 23 42 / 0.09),
+    0 6px 14px -4px rgb(15 23 42 / 0.12),
+    0 0 0 1px var(--siye-line-strong);
 }
 .ai-composer-platforms .platform-choice.ai-platform-pill:active:not(:disabled) {
   transform: translateY(0);
 }
 html.dark .ai-composer-platforms .platform-choice.ai-platform-pill {
-  background: color-mix(in srgb, var(--siye-bg) 78%, var(--siye-soft)) !important;
+  background: transparent !important;
   opacity: 0.42;
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--siye-line) 70%, transparent);
+  box-shadow: none;
 }
 html.dark .ai-composer-platforms .platform-choice.ai-platform-pill:hover:not(:disabled) {
-  opacity: 0.76;
+  opacity: 0.8;
   background: var(--siye-surface-elevated) !important;
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 0.16);
 }
 html.dark .ai-composer-platforms .platform-choice.ai-platform-pill[aria-pressed="true"] {
   opacity: 1;
-  background: color-mix(in srgb, #ffffff 10%, var(--siye-surface-elevated)) !important;
+  background: color-mix(in srgb, #ffffff 9%, var(--siye-surface-elevated)) !important;
   color: var(--siye-ink) !important;
   box-shadow:
-    0 2px 6px rgb(0 0 0 / 0.42),
-    0 1px 0 inset rgb(255 255 255 / 0.08),
-    0 0 0 1px rgb(255 255 255 / 0.1);
+    0 2px 6px rgb(0 0 0 / 0.36),
+    0 1px 0 inset rgb(255 255 255 / 0.06);
 }
 html.dark .ai-composer-platforms .platform-choice.ai-platform-pill[aria-pressed="true"]:hover:not(:disabled) {
-  background: color-mix(in srgb, #ffffff 14%, var(--siye-surface-elevated)) !important;
+  background: color-mix(in srgb, #ffffff 13%, var(--siye-surface-elevated)) !important;
+  box-shadow:
+    0 3px 10px rgb(0 0 0 / 0.45),
+    0 0 0 1px rgb(255 255 255 / 0.18);
 }
 .ai-composer-platforms .ai-platform-dot {
   width: 5.5px;
@@ -4373,27 +4372,25 @@ html.dark .ai-composer-platforms .platform-choice.ai-platform-pill[data-platform
   gap: 6px;
   max-width: 248px;
   height: 31px;
-  padding: 0 11px;
-  border: 1px solid var(--siye-line);
-  border-radius: 999px;
-  background: var(--siye-surface-elevated);
+  padding: 0 10px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
   color: var(--siye-ink);
   font-size: 12.5px;
   font-weight: 500;
   cursor: pointer;
-  transition: background-color 0.14s, border-color 0.14s, color 0.14s;
+  transition: background-color 0.14s ease, color 0.14s ease;
 }
 .ai-composer-model-btn:hover:not(:disabled),
 .ai-composer-model-btn.is-open {
-  background: color-mix(in srgb, var(--siye-soft) 60%, var(--siye-brand-soft));
-  border-color: color-mix(in srgb, var(--siye-brand) 32%, var(--siye-line));
+  background: var(--siye-soft);
 }
 .ai-composer-model-btn:disabled {
   opacity: 0.6;
   cursor: not-allowed;
 }
 .ai-composer-model-btn.is-unconfigured {
-  border-color: var(--siye-line);
   color: var(--siye-amber);
 }
 .ai-composer-model-name {
