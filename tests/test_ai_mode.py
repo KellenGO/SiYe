@@ -22,6 +22,8 @@ from api.services.ai_mode import (
     AiModeService,
     AiValidationError,
     _FollowupStreamFilter,
+    _build_answer_messages,
+    _build_plan_messages,
     _build_select_messages,
     _combine_sources,
     _distinct_candidates,
@@ -451,6 +453,22 @@ def test_changed_budget_does_not_repeat_or_replace_a_model_number():
     assert _needs_search("只看 S24 手机", ["xhs"], [], [], {})
 
 
+def test_long_conversation_keeps_corrections_in_planning_and_answer_without_middle_answers():
+    turns = [
+        {"question": "预算3000，家用咖啡机", "answer": "最初方案"},
+        {"question": "预算改成2000，还要能打奶泡", "answer": "中途的冗长回答" * 400},
+        {"question": "精简一下", "answer": "简化版"},
+        {"question": "需要多大台面", "answer": "尺寸"},
+        {"question": "清洗怎么做", "answer": "清洗"},
+        {"question": "有替代机型吗", "answer": "替代"},
+    ]
+    for messages in (_build_plan_messages("哪台更合适", ["xhs"], turns, []),
+                     _build_answer_messages("哪台更合适", ["xhs"], turns, [], [])):
+        payload = str(messages)
+        assert payload.index("预算3000") < payload.index("预算改成2000，还要能打奶泡") < payload.index("需要多大台面")
+        assert "中途的冗长回答" not in payload and "简化版" not in payload
+
+
 @pytest.mark.asyncio
 async def test_incremental_search_keeps_original_constraints_and_resets_on_topic_change(tmp_path):
     cfg = AiConfig(path=tmp_path / "cfg.json", cipher=_identity_cipher)
@@ -502,7 +520,8 @@ async def test_incremental_search_keeps_original_constraints_and_resets_on_topic
     only = await ask("只看 S1，总结一下")
     assert [s["ref"] for s in only["sources"]] == ["S1"]
     assert "清洗详细体验" not in str(prompts[-1]) and not any(m["role"] == "assistant" for m in prompts[-1])
-    assert (await ask("整理成表格"))["queries"] == []
+    edited = await ask("整理成表格")
+    assert edited["queries"] == [] and [s["ref"] for s in edited["sources"]] == ["S1"]
     for _ in range(3):
         assert (await ask("只根据已有资料总结"))["queries"] == []
     assert len(searches) == 2 and "预算三千" in str(prompts[-1])
