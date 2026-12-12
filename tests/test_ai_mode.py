@@ -22,6 +22,8 @@ from api.services.ai_mode import (
     AiModeService,
     AiValidationError,
     _FollowupStreamFilter,
+    _build_select_messages,
+    _distinct_candidates,
     _format_material_context,
     _heuristic_select,
     _relevance_score,
@@ -845,3 +847,68 @@ def test_ai_mode_relevance_beats_viral_noise():
     assert _relevance_score(question, queries, relevant_low) > _relevance_score(question, queries, viral_noise)
     picked = _heuristic_select([viral_noise, relevant_low], limit=1, question=question, queries=queries)
     assert picked == [1]
+
+
+def test_selector_distinguishes_authors_dates_and_missing_comment_counts():
+    first = _sample_result("zhihu", "z1", "骑行通勤八公里，怎么选合适的车？")
+    first.update(author="小林", published_at="2026-12-01T13:00:00Z", metrics={"like_count": 0})
+    same = {**first, "content_id": "z2", "title": first["title"].replace("，", " ")}
+    other = {**first, "content_id": "z3", "author": "小刘"}
+    selected = _distinct_candidates([first, same, other])
+    assert selected == [first, other]
+    payload = _build_select_messages("买哪种车", selected, 10)[1]["content"]
+    assert "小林" in payload and "小刘" in payload and "2026-12-01" in payload
+    assert "赞0/评未知" in payload
+
+
+def test_fallback_does_not_add_unrelated_platforms_to_fill_slots():
+    noise = _sample_result("xhs", "n", "假期出游", likes=900000)
+    matched = _sample_result("bilibili", "v", "日常记录", likes=1)
+    matched["snippet"] = "刚试了平把，骑起来不错"
+    assert _heuristic_select([noise, matched], 10, "想买平把公路车") == [1]
+
+
+@pytest.mark.asyncio
+async def test_first_query_failure_keeps_next_result_and_only_reads_representative(tmp_path):
+    cfg = AiConfig(path=tmp_path / "cfg.json", cipher=_identity_cipher)
+    cfg.save("https://llm.example/v1", "test-model", "sk-test")
+    item = _sample_result("xhs", "a", "骑行通勤")
+    item["grouped_sources"] = [dict(item), _sample_result("zhihu", "z", "骑行通勤")]
+
+    async def search(keyword, platforms, cancel):
+        if keyword == "单车":
+            raise RuntimeError("first query failed")
+        return {"results": [item]}
+
+    async def collect(selected, on_item, cancel):
+        for row in selected:
+            await on_item(row, {})
+
+    svc = AiModeService(
+        config=cfg, store=AiStore(tmp_path / "convs"), search_fn=search, collect_fn=collect,
+        llm_json_fn=lambda *_: asyncio.sleep(0, result={"queries": ["单车", "骑行"]}),
+        llm_stream_fn=lambda *_: asyncio.sleep(0, result="摘要 [S1]"),
+    )
+    run = await svc.start_ask("通勤选择", ["xhs", "zhihu"])
+    events = await _collect_events(svc.subscribe(run["run_id"]))
+    assert events[-1]["type"] == "done"
+    final = events[-1]["run"]
+    assert final["sources"][0]["result"]["grouped_sources"] is None
+    assert "单车" in next(step["detail"] for step in final["steps"] if step["key"] == "search")
+
+
+@pytest.mark.asyncio
+async def test_explicit_no_relevant_selection_does_not_trigger_fallback_reads(tmp_path):
+    cfg = AiConfig(path=tmp_path / "cfg.json", cipher=_identity_cipher)
+    cfg.save("https://llm.example/v1", "test-model", "sk-test")
+    rows = [_sample_result("xhs", str(i), f"日常记录 {i}") for i in range(12)]
+    svc = AiModeService(
+        config=cfg, store=AiStore(tmp_path / "convs"),
+        search_fn=lambda *_: asyncio.sleep(0, result={"results": rows}),
+        collect_fn=lambda *_: pytest.fail("unrelated posts should not be read"),
+        llm_json_fn=lambda *_: asyncio.sleep(0, result={"queries": ["单车"], "selected": []}),
+    )
+    run = await svc.start_ask("单车", ["xhs"])
+    events = await _collect_events(svc.subscribe(run["run_id"]))
+    assert events[-1]["type"] == "error"
+    assert "关联较弱" in events[-1]["message"]

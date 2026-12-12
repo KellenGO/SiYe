@@ -23,6 +23,8 @@
 
 ## 关键决定
 
+- `api/services/ai_mode.py` 的 `_execute_run` 保留多词搜索中成功的结果，同一 ID 优先较完整摘要；`_distinct_candidates` 在标题、摘要及作者均相同且信息充足时去重。跨平台同稿只将实际读取的代表版本作为引用。超过 10 条候选时，`_build_select_messages` 附作者、日期和已知互动数；模型明确选择空列表时提示换词，调用失败或返回无效时由 `_heuristic_select` 兜底。兜底有文字匹配时不为凑数补入零匹配平台，互动加分低于一个摘要命中。以上规则不能保证相关性或来源独立性。
+
 - AI 历史栏搜索标题和各轮问题、回答，匹配时忽略大小写、全半角和连续空白。每条对话展示最近命中的一轮与短摘录，点击定位到该轮。沿用原有本机索引和列表上限，输入停顿后由 `api/services/ai_store.py` 的 `AiStore.list_conversations` 和 `_turn_match` 读取匹配内容，空查询不逐个读文件。原始资料和链接字段不加入检索，匹配摘录不写入索引。
 
 - `webui/src/components/ai/AiModePage.tsx` 的 `AiModePage` 用可编辑问题示例引导输入，点击示例只填入空草稿。未提交草稿按会话暂存于 `webui/src/App.tsx` 的 `AppContent` 内存，切换会话、进设置或提交失败后可继续写，刷新或关闭页面即丢弃。流式输出跟随底部，向上翻阅时暂停，点击「回到最新回答」恢复。`webui/src/hooks/useAiMode.ts` 的 `useAiMode` 切换会话时不展示上一会话内容。
