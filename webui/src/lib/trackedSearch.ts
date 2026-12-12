@@ -2,7 +2,7 @@ import type { PlatformSlug, SearchJobResponse, UnifiedSearchResult } from "../ty
 import { PLATFORM_SLUGS, isPlatformSlug } from "./platformMeta.js";
 import { filterQueryTokens, filterResultGroups, resultKey, resultSources, safeContentUrl, type ResultFilters } from "./resultTools.js";
 import { sortResults, type SearchSortMode } from "./search/ranking.js";
-import type { AiSelectedPost } from "./aiSelection.js";
+import { canReadSelection, type AiSelectedPost } from "./aiSelection.js";
 
 export const TRACKS_KEY = "siye_search_tracks_v1";
 export const MAX_SEEN = 5000;
@@ -92,6 +92,18 @@ export function freshResults(rows: UnifiedSearchResult[], fresh: AiSelectedPost[
     if (!matches.length) return [];
     return [{ ...matches[0], grouped_sources: matches.length > 1 ? matches : null }];
   });
+}
+
+/** A small, editable sample. Keep the observation group attached even if read order changes. */
+export function comparisonPosts(track: SearchTrack): AiSelectedPost[] {
+  const previous = track.previous.filter(canReadSelection).slice(0, SAMPLE_SIZE);
+  const known = new Set(previous.map(resultKey));
+  const fresh = track.fresh.filter(post => !known.has(resultKey(post)) && canReadSelection(post)).slice(0, SAMPLE_SIZE);
+  if (!previous.length || !fresh.length) return [];
+  return [
+    ...previous.map(post => ({ ...post, discovery_group: "previous" as const })),
+    ...fresh.map(post => ({ ...post, discovery_group: "fresh" as const })),
+  ];
 }
 
 function parseTrack(raw: unknown): SearchTrack | null {

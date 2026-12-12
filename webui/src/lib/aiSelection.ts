@@ -5,9 +5,11 @@ import { resultKey, resultSources } from "./resultTools.js";
 export const MAX_AI_SELECTION = 10;
 export type AiSelectedPost = Pick<UnifiedSearchResult,
   "platform" | "content_id" | "content_type" | "url" | "title" | "snippet" | "author" |
-  "published_at" | "cover_url" | "metrics" | "duration_seconds">;
-export type AiSelectionLabel = Pick<AiSelectedPost, "platform" | "content_id" | "title">;
-export type AiSelectionDraft = { posts: AiSelectedPost[]; question: string };
+  "published_at" | "cover_url" | "metrics" | "duration_seconds"> & {
+    discovery_group?: "previous" | "fresh";
+  };
+export type AiSelectionLabel = Pick<AiSelectedPost, "platform" | "content_id" | "title" | "discovery_group">;
+export type AiSelectionDraft = { posts: AiSelectedPost[]; question: string; comparisonPrompt?: string };
 
 export function canReadSelection(post: AiSelectedPost): boolean {
   if (post.platform === "zhihu" && post.content_type === "zvideo") {

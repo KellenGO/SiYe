@@ -690,6 +690,25 @@ def _evidence_block(source: Dict[str, Any]) -> str:
     return f"{header}\n{source['context_text']}"
 
 
+def _discovery_context(sources: List[dict]) -> str:
+    """Use assigned refs, independent of async collection order and unreadable posts."""
+    groups = {"previous": [], "fresh": []}
+    for source in sources:
+        group = (source.get("result") or {}).get("discovery_group")
+        if group in groups:
+            groups[group].append(f"[{source['ref']}]")
+    if not any(groups.values()):
+        return ""
+    previous = " ".join(groups["previous"]) or "无可用资料"
+    fresh = " ".join(groups["fresh"]) or "无可用资料"
+    return (
+        f"\n追踪分组（按发现批次）：上次样本 {previous}，本次新发现 {fresh}。"
+        "发现时间不等于发布时间。原帖和评论按读取时的版本提供，没有历史全文快照。"
+        "比较时两组分别就近引用，指出相同条件下的差异和样本局限。"
+        "不能据样本推断整体趋势、同一帖子发生变化或某种意见消失。缺一组时说明无法比较。"
+    )
+
+
 def _build_plan_messages(
     question: str,
     platforms: List[str],
@@ -836,7 +855,7 @@ def _build_answer_messages(
         "5. 在完整回答的最末尾另起一行附上 2 到 3 个有价值的追问建议，严格使用格式：\n"
         "<!--FOLLOWUPS:[\"追问1\",\"追问2\",\"追问3\"]-->"
     )
-    messages: List[Dict[str, str]] = [{"role": "system", "content": sys_msg}]
+    messages: List[Dict[str, str]] = [{"role": "system", "content": sys_msg + _discovery_context(sources)}]
 
     for turn in _recent_with_origin(prior_turns):
         q = (turn.get("question") or "").strip()

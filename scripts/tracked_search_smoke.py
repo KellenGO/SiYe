@@ -31,6 +31,7 @@ def main():
         "/api/search/accounts": {"accounts": []}, "/api/library/items": {"items": []},
         "/api/library/collections": {"collections": []}, "/api/library/stats": {"total": 0},
         "/api/health": {"status": "ok", "environment_status": "ok"},
+        "/api/ai/conversations": {"items": []}, "/api/ai/config": {"configured": False, "profiles": []},
     }
     requests = []
     app = FastAPI()
@@ -99,6 +100,16 @@ def main():
         expect(page.locator(".results-block")).to_contain_text("通勤骑行实测")
         expect(page.locator(".results-block")).not_to_contain_text("骑行装备团购")
         previous = saved()
+        button("AI 对比两次发现").click()
+        preview = page.locator(".ai-selection-preview")
+        expect(preview.locator("li").first).to_contain_text("上次样本")
+        expect(preview.locator("li").last).to_contain_text("本次新发现")
+        draft = page.locator(".ai-composer textarea")
+        assert "通勤" in draft.input_value()
+        page.screenshot(path=OUTPUT / "tracked-compare.png")
+        preview.locator("li button").first.click()
+        expect(draft).to_have_value("")
+        page.goto(ORIGIN + "/#/search")
         page.reload()
         expect(page.locator(".track-delta")).to_contain_text("新发现 1 个来源")
         expect(button("最新")).to_have_attribute("aria-pressed", "true")

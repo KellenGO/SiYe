@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  createTrack, freshResults, MAX_SEEN, readTracks, refreshTrack, TRACKS_KEY, trackKey, writeTracks, type TrackScope,
+  comparisonPosts, createTrack, freshResults, MAX_SEEN, readTracks, refreshTrack, TRACKS_KEY, trackKey, writeTracks, type TrackScope,
 } from "../src/lib/trackedSearch.js";
 import type { SearchJobResponse, UnifiedSearchResult } from "../src/types/search.js";
 
@@ -26,6 +26,17 @@ function job(job_id: string, ...results: UnifiedSearchResult[]): SearchJobRespon
   };
 }
 const original = createTrack(scope, job("initial", post("1")), "local", now);
+
+test("comparison requires both groups, excludes unreadable links and limits each sample to five", () => {
+  const pool = Array.from({ length: 18 }, (_, i) => post(String(i)));
+  assert.deepEqual(comparisonPosts(original), []);
+  const invalid = { ...post("5"), url: "https://example.org/" };
+  assert.deepEqual(comparisonPosts({ ...original, previous: [post("1")], fresh: [invalid, post("1")] }), []);
+  const selected = comparisonPosts({ ...original, previous: pool.slice(0, 7), fresh: [invalid, ...pool.slice(8)] });
+  assert.deepEqual(selected.map(row => row.content_id), ["0", "1", "2", "3", "4", "8", "9", "10", "11", "12"]);
+  assert.equal(selected.filter(row => row.discovery_group === "previous").length, 5);
+  assert.equal(selected.filter(row => row.discovery_group === "fresh").length, 5);
+});
 
 test("tracking normalizes equivalent filter scopes and includes previous batches in the baseline", () => {
   assert.equal(trackKey(scope), trackKey({ ...scope, sort: "latest", platforms: ["zhihu", "douyin"],

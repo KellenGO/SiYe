@@ -1,13 +1,26 @@
-import { useState } from "react";
-import { Check, ChevronRight, RefreshCw, ScanSearch, Trash2 } from "lucide-react";
+import { useContext, useState } from "react";
+import { Check, ChevronRight, RefreshCw, ScanSearch, Sparkles, Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { PLATFORM_LABELS, type PlatformSlug, type SearchJobResponse } from "@/types/search";
 import { PLATFORM_SLUGS } from "@/lib/platformMeta";
 import { resultKey, safeContentUrl, type ResultFilters } from "@/lib/resultTools";
-import { trackKey, type SearchTrack, type TrackScope } from "@/lib/trackedSearch";
+import { comparisonPosts, trackKey, type SearchTrack, type TrackScope } from "@/lib/trackedSearch";
+import { SelectionContext } from "@/components/ai/SelectionContext";
 import type { useSearchTracks } from "@/hooks/useSearchTracks";
 
 type Tracking = ReturnType<typeof useSearchTracks>;
+
+function CompareChecks({ track }: { track: SearchTrack }) {
+  const { t } = useTranslation();
+  const askSelection = useContext(SelectionContext);
+  const posts = comparisonPosts(track);
+  if (!askSelection || !posts.length) return null;
+  const question = t("tracking.prompt", { keyword: track.keyword });
+  return <button className="text-link" type="button" title={t("tracking.compareHint")}
+    onClick={() => askSelection({ question, posts, comparisonPrompt: question })}>
+    <Sparkles aria-hidden="true" />{t("tracking.compare")}
+  </button>;
+}
 
 export function TrackAction({ tracking, job, sort, filters, platform, disabled }: {
   tracking: Tracking;
@@ -82,6 +95,7 @@ export function TrackedSearchShelf({ tracking, busy, onRefresh }: {
                   </li>;
                 })}
               </ul>}
+              <CompareChecks track={track} />
               <button type="button" className="text-link" onClick={() => tracking.setRemoving(track)}>
                 <Trash2 aria-hidden="true" />{t("tracking.remove")}
               </button>
@@ -114,6 +128,7 @@ export function TrackDelta({ tracking }: { tracking: Tracking }) {
           {t(tracking.newOnly ? "tracking.full" : "tracking.onlyNew")}
         </button>
       )}
+      <CompareChecks track={track} />
     </div>
   );
 }

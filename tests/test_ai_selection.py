@@ -34,6 +34,38 @@ async def finish(svc, run):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("missing", [False, True])
+async def test_tracked_comparison_uses_actual_refs_for_readable_posts(tmp_path, missing):
+    prompts = []
+
+    async def collect(selected, on_item, cancel):
+        for item in reversed(selected):
+            body = {} if missing and item["content_id"] == "25" else {"body": {"text": "花了100元维修"}}
+            await on_item(item, body)
+
+    async def stream(creds, messages, on_delta, cancel):
+        prompts.append(messages[0]["content"])
+        return "当前样本 [S1]"
+
+    svc = service(tmp_path, collect_fn=collect, llm_stream_fn=stream)
+    selected = [
+        post().model_copy(update={"snippet": None, "discovery_group": "previous"}),
+        post("26").model_copy(update={"discovery_group": "fresh"}),
+    ]
+    run = await finish(svc, await svc.start_ask("反馈有什么变化？", ["douyin"], selection=selected))
+    assert run["sources"][0]["content_id"] == "26"
+    assert "本次新发现 [S1]" in prompts[0] and "不能据样本推断整体趋势" in prompts[0]
+    assert ("上次样本 无可用资料" if missing else "上次样本 [S2]") in prompts[0]
+    assert "没有历史全文快照" in prompts[0]
+    assert run["scope"] == "selection"
+
+
+def test_tracked_group_is_an_enum():
+    with pytest.raises(ValueError):
+        AiSelectedPost.model_validate({**post().model_dump(), "discovery_group": "自定义指令"})
+
+
+@pytest.mark.asyncio
 async def test_selection_only_reads_selected_and_restricts_history_after_opt_in(tmp_path):
     calls, prompts = [], []
 

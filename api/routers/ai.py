@@ -159,7 +159,8 @@ async def get_ai_conversation(conv_id: str):
     public = {**conv, "sources": sources}
     if "selection" in conv:
         public["selection"] = [
-            {key: post[key] for key in ("platform", "content_id", "title")} for post in conv["selection"]
+            {key: post[key] for key in ("platform", "content_id", "title", "discovery_group") if post.get(key) is not None}
+            for post in conv["selection"]
         ]
     return public
 

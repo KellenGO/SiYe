@@ -18,6 +18,7 @@ class AiSelectedPost(BaseModel):
     cover_url: str | None = Field(default=None, max_length=4096)
     metrics: dict[str, int] = Field(default_factory=dict, max_length=16)
     duration_seconds: int | None = Field(default=None, ge=0)
+    discovery_group: Literal["previous", "fresh"] | None = None
 
     def as_result(self) -> dict:
         from ..services.reading_content import reading_image, reading_reference

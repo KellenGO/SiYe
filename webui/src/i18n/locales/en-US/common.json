@@ -108,6 +108,11 @@
     "unverifiedWarningToast": "{{count}} platform(s) not confirmed logged in; others still work."
   },
   "tracking": {
+    "compare": "Compare checks with AI",
+    "previous": "Previous sample",
+    "fresh": "Newly found",
+    "compareHint": "Up to 5 readable posts per group, grouped by discovery. Posts and comments reflect their contents when read.",
+    "prompt": "For “{{keyword}}”, how do the newly found reports compare with the previous sample? Cite each group separately. Distinguish supported differences from unknowns. Discovery dates can differ from publication dates.",
     "title": "Tracked searches",
     "manual": "Manual checks · Stored locally",
     "track": "Track search",

@@ -14,6 +14,7 @@
 | 五阶段四平台编排（拆词 → 搜索 → 精选 → 深读 → 流式回答） | `api/services/ai_mode.py`（`AiModeService`） |
 | 视频字幕、分集与章节 | `api/services/platform_materials.py`（`MaterialCollector.subtitles`、`caption_entries`、`subtitle_entries`、`bilibili_view_points`、`douyin_chapters`），`api/services/public_network.py` 的 `public_get_subtitle` |
 | 本机 AI 接口（含流式 SSE） | `api/routers/ai.py`（`ai_router`） |
+| 追踪对比样本与引用 | `api/schemas/ai.py` 的 `AiSelectedPost.discovery_group` 保存发现批次，`api/services/ai_mode.py` 的 `_discovery_context` 按实际可用的编号分组。资料不足时要求说明缺口，不能用抽样差异断言整体变化。 |
 | 前端接口与流式订阅、Markdown 引用解析 | `webui/src/lib/aiApi.ts`、`webui/src/lib/aiMarkdown.ts`、`webui/src/hooks/useAiMode.ts` |
 | 首页搜索框右侧「AI 模式」入口 | `webui/src/components/search/SearchBar.tsx`、`webui/src/components/search/SearchPage.tsx` |
 | 全页 AI 对话、按天分组历史栏、过程时间线与输入框 | `webui/src/components/ai/AiModePage.tsx`、`webui/src/components/ai/PlatformGlyph.tsx`、`webui/src/lib/aiHistoryGroups.ts`、`webui/src/components/ai/AiAnswerView.tsx`、`webui/src/components/ai/AiComposerModelMenu.tsx` |

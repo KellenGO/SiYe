@@ -640,20 +640,23 @@ export function AiModePage({
               <h2>{t("ai.selectionTitle", { count: staged.posts.length })}</h2>
               <p>{t(config?.profiles?.some(p => p.is_active && p.vision_enabled)
                 ? "ai.selectionVisionHint" : "ai.selectionHint")}</p>
+              {staged.posts.some(post => post.discovery_group) && <p>{t("tracking.compareHint")}</p>}
               <ul>
                 {staged.posts.map((post, index) => (
                   <li key={post.platform + post.content_id}>
                     <PlatformGlyph platform={post.platform} size={18} variant="brand" />
                     <div>
                       <strong>{post.title || t("ai.untitledPost")}</strong>
-                      <small>{[PLATFORM_LABELS[post.platform], post.author, post.published_at?.slice(0, 10)].filter(Boolean).join(" · ")}</small>
+                      <small>{[post.discovery_group && t(`tracking.${post.discovery_group}`), PLATFORM_LABELS[post.platform],
+                        post.author, post.published_at?.slice(0, 10)].filter(Boolean).join(" · ")}</small>
                       {!canReadSelection(post) && <span className="ai-turn-error">{t("ai.unsupportedPost")}</span>}
                     </div>
                     <button type="button" className="btn small" aria-label={t("ai.removePost", { title: post.title })}
                       disabled={submitting} onClick={() => {
                         const posts = staged.posts.filter((_, i) => i !== index);
-                        const question = posts.length === 1 && draft === t("ai.comparePrompt") ? "" : draft;
-                        onSelectionDraft(posts.length ? { posts, question } : null);
+                        const lostGroup = staged.comparisonPrompt === draft && new Set(posts.map(p => p.discovery_group)).size < 2;
+                        const question = lostGroup || (posts.length === 1 && draft === t("ai.comparePrompt")) ? "" : draft;
+                        onSelectionDraft(posts.length ? { ...staged, posts, question } : null);
                       }}>
                       <X size={15} aria-hidden="true" />
                     </button>
@@ -815,6 +818,7 @@ export function AiModePage({
                 <details>
                   <summary>{t("ai.selectionCount", { count: activeConv.selection.length })}</summary>
                   <ul>{activeConv.selection.map(post => <li key={post.platform + post.content_id}>
+                    {post.discovery_group && `${t(`tracking.${post.discovery_group}`)} · `}
                     {PLATFORM_LABELS[post.platform]} · {post.title || t("ai.untitledPost")}
                   </li>)}</ul>
                 </details>
