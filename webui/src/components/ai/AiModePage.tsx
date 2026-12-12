@@ -787,7 +787,7 @@ export function AiModePage({
                         style={{ backgroundColor: PLATFORM_COLORS[p] }}
                         aria-hidden="true"
                       />
-                      <PlatformGlyph platform={p} size={15} variant="brand" className="ai-platform-glyph" />
+                      <PlatformGlyph platform={p} size={16} variant="brand" className="ai-platform-glyph" />
                       <span>{PLATFORM_LABELS[p]}</span>
                     </button>
                   );
