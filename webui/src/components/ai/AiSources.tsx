@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { BookOpen, ChevronDown, ChevronRight, MessageSquareQuote } from "lucide-react";
+import { BookOpen, ChevronDown, ChevronRight, CornerDownRight, MessageSquareQuote } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { AiSource } from "@/lib/aiApi";
 import { extractCitedRefs } from "@/lib/aiMarkdown";
@@ -8,18 +8,36 @@ import { PLATFORM_COLORS, PLATFORM_LABELS } from "@/types/search";
 function SourceExcerpt({ source }: { source: AiSource }) {
   const { t } = useTranslation();
   const sections = source.read_sections || [];
+  const primary = source.excerpt_section;
+  const labels = sections.filter((key) => key !== primary).map((key) => t(`ai.section.${key}`));
+  if (primary && (primary !== "snippet" || sections.length)) {
+    labels.unshift(t("ai.excerptLabel", { kind: t(`ai.section.${primary}`) }));
+  }
+  const replies = new Set(source.comment_reply_indexes);
+  const comments = (source.comment_previews ?? []).map((text, index) => {
+    const reply = replies.has(index);
+    const Icon = reply ? CornerDownRight : MessageSquareQuote;
+    return (
+      <blockquote key={index} className={reply ? "ai-comment-reply" : undefined} aria-label={reply ? t("ai.reply") : undefined}>
+        <Icon size={14} aria-hidden="true" />
+        <span>{text}</span>
+      </blockquote>
+    );
+  });
   return (
     <div className="ai-excerpt">
-      <div className="ai-excerpt-type">
-        {sections.length ? sections.map((key) => t(`ai.section.${key}`)).join(" · ") : t("ai.snippetOnly")}
-      </div>
+      <div className="ai-excerpt-type">{labels.join(" · ") || t("ai.snippetOnly")}</div>
       {source.excerpt && <p>{source.excerpt}</p>}
-      {source.comment_previews?.map((text, index) => (
-        <blockquote key={index}>
-          <MessageSquareQuote size={14} aria-hidden="true" />
-          <span>{text}</span>
-        </blockquote>
-      ))}
+      {comments.slice(0, 2)}
+      {comments.length > 2 && (
+        <details className="ai-more-comments">
+          <summary>
+            <span>{t("ai.showDiscussion", { count: comments.length - 2 })}</span>
+            <span>{t("ai.hideDiscussion")}</span>
+          </summary>
+          {comments.slice(2)}
+        </details>
+      )}
     </div>
   );
 }

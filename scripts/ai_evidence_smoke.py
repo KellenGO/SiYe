@@ -30,9 +30,13 @@ def conversation():
                   "url": f"https://example.org/post/{index}", "content_type": "note",
                   "published_at": "2026-10-12", "snippet": "骑行体验", "metrics": {"comment_count": 999}}
         sources.append({**result, "result": result, "ref": f"S{index}", "read_sections": ["body"]})
-    sources[0].update(read_sections=["body", "comments"], comment_count=8,
+    sources[0].update(read_sections=["body", "comments"], excerpt_section="body", comment_count=8,
                       excerpt="到站后要扛两层楼，折起来容易，但每天上下楼还是得看重量。",
-                      comment_previews=["我们站早高峰不能带车，买之前最好先问一下。", "车把折叠后推着走不太稳。"])
+                      comment_reply_indexes=[1, 3, 6],
+                      comment_previews=["我们站早高峰不能带车，买之前最好先问一下。", "我这边装袋后能进站，各站规定可能不同。",
+                                        "车把折叠后推着走不太稳。", "同样的车，我换了辅助轮就好推多了。",
+                                        "我住五楼，没有电梯，每天只想把车停在楼下。", "单程八公里，我后来改成全程骑了。",
+                                        "如果下雨就不方便了。", "写字楼的电梯也要考虑进去。"])
     sources[1].update(excerpt="全程骑行的话，红灯多的路口起步、刹车的手感更重要。")
     sources[2].update(read_sections=[])
     turn = {
@@ -124,16 +128,31 @@ def main():
                 expect(page.locator(".ai-source-ref").first).to_have_text("S2")
                 page.get_by_role("button", name="有讨论 1").click()
                 expect(page.locator(".ai-source-row")).to_have_count(1)
-                expect(page.locator(".ai-source-row blockquote")).to_have_count(2)
+                expect(page.locator(".ai-source-row blockquote:visible")).to_have_count(2)
+                expect(page.locator(".ai-source-row .ai-excerpt-type")).to_contain_text("正文节选")
+                replies = page.locator(".ai-source-row .ai-comment-reply")
+                expect(replies.first).to_contain_text("装袋后能进站")
                 page.screenshot(path=OUTPUT / f"sources-{width}.png")
+                more = page.locator(".ai-source-row summary")
+                expect(more).to_have_accessible_name("再看 6 条讨论")
+                more.press("Enter")
+                expect(page.locator(".ai-source-row blockquote:visible")).to_have_count(8)
+                expect(replies).to_have_count(3)
+                expect(more).to_have_accessible_name("收起后续讨论")
+                if width == 1366:
+                    page.screenshot(path=OUTPUT / "discussion-1366.png")
                 assert page.evaluate("""() => ['.ai-chat-scroll', '.ai-composer', '.ai-evidence-list'].every(sel => {
                   const element = document.querySelector(sel);
                   return element.scrollWidth <= element.clientWidth + 1;
                 })""")
+                more.press("Space")
+                expect(page.locator(".ai-source-row blockquote:visible")).to_have_count(2)
                 toggle.click()
                 citation = page.locator(".ai-cite-badge").nth(1)
                 citation.click()
                 expect(page.get_by_role("dialog")).to_contain_text("早高峰不能带车")
+                page.locator(".ai-source-preview summary").click()
+                expect(page.locator(".ai-source-preview blockquote:visible")).to_have_count(8)
                 page.keyboard.press("Escape")
                 expect(citation).to_be_focused()
                 page.get_by_role("button", name="复制回答").click()

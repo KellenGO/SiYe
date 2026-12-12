@@ -281,12 +281,17 @@
     },
     "section": {
       "body": "Post",
+      "snippet": "Search snippet",
       "comments": "Comments",
       "subtitles": "Subtitles",
       "chapters": "Chapters",
       "ocr": "Image text"
     },
     "snippetOnly": "Search snippet only",
+    "excerptLabel": "{{kind}} excerpt",
+    "reply": "Reply",
+    "showDiscussion": "Show {{count}} more",
+    "hideDiscussion": "Show fewer comments",
     "snapshot": "{{ref}} · Excerpts used for this answer",
     "sourceTotal": "Sources · {{count}}",
     "commentsRead": "Comments and replies · {{count}}",

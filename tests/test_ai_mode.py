@@ -165,7 +165,7 @@ def test_material_budget_preserves_discussion_and_keeps_replies_together():
         {"text": "蹲", "id": "c1"},
         {"text": "  清洗   拆下来很方便 ", "id": "c2"},
         {"text": "清洗拆下来很方便", "id": "c3"},
-        {"text": "我这个型号不行", "parent_id": "c2"},
+        {"text": "我这个型号不行", "parent_id": "c2", "author": "不展示昵称"},
         {"text": "缺少主评论", "parent_id": "missing"},
         {"text": "  "},
     ]
@@ -181,7 +181,10 @@ def test_material_budget_preserves_discussion_and_keeps_replies_together():
     assert "清洗 拆下来很方便\n  ↳ 我这个型号不行" in ctx
     assert "缺少主评论" not in ctx and "清洗拆下来很方便" not in ctx
     assert evidence["comment_count"] == ctx.count("\n- ") + ctx.count("\n  ↳ ")
-    assert evidence["comment_previews"][0] == "清洗 拆下来很方便"
+    assert evidence["comment_previews"][:2] == ["清洗 拆下来很方便", "我这个型号不行"]
+    assert evidence["comment_reply_indexes"] == [1]
+    assert len(evidence["comment_previews"]) == evidence["comment_count"]
+    assert evidence["comment_previews"][-1].endswith("…") and "不展示昵称" not in str(evidence)
     assert all(text in ctx for text in evidence["comment_previews"])
     assert evidence["excerpt"] in ctx
 

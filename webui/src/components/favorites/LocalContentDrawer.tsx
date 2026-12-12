@@ -146,7 +146,7 @@ export function LocalContentDrawer({ result, library, onClose, fallbackFocus, sa
         }
         if (event.key !== "Tab") return;
         const scope = confirmation ?? panel.current;
-        const controls = [...(scope?.querySelectorAll<HTMLElement>('button:not(:disabled), a[href], input:not(:disabled), textarea:not(:disabled), select:not(:disabled), [contenteditable="true"]') ?? [])]
+        const controls = [...(scope?.querySelectorAll<HTMLElement>('button:not(:disabled), summary, a[href], input:not(:disabled), textarea:not(:disabled), select:not(:disabled), [contenteditable="true"]') ?? [])]
           .filter((element) => element.tabIndex >= 0 && element.getClientRects().length > 0);
         const first = controls[0];
         const last = controls[controls.length - 1];

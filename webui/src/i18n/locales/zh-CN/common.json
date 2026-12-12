@@ -281,12 +281,17 @@
     },
     "section": {
       "body": "正文",
+      "snippet": "搜索摘要",
       "comments": "评论",
       "subtitles": "字幕",
       "chapters": "视频章节",
       "ocr": "图片文字"
     },
     "snippetOnly": "仅搜索摘要",
+    "excerptLabel": "{{kind}}节选",
+    "reply": "回复",
+    "showDiscussion": "再看 {{count}} 条讨论",
+    "hideDiscussion": "收起后续讨论",
     "snapshot": "{{ref}} · 回答时的资料节选",
     "sourceTotal": "{{count}} 篇资料",
     "commentsRead": "含 {{count}} 条评论及回复",

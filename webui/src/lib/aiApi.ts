@@ -60,8 +60,10 @@ export interface AiSource {
   metrics?: Record<string, number>;
   read_sections?: string[];
   excerpt?: string;
+  excerpt_section?: string | null;
   comment_count?: number;
   comment_previews?: string[];
+  comment_reply_indexes?: number[];
   result: UnifiedSearchResult;
 }
 

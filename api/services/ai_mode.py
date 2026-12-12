@@ -222,7 +222,8 @@ def _discussion_rows(entries: List[Dict[str, Any]], question: str) -> List[Dict[
             continue
         seen.add(key)
         thread_id = parent or str(row.get("id") or f"row-{idx}")
-        threads.setdefault(thread_id, []).append({**row, "text": text[:260]})
+        excerpt = text if len(text) <= 260 else text[:259] + "…"
+        threads.setdefault(thread_id, []).append({**row, "text": excerpt})
 
     def relevance(thread: List[Dict[str, Any]]) -> float:
         text = " ".join(row["text"] for row in thread)
@@ -297,6 +298,7 @@ def _format_material_context(
     comments = _discussion_rows((collected.get("comments") or {}).get("entries") or [], question)
     comment_lines: List[str] = []
     previews: List[str] = []
+    reply_indexes: List[int] = []
     remaining = 1800
     for row in comments:
         likes = row.get("like_count")
@@ -307,8 +309,9 @@ def _format_material_context(
             break
         remaining -= len(line) + 1
         comment_lines.append(line)
-        if not row.get("parent_id") and len(previews) < 2:
-            previews.append(row["text"])
+        if row.get("parent_id"):
+            reply_indexes.append(len(previews))
+        previews.append(row["text"])
     if comment_lines:
         sections["comments"] = "\n".join(comment_lines)
 
@@ -333,6 +336,7 @@ def _format_material_context(
         "read_sections": [k for k in sections if k != "snippet"],
         "comment_count": len(comment_lines),
         "comment_previews": previews,
+        "comment_reply_indexes": reply_indexes,
         "excerpt": excerpts[best][0] if best else "",
         "excerpt_section": best,
     }
