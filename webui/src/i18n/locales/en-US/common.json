@@ -130,6 +130,11 @@
     "searchFor": "Search:",
     "completedAt": "finished at",
     "rankHint": "Prioritize query matches. Balance similar results by platform, date and engagement, with less repeated text.",
+    "saveSelection": "Save selected",
+    "alreadySaved": "All saved",
+    "savedSelection": "New favorites · {{count}}",
+    "skippedSaved": "Skipped {{count}}. Check your library limit and post links.",
+    "saveFailed": "Unable to save selected posts. Try again.",
     "filter": {
       "keyword": "Filter by keyword",
       "exclude": "Exclude",

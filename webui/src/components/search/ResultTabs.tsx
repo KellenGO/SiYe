@@ -13,7 +13,7 @@ import { useTranslation } from "react-i18next";
 import { ResultCard } from "./ResultCard";
 import { readContentView, writeContentView, type ContentView, type ContentViewScope } from "@/lib/contentView";
 import { recordView, type HistoryView } from "@/lib/historyApi";
-import { BookmarkControl, ExportActions, MembershipEditor, WatchLaterControl } from "./ResultTools";
+import { BookmarkControl, ExportActions, MembershipEditor, SaveSelection, WatchLaterControl } from "./ResultTools";
 import type { BookmarkLibrary } from "@/hooks/useBookmarks";
 import { DEFAULT_FILTERS, exportRows, filterResultGroups, groupKey, resultKey, resultSources, safeContentUrl, type ResultFilters } from "@/lib/resultTools";
 import { LocalContentCard } from "@/components/favorites/LocalContentCard";
@@ -400,6 +400,7 @@ export function ResultTabs({
             onClick={() => askSelection({ posts: selectedPosts, question: t("ai.comparePrompt") })}>
             {t("ai.compareSelected")}
           </button>
+          {library && !savedView && <SaveSelection results={selectedResults} library={library} fetchedAt={fetchedAt} />}
         </div>}
         {(bulkMode !== "ai" || selectedPosts.length > 0) && <ExportActions rows={rows} keyword={savedView ? "本地收藏" : keyword} />}
       </div>}

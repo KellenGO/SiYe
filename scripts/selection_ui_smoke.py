@@ -22,6 +22,8 @@ sys.path.insert(0, str(ROOT))
 def check(root):
     os.environ["SIYE_DATA_DIR"] = str(root)
     from api.routers import ai
+    from api.routers.library import library_router
+    from api.services.library_store import LibraryStore, get_library_store
     from api.services.ai_config import AiConfig
     from api.services.ai_mode import AiModeService
     from api.services.ai_store import AiStore
@@ -46,10 +48,6 @@ def check(root):
             {"id": i, "result": r, "last_viewed_at": when, "first_viewed_at": when, "view_count": 1}
             for i, r in enumerate(rows, 1)
         ]},
-        "/api/library/stats": {"total": 3, "saved_count": 3},
-        "/api/library/items": {"items": [{"id": i, "result": r, "saved": True, "saved_at": when,
-                                         "note": "私密备注", "collections": []} for i, r in enumerate(rows, 1)]},
-        "/api/library/collections": {"collections": []},
         "/api/search/accounts": {"accounts": []},
         "/api/health": {"status": "ok", "environment_status": "ok"},
     }
@@ -80,6 +78,10 @@ def check(root):
                                       llm_json_fn=plan, llm_stream_fn=stream)
     app = FastAPI()
     app.include_router(ai.ai_router)
+    library = LibraryStore(root / "library.db")
+    library.add_item(rows[0], note="私密备注", in_default=False)
+    app.include_router(library_router)
+    app.dependency_overrides[get_library_store] = lambda: library
     app.mount("/", StaticFiles(directory=ROOT / "webui" / "dist", html=True))
 
     with TestClient(app, base_url=ORIGIN) as client, sync_playwright() as pw:
@@ -120,6 +122,13 @@ def check(root):
             block.get_by_role("checkbox", name="选择当前全部结果").check()
             block.get_by_label("结果内关键词").fill("维修费用")
             expect(block.locator(".selection-actions")).to_contain_text("向 AI 提问")
+            if origin == "search":
+                block.get_by_role("button", name="收藏所选", exact=True).click()
+                expect(block.get_by_role("button", name="已全部收藏", exact=True)).to_be_disabled()
+                previous = library.get_item("douyin", "1")
+                assert previous["note"] == "私密备注" and not previous["in_default"]
+                assert library.get_item("zhihu", "2")["in_default"]
+                assert library.get_item("bilibili", "3") is None
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
             page.screenshot(path=OUTPUT / f"select-{width}.png")
             before = len(asks)

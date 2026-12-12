@@ -130,6 +130,11 @@
     "searchFor": "搜索:",
     "completedAt": "完成于",
     "rankHint": "优先匹配搜索条件，相关度接近时兼顾平台、时间和互动，减少重复文案",
+    "saveSelection": "收藏所选",
+    "alreadySaved": "已全部收藏",
+    "savedSelection": "已新增 {{count}} 条收藏",
+    "skippedSaved": "有 {{count}} 条未能收藏，请检查收藏容量或原文链接",
+    "saveFailed": "无法收藏所选内容，请重试",
     "filter": {
       "keyword": "结果内关键词",
       "exclude": "排除词",

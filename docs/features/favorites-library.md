@@ -27,6 +27,8 @@
 
 ## 关键决定
 
+- 搜索结果和跨平台收藏的多选栏提供「收藏所选」。`webui/src/components/search/ResultTools.tsx` 的 `SaveSelection` 仅添加当前筛选下勾选且未收藏的原帖，放入默认收藏夹。跳过已收藏的来源，保留已有备注和归属。所有选中来源都已收藏时按钮禁用，不能通过它批量取消收藏。
+
 - 在本地收藏夹内，`webui/src/lib/resultTools.ts` 的 `matchesFilters` 可将标题、作者、摘要、已保存备注和自建夹名一起搜索，空格分隔的词须全部命中同一条收藏。「有备注」只保留非空白备注。匹配上下文来自本机收藏库，不写入结果快照，也不参与普通搜索或 AI 检索。
 
 - `webui/src/components/search/ResultTabs.tsx` 的 `ResultTabs` 只将当前筛选命中的已选条目传给收藏夹批量操作。筛掉的勾选仍保留，清除筛选可恢复；不影响分批展示范围之外仍符合筛选的勾选。构建后用 `scripts/retrieval_filters_smoke.py` 验证。

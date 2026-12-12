@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Bookmark as BookmarkIcon, Check, Clock3, Copy, Download, FolderCog } from "lucide-react";
 import { toast } from "sonner";
+import { useTranslation } from "react-i18next";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import type { BookmarkLibrary } from "@/hooks/useBookmarks";
 import type { PlatformSlug, UnifiedSearchResult } from "@/types/search";
@@ -8,9 +9,40 @@ import { PLATFORM_LABELS } from "@/types/search";
 import type { Bookmark } from "@/lib/bookmarks";
 import { MAX_NOTE_LENGTH } from "@/lib/bookmarks";
 import { resultKey, resultLinks, resultSources, resultsCsv, resultsMarkdown, type ExportRow } from "@/lib/resultTools";
-import { collectionMembership, setUnsaveConfirm, unsaveConfirmEnabled, type LibraryItem, type MembershipState, type SystemCollectionKey } from "@/lib/libraryApi";
+import { addItemsToSystemCollection, collectionMembership, setUnsaveConfirm, toAddPayload, unsaveConfirmEnabled, type LibraryItem, type MembershipState, type SystemCollectionKey } from "@/lib/libraryApi";
 
 export const TOOL_BUTTON = "inline-flex items-center gap-1.5 rounded-lg border border-cyber-border-subtle px-2.5 py-1.5 text-xs text-cyber-text-secondary hover:text-brand-strong hover:border-brand/50 disabled:opacity-40 disabled:cursor-not-allowed";
+
+export function SaveSelection({ results, library, fetchedAt }: {
+  results: UnifiedSearchResult[];
+  library: BookmarkLibrary;
+  fetchedAt: Partial<Record<PlatformSlug, string | null>>;
+}) {
+  const { t } = useTranslation();
+  const [saving, setSaving] = useState(false);
+  const saved = new Set(library.items.filter(item => item.saved).map(item => item.key));
+  const pending = results.flatMap(resultSources).filter(source => !saved.has(resultKey(source)));
+  const save = async () => {
+    if (saving || library.loading || library.error || !pending.length) return;
+    setSaving(true);
+    try {
+      const entries = toAddPayload(pending, fetchedAt);
+      const stats = await addItemsToSystemCollection("default", entries);
+      await library.refresh();
+      const skipped = pending.length - entries.length + stats.skipped;
+      if (skipped) toast.warning(t("search.skippedSaved", { count: skipped }));
+      else toast.success(t("search.savedSelection", { count: entries.length }));
+    } catch {
+      toast.error(t("search.saveFailed"));
+    } finally {
+      setSaving(false);
+    }
+  };
+  return <button type="button" className="btn small" disabled={saving || !pending.length || library.loading || !!library.error}
+    title={library.error ?? undefined} onClick={() => void save()}>
+    {t(saving ? "action.loading" : results.length && !pending.length ? "search.alreadySaved" : "search.saveSelection")}
+  </button>;
+}
 
 export function ExportActions({ rows, keyword }: { rows: ExportRow[]; keyword: string }) {
   const download = (format: "csv" | "md") => {
