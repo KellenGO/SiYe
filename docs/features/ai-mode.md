@@ -54,6 +54,8 @@
 
 ## 已知坑 / 边界
 
+- `api/services/reading.py` 的 `ReadingService.cached_zhihu_body` 按账号和时间筛选缓存。核实或询问最新情况时，`AiModeService._collect_platform_materials` 只复用本轮检索开始后收到的知乎正文，未命中则尝试读原帖。普通提问与阅读仍可复用本次运行取得的正文。
+
 - `api/services/ai_mode.py` 的 `_recent_with_origin` 在首轮和最近三轮之间额外保留最多 1400 字符的用户问题，让早先更正的预算、对象和限制继续参与规划与回答。跳过中间的简单改写和模型旧答。简单改写只复用上一轮的来源。
 
 - `api/services/ai_mode.py` 的 `_execute_run` 在核实点名来源时优先重读该帖。没有搜回原帖时，明确重查的请求会尝试复用本机原帖入口，跳过未登录或限流平台。原链接可能已失效。重读只有摘要时保留旧正文，内容改变则使用新编号并保留原轮次快照。

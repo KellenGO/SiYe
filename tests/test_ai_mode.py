@@ -1010,6 +1010,44 @@ async def test_ai_search_enlarges_candidate_pool_without_background_hydration(tm
 
 
 @pytest.mark.asyncio
+async def test_zhihu_recheck_reuses_only_bodies_received_during_this_search(tmp_path, monkeypatch):
+    from api.services import accounts, platform_materials, reading, search_job_manager as sjm
+
+    cfg = AiConfig(path=tmp_path / "config.json", cipher=_identity_cipher)
+    cfg.save("https://llm.example/v1", "model", "sk-test")
+    reader = reading.ReadingService()
+    monkeypatch.setattr(reading, "reading_service", reader)
+    monkeypatch.setattr(reading, "get_account_generation", lambda _: 1)
+    monkeypatch.setattr(sjm.search_job_manager, "stop_platform_worker", lambda _: asyncio.sleep(0))
+    monkeypatch.setattr(accounts, "ensure_session_snapshot", lambda *a, **kw: asyncio.sleep(0))
+    key = ("zhihu", 1, "answer", "42")
+    reader.search_bodies[key] = (0, {"blocks": [{"type": "paragraph", "text": "旧版价格"}]})
+    post = {**_sample_result("zhihu", "42", "咖啡机"), "url": "https://www.zhihu.com/answer/42"}
+    seen = []
+
+    async def search(*args):
+        if len(seen) == 2:
+            reader._remember_search_body(key, {"blocks": [{"type": "paragraph", "text": "本轮价格"}]})
+        return {"results": [post]}
+
+    async def collect(self, item, previous=None):
+        seen.append(previous["body"]["text"] if previous else None)
+        return previous or {"body": {"text": "原帖重读"}}
+
+    monkeypatch.setattr(platform_materials.MaterialCollector, "collect", collect)
+    svc = AiModeService(config=cfg, store=AiStore(tmp_path / "store"), search_fn=search,
+                        llm_json_fn=lambda *_: asyncio.sleep(0, result={"queries": ["咖啡机"]}),
+                        llm_stream_fn=lambda *_: asyncio.sleep(0, result="回答"))
+    conv_id = None
+    for question in ("咖啡机", "请核实 S1 最新价格", "请核实 S2 最新价格"):
+        run = await svc.start_ask(question, ["zhihu"], conversation_id=conv_id)
+        conv_id = run["conversation_id"]
+        events = await _collect_events(svc.subscribe(run["run_id"]))
+        assert events[-1]["type"] == "done"
+    assert seen == ["旧版价格", None, "本轮价格"]
+
+
+@pytest.mark.asyncio
 async def test_platform_read_is_parallel_and_timeout_keeps_partial_evidence(tmp_path, monkeypatch):
     from api.services import accounts, ai_mode, platform_materials, search_job_manager as sjm
 

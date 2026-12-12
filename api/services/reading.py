@@ -126,10 +126,10 @@ class ReadingService:
         self.search_bodies.move_to_end(key)
         self._trim(self.search_bodies, MAX_SEARCH_BODIES)
 
-    def cached_zhihu_body(self, kind, identity, url):
+    def cached_zhihu_body(self, kind, identity, url, *, since=None):
         reading_reference(kind, identity, url)
         row = self.search_bodies.get(("zhihu", get_account_generation("zhihu"), kind, identity))
-        return row[1] if row else None
+        return row[1] if row and (since is None or row[0] >= since) else None
 
     def remember_search_body(self, payload, generation):
         if generation != get_account_generation("zhihu") or not isinstance(payload, dict):

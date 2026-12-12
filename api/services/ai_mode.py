@@ -980,6 +980,7 @@ class AiModeService:
         on_item: Callable[[Dict[str, Any], Dict[str, Any]], Awaitable[None]],
         cancel_event: asyncio.Event,
         thumbnails: Optional[dict] = None,
+        cache_since: Optional[float] = None,
     ) -> None:
         from .operation_coordinator import operation_coordinator
         from .search_job_manager import search_job_manager
@@ -993,7 +994,7 @@ class AiModeService:
             # A normal search may have started between the idle check and lease acquisition.
             if not await search_job_manager.wait_until_idle():
                 raise AiConflictError(busy_message)
-            await self._collect_platform_materials(selected, on_item, cancel_event, thumbnails)
+            await self._collect_platform_materials(selected, on_item, cancel_event, thumbnails, cache_since)
         finally:
             await operation_coordinator.release_exclusive("reading")
 
@@ -1003,6 +1004,7 @@ class AiModeService:
         on_item: Callable[[Dict[str, Any], Dict[str, Any]], Awaitable[None]],
         cancel_event: asyncio.Event,
         thumbnails: Optional[dict] = None,
+        cache_since: Optional[float] = None,
     ) -> None:
         from .accounts import ensure_session_snapshot
         from .platform_materials import MaterialCollector, body_from_reading
@@ -1048,7 +1050,7 @@ class AiModeService:
                 if item["platform"] == "zhihu" and item.get("content_type") in {"answer", "article"}:
                     try:
                         cached = reading_service.cached_zhihu_body(
-                            item["content_type"], str(item["content_id"]), item.get("url") or ""
+                            item["content_type"], str(item["content_id"]), item.get("url") or "", since=cache_since,
                         )
                         if cached:
                             from .platform_materials import material as make_material
@@ -1306,6 +1308,8 @@ class AiModeService:
                 platform_status_summary: Dict[str, str] = {}
 
                 async with self._platform_io_lock:
+                    # A refresh can reuse the body delivered by this search, never a previous one.
+                    cache_since = time.monotonic() if refresh else None
                     for q_idx, q_word in enumerate(queries, 1):
                         if cancel_event.is_set():
                             raise asyncio.CancelledError()
@@ -1504,7 +1508,7 @@ class AiModeService:
                         if self._collect_fn:
                             await self._collect_fn(selected, on_material_ready, cancel_event)
                         else:
-                            await self._default_collect(selected, on_material_ready, cancel_event, thumbnails)
+                            await self._default_collect(selected, on_material_ready, cancel_event, thumbnails, cache_since)
                 vision_note = ""
                 if thumbnails:
                     self._set_step(run, "read", "深读正文、热评与字幕", "running", "正在解读配图")
