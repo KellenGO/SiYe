@@ -57,6 +57,7 @@ _ADD_DETAIL_RE = re.compile(r"补充|加上|增加|新增|加一列|补上|还�
 _QUALIFIED_FIELD_RE = re.compile(r"([\u4e00-\u9fff]{2})(费用|成本|价格|时间|时长|流程|条件|政策|效果|体验)")
 _PROMO_RE = re.compile(r"私信(?:我|领|拿|发你)|加(?:微[信]?|[vV])(?:领|咨询|进群|[:：\d])|扫码(?:进群|领)|点(?:我)?主页(?:领|下单)|领券下单|代理招募")
 _FILLER_COMMENT_RE = re.compile(r"蹲+|蹲一个|求(?:链接|同款|带|分享)|同问|前排|沙发|打卡|已收藏|插眼|[哈啊嘿]{2,}|6{2,}|[赞顶]+")
+_COMMENT_QUESTION_RE = re.compile(r"^(?:请问|想问|求问|麻烦说下)|哪里|在哪|什么|多少|如何|好不好|怎么样|[吗呢嘛?？]$")
 _EXPERIENCE_RE = re.compile(r"实测|亲测|亲历|用了|用过|我(?:买|用|试|换|退|修|装)|复购|踩坑|复测|售后|退货|返修|更正|后续|更新后")
 _DETAIL_RE = re.compile(r"\d+(?:\.\d+)?\s*(?:元|块|年|月|周|天|小时|分钟|次|公里|km|kg|gb|%|℃)|[一二三四五六七八九十半]个?[年月周天]")
 
@@ -386,15 +387,27 @@ def _discussion_rows(entries: List[Dict[str, Any]], question: str, queries: List
             excerpt = excerpt.replace("\n", " ")
         threads.setdefault(thread_id, []).append({**row, "text": excerpt})
 
-    def relevance(thread: List[Dict[str, Any]]) -> float:
+    looking_for_questions = re.search(r"提问|疑问|常见问题|在问|都问|问得最多|关心什么", question)
+    ranked = []
+    for thread in threads.values():
         text = " ".join(row["text"] for row in thread)
-        score = _topic_score(question, queries, {"snippet": text})
-        score += 0.9 if _EXPERIENCE_RE.search(text) else 0
-        score += 0.5 if _DETAIL_RE.search(text.lower()) else 0
+        experience = _EXPERIENCE_RE.search(text)
+        detail = _DETAIL_RE.search(text.lower())
+        # An unanswered question may repeat every keyword without supplying an answer.
+        if (terms and not looking_for_questions and len(thread) == 1 and not experience and not detail
+                and re.fullmatch(r"[^，,。！!；;]{1,40}", text) and _COMMENT_QUESTION_RE.search(text)):
+            if not _topic_score(question, queries, {"snippet": _COMMENT_QUESTION_RE.sub(" ", text)}):
+                continue
+            score = 0.1
+        else:
+            score = _topic_score(question, queries, {"snippet": text})
+        score += 0.9 if experience else 0
+        score += 0.5 if detail else 0
         score += 0.2 if len(thread) > 1 else 0
-        return score + min(len(text), 80) / 800
+        ranked.append((score + min(len(text), 80) / 800, thread))
 
-    return [row for thread in sorted(threads.values(), key=relevance, reverse=True) for row in thread]
+    ranked.sort(key=lambda pair: pair[0], reverse=True)
+    return [row for _, thread in ranked for row in thread]
 
 
 def _section_passage(text: str, limit: int, terms: List[str], *, media: bool = False) -> Tuple[str, str, int]:

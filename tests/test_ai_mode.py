@@ -226,6 +226,28 @@ def test_discussion_prefers_experience_keeps_counterexample_and_rejects_spam():
     assert "滤网怎么样" in data["comment_previews"][-1]
 
 
+def test_unanswered_questions_do_not_outrank_experience_or_hide_useful_replies():
+    rows = [
+        {"text": "咖啡机维修费用怎么样？", "like_count": 999},
+        {"text": "操作时声音怎么样"},
+        {"text": "杯子在哪里买的？"},
+        {"text": "保多久呢？", "id": "warranty"},
+        {"text": "我买的保修两年。", "parent_id": "warranty"},
+        {"text": "过保后换泵花了380元。"},
+        {"text": "用了一个月就漏水，怎么办？"},
+    ]
+    collected = {"comments": {"entries": rows}}
+    evidence = _format_material_context({}, collected, "咖啡机维修费用怎么样？")
+    previews = evidence["comment_previews"]
+    assert "杯子在哪里买的？" not in previews
+    assert "操作时声音怎么样" not in previews
+    assert previews.index("过保后换泵花了380元。") < previews.index("咖啡机维修费用怎么样？")
+    assert previews[previews.index("保多久呢？") + 1] == "我买的保修两年。"
+    assert "用了一个月就漏水，怎么办？" in previews
+    asked = _format_material_context({}, collected, "大家都在问什么？")
+    assert "杯子在哪里买的？" in asked["comment_previews"]
+
+
 def test_practical_feedback_beats_promotions_on_the_same_topic():
     ad = _sample_result("xhs", "a", "咖啡机 清洗", likes=999999)
     ad["snippet"] = "私信我领券下单"

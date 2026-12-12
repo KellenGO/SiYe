@@ -23,6 +23,8 @@
 
 ## 关键决定
 
+- `api/services/ai_mode.py` 的 `_discussion_rows` 对没有跟帖、经历或数值细节的短问句，去掉「怎么样」等问法再匹配主题。未匹配的略过，匹配的降低优先级。用户询问大家在问什么时保留提问。仅按可见讨论判断，平台未返回的回复也会影响结果。
+
 - 抖音详情直接给出带时间的字幕行时，`libs/reading_douyin_captions.js` 也保留这些行。通过页面状态或页面脚本转交时，每条视频最多取 1000 行、64000 字符，超过上限时标记为部分字幕。`api/services/platform_materials.py` 的 `MaterialCollector.subtitles` 已有可用字幕时不再下载同帖字幕轨。
 
 - `api/services/ai_mode.py` 的 `_format_material_context` 为主节选之外的图片文字、画面解读、字幕或章节保留 `media_excerpts`。可在 `webui/src/components/ai/AiSources.tsx` 的 `SourceExcerpt` 中展开资料行或打开引用详情核对，内容来自本轮送入模型的文字。旧记录不会据此重新访问平台。
