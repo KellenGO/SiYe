@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { PlatformSlug } from "@/types/search";
+import type { AiSelectedPost } from "@/lib/aiSelection";
 import {
   cancelAiRun,
   deleteAiConversation,
@@ -219,13 +220,16 @@ export function useAiMode(initialConvId: string | null) {
   }, [attachToRun]);
 
   const ask = useCallback(
-    async (question: string, platforms: PlatformSlug[], convId?: string | null): Promise<AiRunSnapshot | null> => {
+    async (question: string, platforms: PlatformSlug[], convId?: string | null,
+      selection?: AiSelectedPost[], expandSearch?: boolean): Promise<AiRunSnapshot | null> => {
       setError("");
       try {
         const snapshot = await startAiAsk({
           question,
           platforms,
           conversation_id: convId === undefined ? activeConv?.id ?? null : convId,
+          selection,
+          expand_search: expandSearch,
         });
         refreshConversations();
         void attachToRun(snapshot);

@@ -11,6 +11,8 @@ import { useOnboarding } from '@/hooks/useOnboarding'
 import { useTranslation } from 'react-i18next'
 import type { PlatformSlug } from '@/types/search'
 import type { PendingAiPrompt } from '@/components/ai/AiModePage'
+import { SelectionContext } from '@/components/ai/SelectionContext'
+import type { AiSelectionDraft } from '@/lib/aiSelection'
 
 // 非搜索页按需加载，搜索主页面保持同步加载。
 const AccountsPage = lazy(() =>
@@ -89,6 +91,7 @@ function AppContent() {
   const [favoritesSection, setFavoritesSection] = useState<FavoritesSection>(initialRoute.favorites)
   const [aiConvId, setAiConvId] = useState<string | null>(initialRoute.aiConvId)
   const [pendingAiPrompt, setPendingAiPrompt] = useState<PendingAiPrompt | null>(null)
+  const [selectionDraft, setSelectionDraft] = useState<AiSelectionDraft | null>(null)
   const aiDrafts = useRef(new Map<string | null, string>())
   const pendingAiSeq = useRef(0)
   const [homeRoute, setHomeRoute] = useState(initialRoute.home)
@@ -150,7 +153,14 @@ function AppContent() {
 
   const askAiFromHome = useCallback((question: string, platforms: PlatformSlug[]) => {
     const id = ++pendingAiSeq.current
+    setSelectionDraft(null)
     setPendingAiPrompt({ id, question, platforms })
+    window.location.hash = '/ai'
+  }, [])
+
+  const askSelection = useCallback((draft: AiSelectionDraft) => {
+    setPendingAiPrompt(null)
+    setSelectionDraft(draft)
     window.location.hash = '/ai'
   }, [])
 
@@ -200,6 +210,7 @@ function AppContent() {
       {/* Main Area */}
       <main className="flex-1 w-full">
         {licenseAccepted && !showDisclaimer && (
+          <SelectionContext.Provider value={askSelection}>
           <div className="app-main-inner">
             <GettingStarted step={onboarding.step} onGoTo={onboarding.goTo} onDismiss={onboarding.dismiss} />
             {!onboarding.preferenceSaved && <p role="status" className="guide-storage-warning">{t("onboarding.storageUnavailable")}</p>}
@@ -213,6 +224,8 @@ function AppContent() {
                   <AiModePage
                     conversationId={aiConvId}
                     drafts={aiDrafts.current}
+                    selectionDraft={selectionDraft}
+                    onSelectionDraft={setSelectionDraft}
                     pendingPrompt={pendingAiPrompt}
                     onConsumePendingPrompt={() => setPendingAiPrompt(null)}
                     onSelectConversation={selectAiConversation}
@@ -239,6 +252,7 @@ function AppContent() {
               </Suspense>
             </div>}
           </div>
+          </SelectionContext.Provider>
         )}
       </main>
 

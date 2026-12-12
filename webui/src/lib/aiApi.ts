@@ -1,5 +1,6 @@
 import axios from "axios";
 import type { PlatformSlug, UnifiedSearchResult } from "@/types/search";
+import type { AiSelectedPost, AiSelectionLabel } from "./aiSelection.js";
 
 export interface AiProfilePublic {
   id: string;
@@ -71,6 +72,7 @@ export interface AiSource {
 }
 
 export interface AiTurn {
+  scope?: "search" | "selection" | "expanded";
   id: string;
   question: string;
   platforms: PlatformSlug[];
@@ -97,6 +99,7 @@ export interface AiConversationSummary {
 }
 
 export interface AiConversation {
+  selection?: AiSelectionLabel[];
   id: string;
   title: string;
   platforms: PlatformSlug[];
@@ -107,6 +110,7 @@ export interface AiConversation {
 }
 
 export interface AiRunSnapshot {
+  scope?: AiTurn["scope"];
   run_id: string;
   conversation_id: string;
   turn_id: string;
@@ -208,11 +212,15 @@ export async function startAiAsk(params: {
   question: string;
   platforms: PlatformSlug[];
   conversation_id?: string | null;
+  selection?: AiSelectedPost[];
+  expand_search?: boolean;
 }): Promise<AiRunSnapshot> {
   const { data } = await axios.post<AiRunSnapshot>("/api/ai/ask", {
     question: params.question,
     platforms: params.platforms,
     conversation_id: params.conversation_id || undefined,
+    selection: params.selection,
+    expand_search: params.expand_search || undefined,
   });
   return data;
 }

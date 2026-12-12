@@ -23,6 +23,8 @@
 
 ## 关键决定
 
+- `webui/src/components/search/ResultTabs.tsx` 的 `ResultTabs` 在搜索、本机和跨平台收藏、历史的工具栏提供「选中提问」。`webui/src/lib/aiSelection.ts` 的 `selectionPosts` 仅从本次筛选下明确勾选的条目展开具体版本，知乎问题按回答勾选。未选时不能发送，超过 10 篇需减少选择。选「AI 对比」预填可修改的问题，选「向 AI 提问」自由输入。`webui/src/components/ai/AiModePage.tsx` 的 `AiModePage` 支持预览、移除和取消，发送时才请求模型。选中草稿在本次页面内独立保存，重载页面会清空。限定对话的输入区可以核对清单或勾选「本轮允许补搜」。不支持的原帖地址须移除。
+
 - `api/routers/ai.py` 的 `ask_ai` 接受新对话的 `selection`，上限 10 篇。`api/schemas/ai.py` 的 `AiSelectedPost.as_result` 复用站内阅读的地址与编号校验，仅接收原帖字段。收藏备注、收藏夹归属、浏览时间和其他版本均不在请求模型中。小红书读取需要的原文参数留在本机会话记录，选中资料预览和模型正文不带这些参数。
 - `api/services/ai_mode.py` 的 `AiModeService.start_ask`、`_execute_run` 按平台和内容编号去重。选中模式跳过拆词、搜索和自动精选，仍按原有预算从所选原帖深读正文、讨论、字幕和图片。无法读取时提示范围，全部不可用时停止，不自动找替代帖。普通追问复用对应快照，核实时只重读所选范围。已有对话不能更换选中清单。显式传入 `expand_search` 允许这一轮按平台补搜，受原有 10 篇上限约束。下轮恢复限定范围并隔离补搜的问答和来源。重试沿用原轮的范围。
 

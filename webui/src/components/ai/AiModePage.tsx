@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import {
   AlertTriangle,
   ArrowDown,
@@ -26,6 +26,7 @@ import { LocalContentDrawer } from "@/components/favorites/LocalContentDrawer";
 import { useBookmarks } from "@/hooks/useBookmarks";
 import { useAiConfig, useAiMode } from "@/hooks/useAiMode";
 import type { AiSource, AiStep, AiTurn } from "@/lib/aiApi";
+import { canReadSelection, type AiSelectionDraft } from "@/lib/aiSelection";
 import { PLATFORM_SLUGS } from "@/lib/platformMeta";
 import { readContentView, writeContentView, type ContentView } from "@/lib/contentView";
 import { readPlatformPref, writePlatformPref } from "@/lib/searchExperience";
@@ -44,6 +45,8 @@ export interface PendingAiPrompt {
 }
 
 interface AiModePageProps {
+  selectionDraft: AiSelectionDraft | null;
+  onSelectionDraft: Dispatch<SetStateAction<AiSelectionDraft | null>>;
   drafts: Map<string | null, string>;
   conversationId: string | null;
   pendingPrompt: PendingAiPrompt | null;
@@ -59,7 +62,9 @@ function StepTimeline({
   steps,
   queries,
   turnStatus,
+  scope,
 }: {
+  scope?: AiTurn["scope"];
   steps: AiStep[];
   queries: string[];
   turnStatus: AiTurn["status"];
@@ -89,6 +94,8 @@ function StepTimeline({
     summaryText = t("ai.interrupted", { step: failedStep?.label || activeStep.label });
   } else if (isCancelled) {
     summaryText = t("ai.cancelledNotice");
+  } else if (scope === "selection" && steps.some(step => step.key === "read")) {
+    summaryText = steps.find(step => step.key === "read")?.detail || t("ai.onlySelection");
   } else {
     summaryText = queries.length ? t("ai.searchTerms", { terms: queries.join(" / ") }) : t("ai.reused");
   }
@@ -136,6 +143,8 @@ function StepTimeline({
 
 export function AiModePage({
   conversationId,
+  selectionDraft,
+  onSelectionDraft,
   drafts,
   pendingPrompt,
   onConsumePendingPrompt,
@@ -166,14 +175,24 @@ export function AiModePage({
   } = useAiMode(conversationId);
 
   const [historyOpen, setHistoryOpen] = useState(() => (typeof window === "undefined" ? true : window.innerWidth > 900));
-  const [draft, setDraftText] = useState(() => drafts.get(conversationId) ?? "");
+  const [textDraft, setDraftText] = useState(() => drafts.get(conversationId) ?? "");
+  const staged = conversationId ? null : selectionDraft;
+  const draft = staged?.question ?? textDraft;
+  const selection = staged?.posts ?? activeConv?.selection;
+  const unsupported = staged?.posts.some(post => !canReadSelection(post));
+  const [expandFor, setExpandFor] = useState<string | null>(null);
+  const expandSearch = !!activeConv?.selection && expandFor === conversationId;
   const [submitting, setSubmitting] = useState(false);
   const submittingRef = useRef(false);
   const setDraft = useCallback((text: string) => {
+    if (staged) {
+      onSelectionDraft({ ...staged, question: text });
+      return;
+    }
     if (text) drafts.set(conversationId, text);
     else drafts.delete(conversationId);
     setDraftText(text);
-  }, [conversationId, drafts]);
+  }, [conversationId, drafts, staged, onSelectionDraft]);
   const [configPending, setConfigPending] = useState(false);
   const [selectedPlatforms, setSelectedPlatforms] = useState<Set<PlatformSlug>>(() => {
     const saved = typeof window !== "undefined" ? readPlatformPref(window.localStorage) : [];
@@ -196,6 +215,7 @@ export function AiModePage({
   const lastConsumedPromptId = useRef<number | null>(null);
 
   useLayoutEffect(() => {
+    setExpandFor(null);
     setDraftText(drafts.get(conversationId) ?? "");
     followStream.current = true;
     setShowLatest(false);
@@ -211,12 +231,13 @@ export function AiModePage({
 
   const handlePickConversation = useCallback(
     (convId: string | null) => {
+      if (!convId) onSelectionDraft(null);
       onSelectConversation(convId);
       if (typeof window !== "undefined" && window.innerWidth <= 900) {
         setHistoryOpen(false);
       }
     },
-    [onSelectConversation],
+    [onSelectConversation, onSelectionDraft],
   );
 
   const togglePlatform = useCallback((p: PlatformSlug) => {
@@ -228,12 +249,12 @@ export function AiModePage({
       } else {
         next.add(p);
       }
-      if (typeof window !== "undefined") {
+      if (!expandSearch && typeof window !== "undefined") {
         writePlatformPref(window.localStorage, Array.from(next));
       }
       return next;
     });
-  }, []);
+  }, [expandSearch]);
 
   // Sync platform pills when loading an existing conversation
   useEffect(() => {
@@ -246,7 +267,8 @@ export function AiModePage({
     async (text: string, platforms = Array.from(selectedPlatforms)) => {
       const trimmed = text.trim();
       if (!trimmed || isRunning || configPending || submittingRef.current || !config?.configured) return;
-      if (conversationId && !activeConv) return;
+      if ((conversationId && !activeConv) || unsupported) return;
+      if (selection && !expandSearch) platforms = [...new Set(selection.map(item => item.platform))];
       if (!platforms.length) {
         toast.info(t("onboarding.emptyPlatformPrompt"));
         return;
@@ -257,8 +279,10 @@ export function AiModePage({
       followStream.current = true;
       setShowLatest(false);
       try {
-        const run = await ask(trimmed, platforms, conversationId);
-        if (run && drafts.get(conversationId) === text) {
+        const run = await ask(trimmed, platforms, conversationId, staged?.posts, expandSearch);
+        if (run) setExpandFor(null);
+        if (run && staged) onSelectionDraft(current => current === staged ? null : current);
+        if (run && !staged && drafts.get(conversationId) === text) {
           drafts.delete(conversationId);
           if (route === window.location.hash) setDraftText("");
         }
@@ -270,7 +294,8 @@ export function AiModePage({
         setSubmitting(false);
       }
     },
-    [isRunning, configPending, selectedPlatforms, config?.configured, activeConv, ask, conversationId, drafts, onSelectConversation, t],
+    [isRunning, configPending, selectedPlatforms, config?.configured, activeConv, ask, conversationId, drafts,
+      onSelectConversation, t, selection, staged, onSelectionDraft, expandSearch, unsupported],
   );
 
   // Keep the question editable if configuration or submission fails.
@@ -355,6 +380,7 @@ export function AiModePage({
     const idx = base.findIndex((t) => t.id === activeRun.turn_id);
     const liveTurn: AiTurn = {
       id: activeRun.turn_id,
+      scope: activeRun.scope,
       question: activeRun.question,
       platforms: activeRun.platforms,
       status: activeRun.status,
@@ -385,7 +411,7 @@ export function AiModePage({
   }, [activeConv, activeRun]);
 
   const isConfigured = !!config?.configured;
-  const cannotSubmit = isRunning || submitting || !isConfigured || configPending || (!!conversationId && !activeConv);
+  const cannotSubmit = isRunning || submitting || !isConfigured || configPending || !!unsupported || (!!conversationId && !activeConv);
   const lastTurnError = renderedTurns.length ? renderedTurns[renderedTurns.length - 1]?.error : null;
   const showTopErrorBanner = Boolean(error && error !== lastTurnError);
   const isWelcome = !loadingConv && renderedTurns.length === 0;
@@ -609,6 +635,35 @@ export function AiModePage({
               <Loader2 className="w-6 h-6 animate-spin text-brand" />
               <p>{t("action.loading")}</p>
             </div>
+          ) : staged ? (
+            <section className="ai-welcome-box ai-selection-preview">
+              <h2>{t("ai.selectionTitle", { count: staged.posts.length })}</h2>
+              <p>{t(config?.profiles?.some(p => p.is_active && p.vision_enabled)
+                ? "ai.selectionVisionHint" : "ai.selectionHint")}</p>
+              <ul>
+                {staged.posts.map((post, index) => (
+                  <li key={post.platform + post.content_id}>
+                    <PlatformGlyph platform={post.platform} size={18} variant="brand" />
+                    <div>
+                      <strong>{post.title || t("ai.untitledPost")}</strong>
+                      <small>{[PLATFORM_LABELS[post.platform], post.author, post.published_at?.slice(0, 10)].filter(Boolean).join(" · ")}</small>
+                      {!canReadSelection(post) && <span className="ai-turn-error">{t("ai.unsupportedPost")}</span>}
+                    </div>
+                    <button type="button" className="btn small" aria-label={t("ai.removePost", { title: post.title })}
+                      disabled={submitting} onClick={() => {
+                        const posts = staged.posts.filter((_, i) => i !== index);
+                        const question = posts.length === 1 && draft === t("ai.comparePrompt") ? "" : draft;
+                        onSelectionDraft(posts.length ? { posts, question } : null);
+                      }}>
+                      <X size={15} aria-hidden="true" />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              <button className="text-link" type="button" disabled={submitting} onClick={() => onSelectionDraft(null)}>
+                {t("ai.cancelSelection")}
+              </button>
+            </section>
           ) : renderedTurns.length === 0 ? (
             <div className="ai-welcome-box">
               <div className="ai-welcome-hero">
@@ -646,6 +701,8 @@ export function AiModePage({
                       <div className="ai-user-bubble">
                         <p>{turn.question}</p>
                         <div className="ai-turn-platforms">
+                          {turn.scope === "selection" && <span>{t("ai.onlySelection")}</span>}
+                          {turn.scope === "expanded" && <span>{t("ai.expanded")}</span>}
                           {(turn.platforms || []).map((p) => (
                             <span key={p} className="ai-turn-platform-tag">
                               <PlatformGlyph platform={p} size={11} />
@@ -658,6 +715,7 @@ export function AiModePage({
 
                     <div className="ai-assistant-block">
                       <StepTimeline
+                        scope={turn.scope}
                         steps={turn.steps || []}
                         queries={turn.queries || []}
                         turnStatus={turn.status}
@@ -752,6 +810,20 @@ export function AiModePage({
             </button>
           )}
           <div className="ai-composer-card">
+            {activeConv?.selection && (
+              <div className="ai-selection-scope">
+                <details>
+                  <summary>{t("ai.selectionCount", { count: activeConv.selection.length })}</summary>
+                  <ul>{activeConv.selection.map(post => <li key={post.platform + post.content_id}>
+                    {PLATFORM_LABELS[post.platform]} · {post.title || t("ai.untitledPost")}
+                  </li>)}</ul>
+                </details>
+                <label><input type="checkbox" checked={expandSearch} disabled={isRunning || submitting}
+                  onChange={event => setExpandFor(event.target.checked ? conversationId : null)} />
+                  {t("ai.expandSearch")}
+                </label>
+              </div>
+            )}
             <textarea
               ref={composerInputRef}
               rows={1}
@@ -759,7 +831,8 @@ export function AiModePage({
               maxLength={500}
               readOnly={submitting || !!pendingPrompt}
               aria-label={t("ai.question")}
-              placeholder={renderedTurns.length > 0 ? t("ai.followupPlaceholder") : t("ai.composerPlaceholder")}
+              placeholder={selection && !expandSearch ? t("ai.selectionPlaceholder")
+                : renderedTurns.length > 0 ? t("ai.followupPlaceholder") : t("ai.composerPlaceholder")}
               onChange={(e) => setDraft(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
@@ -769,7 +842,9 @@ export function AiModePage({
               }}
             />
             <div className="ai-composer-toolbar">
-              <div className="ai-composer-platforms" aria-label={t("search.scope")}>
+              {selection && !expandSearch ? (
+                <span className="ai-selection-lock">{t("ai.onlySelection")}</span>
+              ) : <div className="ai-composer-platforms" aria-label={t("search.scope")}>
                 {PLATFORM_SLUGS.map((p) => {
                   const active = selectedPlatforms.has(p);
                   return (
@@ -792,7 +867,7 @@ export function AiModePage({
                     </button>
                   );
                 })}
-              </div>
+              </div>}
 
               <div className="ai-composer-controls">
                 <AiComposerModelMenu

@@ -2748,6 +2748,11 @@ footer > div { width: 100% !important; max-width: none !important; padding: 0 !i
 }
 
 .content-toolbar-actions { display: flex; align-items: center; justify-content: flex-end; gap: 12px; flex-wrap: wrap; }
+.selection-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.selection-actions span { font-size: 12px; color: var(--siye-secondary); }
+.selection-actions .btn:not(:disabled) { color: var(--siye-brand-ink); background: var(--siye-brand-soft); }
+.selection-actions .btn:disabled { opacity: .48; }
+.selection-actions .btn:hover:not(:disabled) { box-shadow: inset 0 0 0 1px var(--siye-brand); }
 /* 排序切换：与「列表 / 网格」同一套滑动语言 —— 一个滑块在三个选项间平移，
    而不是原生下拉。滑块位置用 transform 过渡，不触发重排。 */
 .sort-switch { position: relative; display: inline-grid; grid-template-columns: repeat(3, minmax(0, 1fr)); padding: 2px; border: 1px solid var(--siye-line); border-radius: 7px; background: var(--siye-soft); }
@@ -3759,6 +3764,37 @@ html.dark .search-ai-mode[data-has-query="true"] {
   gap: 8px;
   text-align: left;
 }
+.ai-selection-preview ul { margin: 0 auto 12px; max-width: 600px; text-align: left; }
+.ai-selection-preview li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 14px;
+  padding: 13px 0;
+  align-items: center;
+  border-bottom: 1px solid var(--siye-line);
+  overflow-wrap: anywhere;
+}
+.ai-selection-preview strong { font-size: 14px; font-weight: 600; }
+.ai-selection-preview small { display: block; margin-top: 4px; color: var(--siye-muted); font-size: 12px; }
+.ai-selection-lock { color: var(--siye-brand-ink); font-size: 12px; }
+.ai-selection-scope {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  color: var(--siye-secondary);
+  font-size: 12px;
+  border-bottom: 1px solid var(--siye-line);
+  padding-bottom: 8px;
+  margin-bottom: 8px;
+}
+.ai-selection-scope summary { cursor: pointer; color: var(--siye-brand-ink); }
+.ai-selection-scope details { min-width: 0; flex: 1 1 130px; }
+.ai-selection-scope ul { max-height: min(22vh, 170px); overflow: auto; margin-top: 6px; overflow-wrap: anywhere; }
+.ai-selection-scope li { padding: 3px 0; }
+.ai-selection-scope label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.ai-selection-scope input { accent-color: var(--siye-brand); }
 .ai-starter-card {
   width: 100%;
   display: flex;

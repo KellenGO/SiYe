@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect, useRef, useCallback, type ReactNode } from "react";
+import { useState, useMemo, useEffect, useRef, useCallback, useContext, type ReactNode } from "react";
 import type { PlatformSlug, UnifiedSearchResult } from "@/types/search";
 import { PLATFORM_COLORS, PLATFORM_LABELS } from "@/types/search";
 import type { SearchSortMode } from "@/lib/searchExperience";
@@ -6,7 +6,9 @@ import {
   resolveActiveTab,
   sortResults,
 } from "@/lib/searchExperience";
-import { ArrowUpRight, Grid2X2, List, SlidersHorizontal, Trash2 } from "lucide-react";
+import { ArrowUpRight, Grid2X2, List, SlidersHorizontal, Sparkles, Trash2 } from "lucide-react";
+import { SelectionContext } from "@/components/ai/SelectionContext";
+import { MAX_AI_SELECTION, selectionPosts } from "@/lib/aiSelection";
 import { useTranslation } from "react-i18next";
 import { ResultCard } from "./ResultCard";
 import { readContentView, writeContentView, type ContentView, type ContentViewScope } from "@/lib/contentView";
@@ -100,6 +102,7 @@ export function ResultTabs({
   renderExtraActions,
 }: ResultTabsProps) {
   const { t } = useTranslation();
+  const askSelection = useContext(SelectionContext);
   const [views, setViews] = useState<Partial<Record<ContentViewScope, ContentView>>>(() => ({ [viewScope]: readContentView(viewScope) }));
   const contentView = views[viewScope] ?? readContentView(viewScope);
   const gridView = contentView === "grid";
@@ -133,7 +136,8 @@ export function ResultTabs({
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   useEffect(() => setExpanded(new Set()), [jobId, viewScope]);
-  const [exportOpen, setExportOpen] = useState(false);
+  const [bulkMode, setBulkMode] = useState<"ai" | "export" | null>(null);
+  const exportOpen = bulkMode !== null;
   // 收藏成功后的一次性提示：让用户当场改归属，不用跑到收藏页去找。
   const [membershipPrompt, setMembershipPrompt] = useState<{ group: string; keys: string[] } | null>(null);
   const closeMembershipPrompt = useCallback(() => setMembershipPrompt(null), []);
@@ -169,7 +173,7 @@ export function ResultTabs({
   // filters 是每次按键都新建的对象，放进来会让"勾选后打字筛选"把选择清空。
   // 被筛掉但已勾选的项本来就不计入 selectedResults，不会误伤批量操作。
   useEffect(() => setSelected(new Set()), [jobId, effectiveTab, selectionResetKey]);
-  useEffect(() => setExportOpen(false), [jobId]);
+  useEffect(() => setBulkMode(null), [jobId]);
 
   // 过滤一次、同时算平台计数：以前 `rankedResults` 与 `counts` 各调一次
   // `filterResultGroups`（每按键两遍全量过滤 + 两遍 groupZhihuQuestions），
@@ -249,6 +253,8 @@ export function ResultTabs({
   const selectedResults = useMemo(() => selected.size
     ? filteredResults.flatMap(result => result.question_answers ?? [result]).filter(result => selected.has(groupKey(result)))
     : [], [filteredResults, selected]);
+  const selectedPosts = useMemo(() => selectionPosts(selectedResults), [selectedResults]);
+  const tooMany = selectedPosts.length > MAX_AI_SELECTION;
   // 保留被筛掉的勾选，但只把当前筛选范围交给收藏夹批量操作，与导出一致。
   const lastReported = useRef<string[] | null>(null);
   useEffect(() => {
@@ -327,7 +333,15 @@ export function ResultTabs({
             <button type="button" aria-pressed={!gridView} onClick={() => setContentView("list")}><List aria-hidden="true" />列表</button>
             <button type="button" aria-pressed={gridView} onClick={() => setContentView("grid")}><Grid2X2 aria-hidden="true" />网格</button>
           </div>
-          {showExportTools && <button type="button" className="text-link" aria-expanded={exportOpen} onClick={() => { setExportOpen(!exportOpen); setSelected(new Set()); }}>{exportOpen ? (selectionToolLabel ? "收起" : "收起导出") : (selectionToolLabel ?? "导出 / 复制")}</button>}
+          {askSelection && showExportTools && !exportOpen && (
+            <button type="button" className="text-link inline-flex items-center gap-1" onClick={() => setBulkMode("ai")}>
+              <Sparkles size={14} aria-hidden="true" />{t("ai.selectPosts")}
+            </button>
+          )}
+          {showExportTools && <button type="button" className="text-link" aria-expanded={exportOpen}
+            onClick={() => { setBulkMode(exportOpen ? null : "export"); setSelected(new Set()); }}>
+            {exportOpen ? (bulkMode === "ai" || selectionToolLabel ? t("ai.closeSelection") : "收起导出") : (selectionToolLabel ?? "导出 / 复制")}
+          </button>}
         </div>
       </div>
 
@@ -375,9 +389,19 @@ export function ResultTabs({
                 if (allSelected) next.delete(groupKey(result)); else next.add(groupKey(result));
               } return next;
             })} />{hasQuestions ? "全选普通结果（问题回答请单独选择）" : "全选当前结果"}</label>
-          <span>{selectedResults.length ? `已选 ${selectedResults.length} 条` : "未勾选时导出当前全部结果"} · 导出 {rows.length} 个来源</span>
+          {bulkMode === "ai" ? <span role="status">{t("ai.selectionCount", { count: selectedPosts.length })}</span> :
+            <span>{selectedResults.length ? `已选 ${selectedResults.length} 条` : "未勾选时导出当前全部结果"} · 导出 {rows.length} 个来源</span>}
         </div>
-        <ExportActions rows={rows} keyword={savedView ? "本地收藏" : keyword} />
+        {askSelection && <div className="selection-actions">
+          {tooMany && <span role="status">{t("ai.selectionLimit", { count: MAX_AI_SELECTION })}</span>}
+          <button type="button" className="btn small" disabled={tooMany || !selectedPosts.length}
+            onClick={() => askSelection({ posts: selectedPosts, question: "" })}>{t("ai.askSelected")}</button>
+          <button type="button" className="btn small" disabled={tooMany || selectedPosts.length < 2}
+            onClick={() => askSelection({ posts: selectedPosts, question: t("ai.comparePrompt") })}>
+            {t("ai.compareSelected")}
+          </button>
+        </div>}
+        {(bulkMode !== "ai" || selectedPosts.length > 0) && <ExportActions rows={rows} keyword={savedView ? "本地收藏" : keyword} />}
       </div>}
       <div className={gridView ? "local-content-grid" : "result-list flex flex-col"}>
         {renderedResults.map((result, index) => {
