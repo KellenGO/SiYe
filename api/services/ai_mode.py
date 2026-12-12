@@ -16,6 +16,7 @@ from aggregate_search.models import PLATFORM_SLUGS, normalize_dedup_text
 from ..schemas.ai import AiSelectedPost
 
 from .ai_config import AiConfig, ai_config
+from .ai_evidence import comparison_context, overlapping_sources
 from .ai_llm import chat_json, extract_json_object, stream_chat
 from .ai_store import AiStore
 from .material_contract import public_url
@@ -827,6 +828,7 @@ def _build_answer_messages(
     prior_turns: List[Dict[str, Any]],
     sources: List[Dict[str, Any]],
     platform_notes: List[str],
+    overlaps: Optional[List[List[str]]] = None,
 ) -> List[Dict[str, str]]:
     platform_str = "、".join(PLATFORM_NAMES.get(p, p) for p in platforms)
     sys_msg = (
@@ -855,6 +857,9 @@ def _build_answer_messages(
         "5. 在完整回答的最末尾另起一行附上 2 到 3 个有价值的追问建议，严格使用格式：\n"
         "<!--FOLLOWUPS:[\"追问1\",\"追问2\",\"追问3\"]-->"
     )
+    if not _SIMPLE_EDIT_RE.fullmatch(question):
+        groups = overlapping_sources(sources) if overlaps is None else overlaps
+        sys_msg += comparison_context(question, sources, groups)
     messages: List[Dict[str, str]] = [{"role": "system", "content": sys_msg + _discovery_context(sources)}]
 
     for turn in _recent_with_origin(prior_turns):
@@ -949,6 +954,7 @@ class AiModeService:
             "queries": list(run["queries"]),
             "steps": [dict(s) for s in run["steps"]],
             "sources": [_public_source(s) for s in run["sources"]],
+            "overlap_groups": run.get("overlap_groups", []),
             "answer": run["answer"],
             "followups": list(run["followups"]),
             "error": run["error"],
@@ -1664,12 +1670,15 @@ class AiModeService:
 
             # 5. Stream answer
             self._set_step(run, "answer", "综合整理并生成回答", "running")
+            overlaps = overlapping_sources(sources)
+            run["overlap_groups"] = turn["overlap_groups"] = overlaps
             answer_msgs = _build_answer_messages(
                 turn["question"],
                 turn["platforms"],
                 prior_turns,
                 sources,
                 platform_notes,
+                overlaps,
             )
             if locked:
                 answer_msgs[0]["content"] += "\n只可使用本轮给出的选中资料。材料无法回答时说明缺口，不推测未读内容。"

@@ -66,6 +66,30 @@ def test_tracked_group_is_an_enum():
 
 
 @pytest.mark.asyncio
+async def test_duplicate_text_does_not_remove_selected_sources_or_leak_between_turns(tmp_path):
+    prompts = []
+
+    async def collect(selected, on_item, cancel):
+        report = "我买了咖啡机半年，每天早晨都会打一杯奶泡。上周开始蒸汽杆出水特别慢，清理了三遍之后才恢复，售后给我免费寄了一套配件。"
+        for item in selected:
+            await on_item(item, {"body": {"text": report}})
+
+    async def stream(creds, messages, on_delta, cancel):
+        prompts.append(messages[0]["content"])
+        return "清理后恢复 [S1]"
+
+    svc = service(tmp_path, collect_fn=collect, llm_stream_fn=stream)
+    run = await finish(svc, await svc.start_ask("这两篇实测如何？", ["douyin"], selection=[post(), post("88")]))
+    conv_id = run["conversation_id"]
+    assert len(run["sources"]) == 2 and run["overlap_groups"] == [["S1", "S2"]]
+    assert "高度重合" in prompts[0]
+    followup = await finish(svc, await svc.start_ask("只看 S1 的反馈", ["douyin"], conv_id))
+    assert followup["overlap_groups"] == [] and "高度重合" not in prompts[1]
+    turns = svc.store.get_conversation(conv_id)["turns"]
+    assert turns[0]["overlap_groups"] == [["S1", "S2"]] and turns[1]["overlap_groups"] == []
+
+
+@pytest.mark.asyncio
 async def test_selection_only_reads_selected_and_restricts_history_after_opt_in(tmp_path):
     calls, prompts = [], []
 

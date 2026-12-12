@@ -387,6 +387,7 @@ export function AiModePage({
       queries: activeRun.queries,
       steps: activeRun.steps,
       source_refs: activeRun.sources.map((s) => s.ref),
+      overlap_groups: activeRun.overlap_groups,
       answer: activeRun.answer,
       followups: activeRun.followups,
       error: activeRun.error,
@@ -727,6 +728,7 @@ export function AiModePage({
                       {(turnSources.length > 0 || turn.answer) && (
                         <AiSources
                           sources={turnSources} answer={turn.answer} completed={turn.status === "completed"}
+                          overlapGroups={turn.overlap_groups}
                           view={sourceView} onViewChange={changeSourceView} onSelect={setDrawerSource}
                         />
                       )}

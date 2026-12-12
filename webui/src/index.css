@@ -4168,6 +4168,7 @@ html.dark .search-ai-mode[data-has-query="true"] {
 @container (max-width: 549px) {
   .ai-evidence-list[data-view="grid"] { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 10px; }
   .ai-evidence-toolbar .content-view-switch span { display: none; }
+  .ai-evidence-toolbar { display: grid; grid-template-columns: minmax(0, 1fr) auto; padding: 8px; }
   .ai-evidence-toolbar .ai-evidence-filters { gap: 2px; }
   .ai-evidence-toolbar .ai-evidence-filters button { padding-inline: 6px; }
   .ai-evidence-toolbar .content-view-switch button { min-height: 32px; padding-inline: 8px; }

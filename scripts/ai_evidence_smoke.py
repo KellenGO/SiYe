@@ -56,6 +56,7 @@ def conversation():
         "id": "turn1", "question": question, "platforms": ["xhs", "douyin", "bilibili", "zhihu"],
         "status": "completed", "queries": ["8公里 骑行通勤", "折叠车 地铁接驳"],
         "source_refs": [source["ref"] for source in sources],
+        "overlap_groups": [["S5", "S7"]],
         "steps": [{"key": "search", "label": "搜索勾选的平台", "status": "completed", "detail": "已完成"}],
         "answer": ("如果全程骑，优先试**平把公路车** [S2]。需要带车坐地铁、上楼或放进工位，再考虑折叠车 [S1]。\n\n"
                    "## 先看每天最麻烦的那一段\n\n"
@@ -146,7 +147,14 @@ def main():
                 page.screenshot(path=OUTPUT / f"answer-{width}.png")
                 posters = page.locator(".ai-source-poster")
                 expect(posters).to_have_count(0)
-                toggle.click()
+                page.get_by_role("button", name="核对原文").click()
+                expect(posters).to_have_count(2)
+                expect(posters.first).to_contain_text("S5")
+                expect(posters.last).to_contain_text("S7")
+                page.get_by_role("button", name="仅摘要 1", exact=True).click()
+                expect(posters).to_have_count(1)
+                expect(posters.first).to_contain_text("S3")
+                page.get_by_role("button", name="全部 10", exact=True).click()
                 expect(posters).to_have_count(10)
                 expect(posters.first.locator("img")).to_have_attribute("src", "/covers/1")
                 expect(posters.nth(1).locator(".local-content-topic")).to_be_visible()
@@ -157,6 +165,7 @@ def main():
                 expect(page.locator(".ai-evidence-list .ai-excerpt")).to_have_count(0)
                 columns = page.locator(".ai-evidence-list").evaluate("el => getComputedStyle(el).gridTemplateColumns.split(' ').length")
                 assert columns == (4 if width == 1366 else 2)
+                page.screenshot(path=OUTPUT / f"overlap-{width}.png")
                 expect(posters.first).to_be_in_viewport(ratio=0.98)
                 assert page.evaluate("""() => ['.ai-evidence-toolbar', '.ai-evidence-list', '.ai-chat-scroll'].every(sel => {
                     const el = document.querySelector(sel);

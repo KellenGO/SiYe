@@ -14,6 +14,7 @@
 | 五阶段四平台编排（拆词 → 搜索 → 精选 → 深读 → 流式回答） | `api/services/ai_mode.py`（`AiModeService`） |
 | 视频字幕、分集与章节 | `api/services/platform_materials.py`（`MaterialCollector.subtitles`、`caption_entries`、`subtitle_entries`、`bilibili_view_points`、`douyin_chapters`），`api/services/public_network.py` 的 `public_get_subtitle` |
 | 本机 AI 接口（含流式 SSE） | `api/routers/ai.py`（`ai_router`） |
+| 多来源核对与相似段落识别 | `api/services/ai_evidence.py` 的 `overlapping_sources`、`comparison_context`，`api/services/ai_mode.py` 的 `_build_answer_messages`，`webui/src/components/ai/AiSources.tsx` 的 `AiSources` |
 | 追踪对比样本与引用 | `api/schemas/ai.py` 的 `AiSelectedPost.discovery_group` 保存发现批次，`api/services/ai_mode.py` 的 `_discovery_context` 按实际可用的编号分组。资料不足时要求说明缺口，不能用抽样差异断言整体变化。 |
 | 前端接口与流式订阅、Markdown 引用解析 | `webui/src/lib/aiApi.ts`、`webui/src/lib/aiMarkdown.ts`、`webui/src/hooks/useAiMode.ts` |
 | 首页搜索框右侧「AI 模式」入口 | `webui/src/components/search/SearchBar.tsx`、`webui/src/components/search/SearchPage.tsx` |
@@ -23,6 +24,9 @@
 | 旧问答与空间笔记导出 | `scripts/export_legacy_research.py`（`export_legacy_research`） |
 
 ## 关键决定
+
+- 选购、对比、口碑和体验类问题按本轮实际材料组织回答。独立材料一致时要求就近列举多个出处，分歧处分别标注使用条件、结果和反例。缺少评论、只有摘要、同平台同署名或只有一篇材料时给模型相应限制。单纯改写省略这段比较说明。输出仍由用户配置的模型生成，不能保证每项判断都正确。
+- 「文字重合」检查每轮送入模型的正文或摘要。去除标点并统一全半角后至少 48 个字符、至少 32 个不同的连续六字片段，组内两两重合量达到较大者的 83% 才提示。标题和评论不参加比对，不推断作者身份或转发方向。只保留本轮重合的资料编号，锁定选中的来源照常保留，历史会话不回填。点击「核对原文」筛出相关来源，还可以单看「仅摘要」的资料。
 
 - `webui/src/components/search/ResultTabs.tsx` 的 `ResultTabs` 在搜索、本机和跨平台收藏、历史的工具栏提供「选中提问」。`webui/src/lib/aiSelection.ts` 的 `selectionPosts` 仅从本次筛选下明确勾选的条目展开具体版本，知乎问题按回答勾选。未选时不能发送，超过 10 篇需减少选择。选「AI 对比」预填可修改的问题，选「向 AI 提问」自由输入。`webui/src/components/ai/AiModePage.tsx` 的 `AiModePage` 支持预览、移除和取消，发送时才请求模型。选中草稿在本次页面内独立保存，重载页面会清空。限定对话的输入区可以核对清单或勾选「本轮允许补搜」。不支持的原帖地址须移除。
 
@@ -85,6 +89,8 @@
 - **多会话并发运行**：同一会话同一时间只允许运行一个任务（防同对话并发），最多支持 4 个不同会话同时问答；平台检索与深读通道按阶段安全排队，问题拆解与模型流式生成完全并行，可随时切回任意进行中的会话查看。
 
 ## 测试怎么跑
+
+- `tests/test_ai_evidence.py`、`tests/test_ai_selection.py` 验证相似段落、单一来源、可用评论、同署名以及不同轮次隔离。`scripts/ai_evidence_smoke.py` 验证来源筛选、列表和网格。
 
 - 构建后运行 `.venv/Scripts/python.exe scripts/ai_evidence_smoke.py`，使用独立 Edge 实例和本机模拟数据检验来源、筛选、引用抽屉、复制和窄屏。
 

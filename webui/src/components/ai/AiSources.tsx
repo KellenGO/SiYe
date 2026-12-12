@@ -115,8 +115,11 @@ function SourcePoster({ source, onSelect }: { source: AiSource; onSelect: (sourc
   );
 }
 
-export function AiSources({ sources, answer, completed, view, onViewChange, onSelect }: {
+const SOURCE_FILTERS = ["all", "cited", "discussion", "snippet", "overlap"] as const;
+
+export function AiSources({ sources, answer, completed, view, onViewChange, onSelect, overlapGroups = [] }: {
   sources: AiSource[];
+  overlapGroups?: string[][];
   answer: string;
   completed: boolean;
   view: ContentView;
@@ -126,10 +129,7 @@ export function AiSources({ sources, answer, completed, view, onViewChange, onSe
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const evidence = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    if (open) evidence.current?.scrollIntoView({ block: "nearest" });
-  }, [open]);
-  const [filter, setFilter] = useState<"all" | "cited" | "discussion">("all");
+  const [filter, setFilter] = useState<typeof SOURCE_FILTERS[number]>("all");
   const refs = useMemo(() => completed ? extractCitedRefs(answer) : [], [answer, completed]);
   const byRef = new Map(sources.map((s) => [s.ref, s]));
   const cited = refs.flatMap((ref) => byRef.get(ref) ?? []);
@@ -137,12 +137,18 @@ export function AiSources({ sources, answer, completed, view, onViewChange, onSe
   const platforms = [...new Set(sources.map((s) => s.platform))];
   const discussion = sources.filter((s) => s.read_sections?.includes("comments"));
   const commentCount = discussion.reduce((sum, s) => sum + (s.comment_count ?? 0), 0);
-  const groups = { all: sources, cited, discussion };
+  const snippet = sources.filter(s => !s.read_sections?.length);
+  const related = overlapGroups.map(group => group.filter(ref => byRef.has(ref))).filter(group => group.length > 1);
+  const overlap = related.flatMap(group => group.map(ref => byRef.get(ref)!));
+  const groups = { all: sources, cited, discussion, snippet, overlap };
   const active = groups[filter].length ? filter : "all";
-  const summaryOnly = sources.length > 0 && sources.every((s) => !s.read_sections?.length);
+  const summaryOnly = sources.length > 0 && snippet.length === sources.length;
+  useLayoutEffect(() => {
+    if (open) evidence.current?.scrollIntoView({ block: "nearest" });
+  }, [open, active, view]);
 
   return (
-    <div className={`ai-evidence ${open ? "is-open" : ""}`} ref={evidence}>
+    <div className={`ai-evidence ${open ? "is-open" : ""}`}>
       {sources.length > 0 && (
         <button type="button" className="ai-evidence-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
           <span className="ai-evidence-glyphs" aria-hidden="true">
@@ -170,16 +176,24 @@ export function AiSources({ sources, answer, completed, view, onViewChange, onSe
         </button>
       )}
       {summaryOnly && <p className="ai-evidence-note">{t("ai.onlySnippets")}</p>}
+      {related.length > 0 && (
+        <p className="ai-evidence-note">
+          {t("ai.overlapHint", { refs: related.map(group => group.join(" / ")).join(" · ") })}{" "}
+          <button className="text-link" type="button" onClick={() => { setFilter("overlap"); setOpen(true); }}>
+            {t("ai.checkOverlap")}
+          </button>
+        </p>
+      )}
       {completed && answer && (missing.length > 0 || !refs.length) && (
         <p className="ai-evidence-note">
           {missing.length ? t("ai.unknownRefs", { refs: missing.join(", ") }) : t("ai.noCitations")}
         </p>
       )}
       {open && (
-        <div className="ai-evidence-panel" aria-label={t("ai.sourcesLabel")} role="region">
+        <div className="ai-evidence-panel" aria-label={t("ai.sourcesLabel")} role="region" ref={evidence}>
           <div className="ai-evidence-toolbar">
             <div className="ai-evidence-filters">
-              {(["all", "cited", "discussion"] as const).map((key) => groups[key].length > 0 && (
+              {SOURCE_FILTERS.map((key) => groups[key].length > 0 && !(key === "snippet" && summaryOnly) && (
                 <button key={key} type="button" aria-pressed={active === key} onClick={() => setFilter(key)}>
                   {t(`ai.sourceFilter.${key}`)} {groups[key].length}
                 </button>

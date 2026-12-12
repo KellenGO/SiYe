@@ -80,6 +80,7 @@ export interface AiTurn {
   queries: string[];
   steps: AiStep[];
   source_refs: string[];
+  overlap_groups?: string[][];
   answer: string;
   followups: string[];
   error?: string | null;
@@ -111,6 +112,7 @@ export interface AiConversation {
 
 export interface AiRunSnapshot {
   scope?: AiTurn["scope"];
+  overlap_groups?: string[][];
   run_id: string;
   conversation_id: string;
   turn_id: string;

@@ -362,11 +362,15 @@
     "sourceView": { "list": "List", "grid": "Grid" },
     "commentsRead": "Comments and replies · {{count}}",
     "sourceFilter": {
+      "snippet": "Snippets only",
+      "overlap": "Overlapping text",
       "all": "All",
       "cited": "Cited",
       "discussion": "With comments"
     },
     "onlySnippets": "Only search snippets were available. Check the original posts for details.",
+    "overlapHint": "Text overlaps substantially across {{refs}}. Repeated claims may share a source.",
+    "checkOverlap": "Review sources",
     "unknownRefs": "These references do not match this turn’s sources. Check the claims separately. {{refs}}",
     "noCitations": "This answer has no citations. Check the sources for support.",
     "citedLinks": "Cited sources",
