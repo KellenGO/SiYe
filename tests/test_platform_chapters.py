@@ -33,12 +33,12 @@ async def test_bilibili_view_points_extracted_even_without_subtitles(monkeypatch
     chapters = (res.get("metadata") or {}).get("chapters") or []
     assert [c["title"] for c in chapters] == ["开箱与配件", "实测温度稳定性"]
 
-    ctx, sections = _format_material_context(
+    evidence = _format_material_context(
         {"platform": "bilibili", "snippet": "简介"},
         {"body": {"state": "ok", "text": "视频简介"}, "subtitles": res, "comments": {}, "ocr": {}},
     )
-    assert "chapters" in sections
-    assert "00:45 实测温度稳定性" in ctx
+    assert "chapters" in evidence["read_sections"]
+    assert "00:45 实测温度稳定性" in evidence["context_text"]
     await collector.close()
 
 

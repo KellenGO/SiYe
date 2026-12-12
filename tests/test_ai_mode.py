@@ -17,10 +17,12 @@ from api.services.ai_config import AiConfig
 from api.services import ai_llm
 from api.services.ai_mode import (
     MAX_SELECTED_SOURCES,
+    MAX_SOURCE_CONTEXT_CHARS,
     AiConflictError,
     AiModeService,
     AiValidationError,
     _FollowupStreamFilter,
+    _format_material_context,
     _heuristic_select,
     _relevance_score,
 )
@@ -153,6 +155,44 @@ async def test_llm_chat_json_and_stream_downgrade_reasoning_effort(monkeypatch):
 
     ping = await ai_llm.test_connection({**creds, "reasoning_effort": ""})
     assert ping["ok"] is True and ping["model"] == "test-model"
+
+
+def test_material_budget_preserves_discussion_and_keeps_replies_together():
+    comments = [
+        {"text": "蹲", "id": "c1"},
+        {"text": "  清洗   拆下来很方便 ", "id": "c2"},
+        {"text": "清洗拆下来很方便", "id": "c3"},
+        {"text": "我这个型号不行", "parent_id": "c2"},
+        {"text": "缺少主评论", "parent_id": "missing"},
+        {"text": "  "},
+    ]
+    evidence = _format_material_context({}, {
+        "body": {"text": "正文" * 2000},
+        "ocr": {"entries": [{"state": "ok", "text": "图" * 3000}]},
+        "subtitles": {"entries": [{"text": "字幕" * 2000}]},
+        "comments": {"entries": comments + [{"text": f"{i}" + "长" * 500} for i in range(18)]},
+    }, "清洗麻烦吗")
+    ctx = evidence["context_text"]
+    assert len(ctx) <= MAX_SOURCE_CONTEXT_CHARS
+    assert evidence["read_sections"] == ["body", "ocr", "subtitles", "comments"]
+    assert "清洗 拆下来很方便\n  ↳ 我这个型号不行" in ctx
+    assert "缺少主评论" not in ctx and "清洗拆下来很方便" not in ctx
+    assert evidence["comment_count"] == ctx.count("\n- ") + ctx.count("\n  ↳ ")
+    assert evidence["comment_previews"][0] == "清洗 拆下来很方便"
+    assert all(text in ctx for text in evidence["comment_previews"])
+    assert evidence["excerpt"] in ctx
+
+
+def test_empty_material_is_not_reported_as_read():
+    empty = {
+        "comments": {"entries": [{"text": ""}, {"text": "!!!"}]},
+        "subtitles": {"entries": [{"text": " "}], "metadata": {"chapters": [{"title": " "}]}},
+        "body": {"reason": "受限"},
+    }
+    evidence = _format_material_context({"snippet": "摘要"}, empty)
+    assert evidence["context_text"] == "【搜索摘要】\n摘要"
+    assert evidence["read_sections"] == [] and evidence["comment_count"] == 0
+    assert _format_material_context({}, empty)["context_text"] == ""
 
 
 def test_followup_stream_filter_hides_trailing_marker():
