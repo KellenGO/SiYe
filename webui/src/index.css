@@ -3177,7 +3177,6 @@ html.dark .search-ai-mode[data-has-query="true"] {
 .ai-sidebar-icon-btn:focus-visible,
 .ai-back-btn:focus-visible,
 .ai-composer-model-btn:focus-visible,
-.ai-codex-end-icon:focus-visible,
 .ai-codex-model-trigger:focus-visible,
 .ai-codex-models-back:focus-visible,
 .ai-codex-models-gear:focus-visible,
@@ -4430,26 +4429,9 @@ html.dark .ai-composer-platforms .platform-choice.ai-platform-pill[data-platform
   gap: 12px;
 }
 .ai-codex-effort-head {
-  display: grid;
-  grid-template-columns: 28px 1fr 28px;
+  display: flex;
+  justify-content: center;
   align-items: center;
-  gap: 4px;
-}
-.ai-codex-end-icon {
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--siye-muted);
-  cursor: pointer;
-  transition: color 0.14s, background-color 0.14s;
-}
-.ai-codex-end-icon:hover:not(:disabled) {
-  color: var(--siye-ink);
-  background: var(--siye-soft);
 }
 .ai-codex-effort-center {
   min-width: 0;

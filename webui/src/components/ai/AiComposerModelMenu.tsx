@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { Brain, Check, ChevronLeft, ChevronRight, Loader2, Settings, Zap } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, Loader2, Settings } from "lucide-react";
 import { toast } from "sonner";
 import { useTranslation } from "react-i18next";
 import { AI_CONFIG_QUERY_KEY } from "@/hooks/useAiMode";
@@ -247,17 +247,6 @@ export function AiComposerModelMenu({ config, disabled, onConfigPendingChange, o
           {view === "effort" ? (
             <div className="ai-codex-effort-panel">
               <div className="ai-codex-effort-head">
-                <button
-                  type="button"
-                  className="ai-codex-end-icon"
-                  title={t("ai.effortShortDefault")}
-                  aria-label={t("ai.effortShortDefault")}
-                  disabled={busy || disabled}
-                  onClick={() => scheduleEffortCommit(0)}
-                >
-                  <Zap className="w-3.5 h-3.5" />
-                </button>
-
                 <div className="ai-codex-effort-center">
                   <div className="ai-codex-effort-label">{t(displayOption.labelKey)}</div>
                   <button
@@ -269,17 +258,6 @@ export function AiComposerModelMenu({ config, disabled, onConfigPendingChange, o
                     <ChevronRight className="w-3.5 h-3.5 flex-shrink-0" />
                   </button>
                 </div>
-
-                <button
-                  type="button"
-                  className="ai-codex-end-icon"
-                  title={t("ai.effortShortHigh")}
-                  aria-label={t("ai.effortShortHigh")}
-                  disabled={busy || disabled}
-                  onClick={() => scheduleEffortCommit(3)}
-                >
-                  <Brain className="w-3.5 h-3.5" />
-                </button>
               </div>
 
               <div className="ai-codex-slider">
