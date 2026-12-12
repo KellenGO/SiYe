@@ -53,6 +53,8 @@ _RESEARCH_COMMAND_RE = re.compile(r"^(?:请|麻烦)?(?:再|重新|补充|继续|
 _SIMPLE_EDIT_RE = re.compile(r"^(?:请|帮我)?(?:再)?(?:整理成表格|列成表格|做成表格|简短一点|精简一下|一句话总结|翻译成英文|翻译成中文)[吧。！! ]*$")
 _BUDGET_RE = re.compile(r"预算(?:改成|改到|调整到|换成|提高到|降到|降至|是|为|只有|不超过)?\s*([0-9]{2,7})(?:元|块)?")
 _REWRITE_RE = re.compile(r"总结|简短|精简|缩短|翻译|改写|换个说法|整理成|列成|做成|表格|一句话")
+_ADD_DETAIL_RE = re.compile(r"补充|加上|增加|新增|加一列|补上|还要|也要")
+_QUALIFIED_FIELD_RE = re.compile(r"([\u4e00-\u9fff]{2})(费用|成本|价格|时间|时长|流程|条件|政策|效果|体验)")
 _PROMO_RE = re.compile(r"私信(?:我|领|拿|发你)|加(?:微[信]?|[vV])(?:领|咨询|进群|[:：\d])|扫码(?:进群|领)|点(?:我)?主页(?:领|下单)|领券下单|代理招募")
 _FILLER_COMMENT_RE = re.compile(r"蹲+|蹲一个|求(?:链接|同款|带|分享)|同问|前排|沙发|打卡|已收藏|插眼|[哈啊嘿]{2,}|6{2,}|[赞顶]+")
 _EXPERIENCE_RE = re.compile(r"实测|亲测|亲历|用了|用过|我(?:买|用|试|换|退|修|装)|复购|踩坑|复测|售后|退货|返修|更正|后续|更新后")
@@ -141,8 +143,18 @@ def _followup_queries(question: str, turns: List[dict], plan: dict) -> List[str]
 
     anchor = next((t["queries"][0] for t in reversed(turns) if t.get("queries")), None)
     anchor = anchor or _fallback_query(turns[0]["question"])
-    focus = _RESEARCH_COMMAND_RE.sub("", _fallback_query(question))
+    detail = _ADD_DETAIL_RE.search(question)
+    focus = question
+    if detail and _REWRITE_RE.search(question, 0, detail.start()):
+        focus = question[detail.end():].strip() or question
+    focus = _RESEARCH_COMMAND_RE.sub("", _fallback_query(focus))
     focus = re.sub(r"^(?:那(?:么)?|(?:它|这个|这款)的?)|(?:呢|吗|怎么样|如何)$", "", focus).strip()
+    # Replace a standalone field such as “清洗费用” without dropping the product name.
+    subject, _, last = anchor.rpartition(" ")
+    field = _QUALIFIED_FIELD_RE.fullmatch(focus)
+    if subject and field and last.endswith(field[2]) and _QUALIFIED_FIELD_RE.fullmatch(last) and last != focus:
+        queries = [subject if q == anchor else q for q in queries]
+        anchor = subject
     budget = _BUDGET_RE.search(question)
     if budget:
         # Remove only previously stated amounts, never the model number in e.g. X3000.
@@ -181,7 +193,7 @@ def _needs_search(question: str, platforms: List[str], turns: List[dict], histor
         return False
     if plan.get("need_search") is not False:
         return True
-    if _REWRITE_RE.search(question):
+    if _REWRITE_RE.search(question) and not _ADD_DETAIL_RE.search(question):
         return False
     # A "no search" decision needs evidence beyond titles, snippets and chapter headings.
     usable = [s for s in history if set(s.get("read_sections") or []) - {"chapters"}]
@@ -195,6 +207,10 @@ def _needs_search(question: str, platforms: List[str], turns: List[dict], histor
     known = " ".join(t["question"] for t in _recent_with_origin(turns)).lower()
     novel = [term for term in terms if term not in known]
     text = "\n".join(s["context_text"] for s in usable).lower()
+    # Matching just “费用” in a cleaning report says nothing about the repair bill.
+    for subject, field in _QUALIFIED_FIELD_RE.findall(focus):
+        if field in text and subject in terms and subject not in text and subject not in known:
+            return True
     if any(term not in text for term in specific if term not in known):
         return True
     return not any(term in text for term in novel or terms)

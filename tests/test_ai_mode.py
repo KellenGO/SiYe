@@ -459,6 +459,24 @@ def test_explicit_source_and_history_survive_a_full_batch_of_new_posts():
     assert [s["ref"] for s in sources] == ["S4", "S0", *[f"S{i}" for i in range(5, 13)]]
 
 
+def test_followup_shared_attribute_does_not_hide_a_new_subject():
+    turns = [{"question": "家用咖啡机怎么选", "queries": ["X10 咖啡机 清洗费用"], "platforms": ["xhs"]}]
+    history = [{"context_text": "清洗费用一次 100 元。", "read_sections": ["body"]}]
+    question = "那维修费用呢？"
+    for queries in ([], ["维修费用"], ["X10 咖啡机 清洗费用"]):
+        plan = {"need_search": False, "queries": queries}
+        assert _needs_search(question, ["xhs"], turns, history, plan)
+        assert _followup_queries(question, turns, plan) == ["X10 咖啡机 维修费用"]
+    mixed = "整理成表格，加上维修费用"
+    assert _needs_search(mixed, ["xhs"], turns, history, {"need_search": False})
+    assert _followup_queries(mixed, turns, {}) == ["X10 咖啡机 维修费用"]
+    assert not _needs_search("它的费用呢？", ["xhs"], turns, history, {"need_search": False})
+    assert not _needs_search("只用之前的资料，列出维修费用", ["xhs"], turns, history, {})
+    history[0]["context_text"] += "维修花了 200 元。"
+    assert not _needs_search(question, ["xhs"], turns, history, {"need_search": False})
+    assert not _needs_search("清洗费用呢？", ["xhs"], turns, history, {"need_search": False})
+
+
 def test_changed_budget_does_not_repeat_or_replace_a_model_number():
     turns = [{"question": "预算3000元，买哪款咖啡机？", "queries": ["3000 X3000 咖啡机"], "platforms": ["xhs"]}]
     for plan in ({}, {"queries": ["3000 X3000 咖啡机"]}):
