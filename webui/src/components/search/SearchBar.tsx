@@ -178,16 +178,16 @@ export function SearchBar({
     onAskAi?.(trimmed, Array.from(selectedPlatforms) as PlatformSlug[]);
   }, [keyword, selectedPlatforms, onAskAi, onOpenAiMode]);
 
+  const showPopover = popoverOpen === "open" && history.length > 0;
+
   return (
     <form
       ref={searchPanelRef}
       onSubmit={handleSubmit}
-      className={`search-area search-panel relative rounded-[22px] border-0 bg-transparent p-0 shadow-none transition-[border-radius] ${
-        popoverOpen === "open" ? "rounded-b-none" : ""
-      }`}
+      className="search-area search-panel relative rounded-[22px] border-0 bg-transparent p-0 shadow-none"
     >
-      {/* 搜索行：输入 + 操作 */}
-      <div className="search-box search-row flex items-stretch gap-2.5">
+      {/* 搜索行：输入 + 操作（展开最近搜索时与下方浮层融为一体） */}
+      <div className={`search-box search-row flex items-stretch gap-2.5 ${showPopover ? "has-popover" : ""}`}>
         <div className="search-leading" aria-hidden="true">
           <Search aria-hidden="true" />
         </div>
@@ -211,17 +211,6 @@ export function SearchBar({
             // 光标停在最左边（圆角收缩区）会被裁成"上下窄中间宽"的一段弧线。
             className="w-full h-[58px] rounded-none border-0 bg-transparent text-[16px] text-cyber-text-primary placeholder:text-cyber-text-muted focus:outline-none disabled:opacity-50"
           />
-
-          {/* 聚焦浮层：最近搜索（必须 === "open"，"closed" 也是 truthy 字符串） */}
-          {popoverOpen === "open" && (
-            <SearchPopover
-              history={history}
-              disabled={isSearching}
-              onItemClick={handleHistoryItemClick}
-              onRemove={onHistoryRemove}
-              onClear={onHistoryClear}
-            />
-          )}
         </div>
 
         {keyword && !isSearching && (
@@ -277,6 +266,17 @@ export function SearchBar({
             <Sparkles aria-hidden="true" />
             <span>{t("ai.modeButton")}</span>
           </button>
+        )}
+
+        {/* 聚焦浮层：与外层搜索框同宽、无缝衔接（必须 === "open"，"closed" 也是 truthy 字符串） */}
+        {showPopover && (
+          <SearchPopover
+            history={history}
+            disabled={isSearching}
+            onItemClick={handleHistoryItemClick}
+            onRemove={onHistoryRemove}
+            onClear={onHistoryClear}
+          />
         )}
       </div>
 
