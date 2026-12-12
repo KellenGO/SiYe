@@ -107,7 +107,9 @@ async def douyin_page_detail(snapshot, identity, kind, url, *, page=None, raw=Fa
         if not raw or kind != "video":
             return False
         from .platform_materials import douyin_caption_urls
-        return bool(detail.get("subtitles") or douyin_caption_urls(detail))
+        video = detail.get("video") if isinstance(detail.get("video"), dict) else {}
+        return bool(detail.get("subtitles") or video.get("caption_list") or video.get("subtitle_list")
+                    or douyin_caption_urls(detail))
 
     async with AsyncExitStack() as owner:
         if page is None:

@@ -121,7 +121,10 @@ async def test_douyin_observer_and_page_state_retain_only_bounded_caption_fields
         const row = {aweme_id:'42', cookie:'secret', chapter_list:[{desc:'intro',timestamp:2400}],
           interaction_stickers:[{auto_video_caption_info:{auto_captions:[
             {language:'zh',url:{url_list:['//cdn.example/track']}, token:'secret'}]}}],
-          video:{}};
+          video:{caption_list:[
+            {start_time:1250,end_time:2250,text:'intro',private:'secret'},
+            {from:9,to:8,content:'invalid'},
+            ...Array.from({length:1000},(_,i) => ({from:i+3,to:i+4,content:'line'}))]}};
         const read = () => (""" + script + """)({identity:'42',kind:'video'});
         window.__INITIAL_STATE__ = row;
         const state = read();
@@ -133,7 +136,7 @@ async def test_douyin_observer_and_page_state_retain_only_bounded_caption_fields
         request.responseText = JSON.stringify({aweme_detail:row});
         request.send();
         const observed = read();
-        for (const field of ['subtitles','chapter_list']) {
+        for (const field of ['subtitles','subtitles_truncated','chapter_list']) {
           if (JSON.stringify(state[field]) !== JSON.stringify(observed[field])) throw Error(field);
         }
         if (JSON.stringify(state).includes('secret')) throw Error('leaked detail');
@@ -146,7 +149,17 @@ async def test_douyin_observer_and_page_state_retain_only_bounded_caption_fields
     page.add_init_script = install
     page.evaluate = evaluate
     result = await browser.douyin_page_detail({}, "42", "video", page.url, page=page, raw=True)
-    assert result["subtitles"] == [{"url": "//cdn.example/track", "lang": "zh"}]
+    assert result["subtitles"][:2] == [
+        {"url": "//cdn.example/track", "lang": "zh"}, {"text": "intro", "start": 1.25, "end": 2.25}]
+    assert result["subtitles_truncated"] and len(result["subtitles"]) == 1001
+    assert result["subtitles"][-1] == {"text": "line", "start": 1001, "end": 1002}
+    from api.services.platform_materials import MaterialCollector
+    collector = MaterialCollector()
+    try:
+        captions = await collector.subtitles(None, {"platform": "douyin"}, result)
+        assert captions["truncated"] and captions["entries"] == result["subtitles"][1:]
+    finally:
+        await collector.close()
     assert result["chapter_list"] == [{"desc": "intro", "timestamp": 2400}]
     assert "secret" not in str(result)
 

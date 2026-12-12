@@ -721,8 +721,10 @@ class MaterialCollector(ResultHydrator):
             try:
                 entries = subtitle_entries([row for row in tracks if isinstance(row, dict)
                                             and any(k in row for k in ("start", "from", "start_time"))])
+                partial = bool(entries) and detail.get("subtitles_truncated") is True
                 entries = entries or await self.caption_entries(urls)
                 result = component("ok", entries=entries) if entries else component("missing", reason="原帖未提供可读取的平台字幕")
+                result["truncated"] = partial
             except Exception as error:
                 result = failure(error, platform, "subtitles", "native_subtitle")
             if chapters:
