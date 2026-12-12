@@ -13,6 +13,7 @@ import { parseGroupKey, resultSources } from "@/lib/resultTools";
 import type { LibraryItem } from "@/lib/libraryApi";
 import type { PlatformSlug, UnifiedSearchResult } from "@/types/search";
 import { PLATFORM_COLORS, PLATFORM_LABELS, STATUS_LABELS } from "@/types/search";
+import { PlatformGlyph } from "@/components/ai/PlatformGlyph";
 import { PLATFORM_SLUGS } from "@/lib/platformMeta";
 import { moveCollection } from "@/lib/collectionOrder";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -423,8 +424,10 @@ export function FavoritesPage({ activeTab, onTabChange, onNavigateAccounts }: Fa
             </div>
             <div className="scope collection-scope" aria-label="收藏同步平台">
               <span className="scope-label">同步范围</span>
-              {PLATFORMS.map((platform) => <button key={platform} type="button" className="platform-choice" aria-pressed={selected.has(platform)} disabled={remote.busy} onClick={() => togglePlatform(platform)}>
-                <i className="pd" style={{ backgroundColor: PLATFORM_COLORS[platform] }} />{PLATFORM_LABELS[platform]}<span className="check">{selected.has(platform) ? "✓" : ""}</span>
+              {PLATFORMS.map((platform) => <button key={platform} type="button" className="platform-choice" data-platform={platform} aria-pressed={selected.has(platform)} disabled={remote.busy} onClick={() => togglePlatform(platform)}>
+                <span className="platform-tile-dot" style={{ backgroundColor: PLATFORM_COLORS[platform] }} aria-hidden="true" />
+                <PlatformGlyph platform={platform} size={15} variant="brand" className="platform-tile-glyph" />
+                <span>{PLATFORM_LABELS[platform]}</span>
               </button>)}
             </div>
             <p className="collection-count">同步所选平台 / 继续：跟进平台收藏夹内容，只新增。不会修改平台上的收藏。</p>

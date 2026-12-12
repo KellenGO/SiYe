@@ -678,7 +678,7 @@ export function AccountsPage({ activeSection, onSectionChange, onNavigateHelp }:
                   <h3>
                     <i className="pd" style={{ backgroundColor: color }} aria-hidden="true" />
                     <span>{name}</span>
-                    <span className={`px-2 py-0.5 rounded-full text-[10.5px] border ${VERDICT_BADGE[verdict.kind]}`}>
+                    <span className={`px-2 py-0.5 rounded-[6px] text-[10.5px] ${VERDICT_BADGE[verdict.kind]}`}>
                       {VERDICT_LABEL[verdict.kind]}
                       {acc.verified && <ShieldCheck className="w-3 h-3 inline ml-1" />}
                     </span>

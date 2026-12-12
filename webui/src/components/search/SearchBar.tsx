@@ -6,6 +6,7 @@ import type { SearchHistoryItem } from "@/lib/searchExperience";
 import { INITIAL_POPOVER_STATE, searchPopoverReducer } from "@/lib/searchPopover";
 import type { PlatformLimitMap } from "@/lib/platformLimits";
 import { SearchPopover } from "./SearchPopover";
+import { PlatformGlyph } from "@/components/ai/PlatformGlyph";
 import { PLATFORM_SLUGS } from "@/lib/platformMeta";
 import { useTranslation } from "react-i18next";
 
@@ -247,7 +248,7 @@ export function SearchBar({
             type="button"
             onClick={() => (onCancel ? onCancel() : handleReset())}
             disabled={isCancelling}
-            className="search-cancel h-[44px] min-w-[104px] self-center flex items-center justify-center gap-2 rounded-full border border-warn/40 bg-warn-soft text-warn font-semibold text-[13px] hover:bg-warn-soft/80 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+            className="search-cancel h-[44px] min-w-[104px] self-center flex items-center justify-center gap-2 rounded-[10px] border-0 bg-warn-soft text-warn font-semibold text-[13px] hover:bg-warn-soft/80 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
           >
             {isCancelling ? <Loader2 className="w-4 h-4 animate-spin" /> : <X className="w-4 h-4" />}
             {t("search.cancel")}
@@ -296,14 +297,16 @@ export function SearchBar({
                 disabled={isSearching}
                 onClick={() => togglePlatform(p)}
                 className="platform-choice"
+                data-platform={p}
                 aria-pressed={isSelected}
               >
-                <i
-                  className="pd"
-                  style={{ backgroundColor: color, opacity: isSelected ? 1 : 0.45 }}
+                <span
+                  className="platform-tile-dot"
+                  style={{ backgroundColor: color }}
+                  aria-hidden="true"
                 />
-                {PLATFORM_LABELS[p]}
-                <span className="check" aria-hidden="true">{isSelected ? "✓" : ""}</span>
+                <PlatformGlyph platform={p} size={16} variant="brand" className="platform-tile-glyph" />
+                <span>{PLATFORM_LABELS[p]}</span>
               </button>
               {onPlatformFetch && (
                 <button

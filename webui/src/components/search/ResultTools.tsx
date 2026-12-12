@@ -124,7 +124,7 @@ function SystemCollectionControl({ result, library, fetchedAt, collection, compa
   return <div ref={root} className="relative shrink-0">
     <button type="button" aria-label={`选择${baseLabel}平台 ${result.title}`} aria-expanded={open} aria-controls={id}
       title={savedCount ? `${baseLabel} ${savedCount}/${sources.length} 个来源，点击管理` : `选择要加入${baseLabel}的平台`}
-      className={`inline-flex items-center justify-center gap-1 h-8 min-w-8 rounded-full px-2 focus-visible:ring-2 focus-visible:ring-brand/50 ${savedCount ? "text-brand-strong bg-brand-soft" : "text-cyber-text-muted hover:text-brand-strong hover:bg-brand-soft"}`}
+      className={`inline-flex items-center justify-center gap-1 h-8 min-w-8 rounded-[8px] px-2 focus-visible:ring-2 focus-visible:ring-brand/50 ${savedCount ? "text-brand-strong bg-brand-soft" : "text-cyber-text-muted hover:text-brand-strong hover:bg-brand-soft"}`}
       onClick={() => setOpen(!open)}>
       <Icon className="w-3.5 h-3.5" fill={collection === "default" && savedCount ? "currentColor" : "none"} />
       {savedCount > 0 && <span className="text-[10px]">{savedCount}/{sources.length}</span>}
