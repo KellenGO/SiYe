@@ -1,7 +1,9 @@
-import { useMemo, useState } from "react";
-import { BookOpen, ChevronDown, ChevronRight, CornerDownRight, MessageSquareQuote } from "lucide-react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { BookOpen, ChevronDown, ChevronRight, CornerDownRight, Grid2X2, List, MessageSquareQuote } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { LocalContentCover } from "@/components/favorites/LocalContentCard";
 import type { AiSource } from "@/lib/aiApi";
+import type { ContentView } from "@/lib/contentView";
 import { extractCitedRefs } from "@/lib/aiMarkdown";
 import { PLATFORM_COLORS, PLATFORM_LABELS } from "@/types/search";
 
@@ -53,14 +55,49 @@ export function AiSourcePreview({ source }: { source: AiSource }) {
   );
 }
 
-export function AiSources({ sources, answer, completed, onSelect }: {
+function SourcePoster({ source, onSelect }: { source: AiSource; onSelect: (source: AiSource) => void }) {
+  const { t } = useTranslation();
+  const result = {
+    ...source.result,
+    cover_url: source.result.cover_url || source.cover_url || null,
+    snippet: source.excerpt || source.result.snippet,
+  };
+  const comments = source.comment_count ?? 0;
+  const discussionLabel = t("ai.commentsRead", { count: comments });
+  return (
+    <button type="button" className="ai-source-poster local-content-open" onClick={() => onSelect(source)}
+      aria-label={[source.ref, source.title, PLATFORM_LABELS[source.platform], source.author, comments > 0 && discussionLabel].filter(Boolean).join(" · ")}>
+      <LocalContentCover result={result} showMetric />
+      <span className="ai-source-ref">{source.ref}</span>
+      <span className="local-content-title" title={source.title}>{source.title || source.ref}</span>
+      <span className="ai-poster-meta">
+        <i style={{ background: PLATFORM_COLORS[source.platform] }} />
+        {PLATFORM_LABELS[source.platform]}
+        {source.author && <span className="ai-poster-author" title={source.author}>{source.author}</span>}
+        {comments > 0 && (
+          <span className="ai-poster-comments" title={discussionLabel} aria-label={discussionLabel}>
+            <MessageSquareQuote size={13} aria-hidden="true" />{comments}
+          </span>
+        )}
+      </span>
+    </button>
+  );
+}
+
+export function AiSources({ sources, answer, completed, view, onViewChange, onSelect }: {
   sources: AiSource[];
   answer: string;
   completed: boolean;
+  view: ContentView;
+  onViewChange: (view: ContentView) => void;
   onSelect: (source: AiSource) => void;
 }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
+  const evidence = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (open) evidence.current?.scrollIntoView({ block: "nearest" });
+  }, [open]);
   const [filter, setFilter] = useState<"all" | "cited" | "discussion">("all");
   const refs = useMemo(() => completed ? extractCitedRefs(answer) : [], [answer, completed]);
   const byRef = new Map(sources.map((s) => [s.ref, s]));
@@ -74,7 +111,7 @@ export function AiSources({ sources, answer, completed, onSelect }: {
   const summaryOnly = sources.length > 0 && sources.every((s) => !s.read_sections?.length);
 
   return (
-    <div className="ai-evidence">
+    <div className="ai-evidence" ref={evidence}>
       {sources.length > 0 && (
         <button type="button" className="ai-evidence-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
           <BookOpen size={16} aria-hidden="true" />
@@ -97,28 +134,43 @@ export function AiSources({ sources, answer, completed, onSelect }: {
         </p>
       )}
       {open && (
-        <div className="ai-evidence-list" aria-label={t("ai.sourcesLabel")} role="region">
-          <div className="ai-evidence-filters">
-            {(["all", "cited", "discussion"] as const).map((key) => groups[key].length > 0 && (
-              <button key={key} type="button" aria-pressed={active === key} onClick={() => setFilter(key)}>
-                {t(`ai.sourceFilter.${key}`)} {groups[key].length}
-              </button>
+        <div className="ai-evidence-panel" aria-label={t("ai.sourcesLabel")} role="region">
+          <div className="ai-evidence-toolbar">
+            <div className="ai-evidence-filters">
+              {(["all", "cited", "discussion"] as const).map((key) => groups[key].length > 0 && (
+                <button key={key} type="button" aria-pressed={active === key} onClick={() => setFilter(key)}>
+                  {t(`ai.sourceFilter.${key}`)} {groups[key].length}
+                </button>
+              ))}
+            </div>
+            <div className="content-view-switch" data-view={view}>
+              {(["list", "grid"] as const).map((mode) => (
+                <button key={mode} type="button" aria-pressed={mode === view} onClick={() => onViewChange(mode)}
+                  aria-label={t(`ai.sourceView.${mode}`)} title={t(`ai.sourceView.${mode}`)}>
+                  {mode === "list" ? <List aria-hidden="true" /> : <Grid2X2 aria-hidden="true" />}
+                  <span>{t(`ai.sourceView.${mode}`)}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="ai-evidence-list" data-view={view} key={`${active}-${view}`}>
+            {groups[active].map((source) => view === "grid" ? (
+              <SourcePoster key={source.ref} source={source} onSelect={onSelect} />
+            ) : (
+              <article key={source.ref} className="ai-source-row">
+                <button type="button" className="ai-source-card" onClick={() => onSelect(source)}>
+                  <span className="ai-source-ref">{source.ref}</span>
+                  <span className="ai-source-title">
+                    <strong>{source.title || source.ref}</strong>
+                    <span>{[PLATFORM_LABELS[source.platform], source.author, source.result.published_at?.slice(0, 10)]
+                      .filter(Boolean).join(" · ")}</span>
+                  </span>
+                  <ChevronRight size={16} aria-hidden="true" />
+                </button>
+                <SourceExcerpt source={source} />
+              </article>
             ))}
           </div>
-          {groups[active].map((source) => (
-            <article key={source.ref} className="ai-source-row">
-              <button type="button" className="ai-source-card" onClick={() => onSelect(source)}>
-                <span className="ai-source-ref">{source.ref}</span>
-                <span className="ai-source-title">
-                  <strong>{source.title || source.ref}</strong>
-                  <span>{[PLATFORM_LABELS[source.platform], source.author, source.result.published_at?.slice(0, 10)]
-                    .filter(Boolean).join(" · ")}</span>
-                </span>
-                <ChevronRight size={16} aria-hidden="true" />
-              </button>
-              <SourceExcerpt source={source} />
-            </article>
-          ))}
         </div>
       )}
     </div>

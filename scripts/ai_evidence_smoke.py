@@ -10,7 +10,7 @@ from playwright.sync_api import expect, sync_playwright
 
 
 ROOT = Path(__file__).resolve().parents[1]
-OUTPUT = ROOT / "build" / "retrieval-preview"
+OUTPUT = ROOT / "build" / "ai-covers-preview"
 
 
 class QuietHandler(SimpleHTTPRequestHandler):
@@ -25,11 +25,23 @@ def conversation():
         ("xhs", "带折叠车坐地铁的第三个月", "岛上骑行"),
         ("zhihu", "每天通勤十六公里，怎样选车？", "山路以北"),
         ("bilibili", "通勤车半年使用记录", "游鱼"),
+        ("douyin", "早高峰骑车的真实耗时", "路过小河"),
+        ("bilibili", "半年骑了 1800 公里，上下班用平把车的四个理由", "骑行实验室"),
+        ("xhs", "地铁换乘和骑车怎么选？", "转角"),
+        ("douyin", "每天要爬三层楼，折叠车怎么搬？", "小满"),
+        ("xhs", "通勤路上，哪些配件真的有用", "橘子汽水"),
+        ("bilibili", "周末试骑两款通勤车", "山脊"),
+        ("xhs", "骑行通勤一年的真实开销", "阿鸣"),
     ], 1):
+        video = platform in {"bilibili", "douyin"}
         result = {"platform": platform, "content_id": str(index), "title": title, "author": author,
-                  "url": f"https://example.org/post/{index}", "content_type": "note",
-                  "published_at": "2026-10-12", "snippet": "骑行体验", "metrics": {"comment_count": 999}}
+                  "url": f"https://example.org/post/{index}", "content_type": "video" if video else "answer" if platform == "zhihu" else "note",
+                  "cover_url": None if platform == "zhihu" else f"/covers/{index}",
+                  "duration_seconds": 147 * index if video else None,
+                  "published_at": "2026-10-12", "snippet": "骑行体验",
+                  "metrics": {"comment_count": 999, "view_count" if video else "like_count": 1248 * index}}
         sources.append({**result, "result": result, "ref": f"S{index}", "read_sections": ["body"]})
+    sources[0]["result"]["cover_url"] = None  # Older snapshot with the cover on the source only.
     sources[0].update(read_sections=["body", "comments"], excerpt_section="body", comment_count=8,
                       excerpt="到站后要扛两层楼，折起来容易，但每天上下楼还是得看重量。",
                       comment_reply_indexes=[1, 3, 6],
@@ -42,7 +54,7 @@ def conversation():
     turn = {
         "id": "turn1", "question": question, "platforms": ["xhs", "douyin", "bilibili", "zhihu"],
         "status": "completed", "queries": ["8公里 骑行通勤", "折叠车 地铁接驳"],
-        "source_refs": ["S1", "S2", "S3"],
+        "source_refs": [source["ref"] for source in sources],
         "steps": [{"key": "search", "label": "搜索勾选的平台", "status": "completed", "detail": "已完成"}],
         "answer": ("如果全程骑，优先试**平把公路车** [S2]。需要带车坐地铁、上楼或放进工位，再考虑折叠车 [S1]。\n\n"
                    "## 先看每天最麻烦的那一段\n\n"
@@ -81,6 +93,10 @@ def main():
         if not url.startswith(origin + "/"):
             return route.abort()
         path = urlsplit(url).path
+        if path == "/covers/10":
+            return route.fulfill(status=404)
+        if path.startswith("/covers/"):
+            return route.fulfill(path=str(ROOT / "webui/dist/siye-icon.png"))
         if path == "/api/ai/conversations" and urlsplit(url).query:
             query = parse_qs(urlsplit(url).query).get("q", [""])[0]
             match = {"turn_id": "turn1", "field": "answer", "preview": "先确认早高峰能不能带车进站"}
@@ -122,11 +138,42 @@ def main():
                 expect(toggle).not_to_contain_text("999")
                 expect(page.locator(".ai-cite-badge")).to_have_count(4)
                 page.screenshot(path=OUTPUT / f"answer-{width}.png")
+                posters = page.locator(".ai-source-poster")
+                expect(posters).to_have_count(0)
                 toggle.click()
+                expect(posters).to_have_count(10)
+                expect(posters.first.locator("img")).to_have_attribute("src", "/covers/1")
+                expect(posters.nth(1).locator(".local-content-topic")).to_be_visible()
+                expect(posters.nth(1).locator(".local-content-topic-summary")).to_contain_text("起步、刹车")
+                expect(posters.nth(2).locator(".local-content-duration")).to_have_text("07:21")
+                expect(posters.last).to_contain_text("封面暂不可用")
+                expect(posters.first.locator(".ai-poster-comments")).to_have_text("8")
+                expect(page.locator(".ai-evidence-list .ai-excerpt")).to_have_count(0)
+                columns = page.locator(".ai-evidence-list").evaluate("el => getComputedStyle(el).gridTemplateColumns.split(' ').length")
+                assert columns == (4 if width == 1366 else 2)
+                expect(posters.first).to_be_in_viewport(ratio=0.98)
+                assert page.evaluate("""() => ['.ai-evidence-toolbar', '.ai-evidence-list', '.ai-chat-scroll'].every(sel => {
+                    const el = document.querySelector(sel);
+                    return el.scrollWidth <= el.clientWidth + 1;
+                })""")
+                page.screenshot(path=OUTPUT / f"grid-{width}.png")
+                if width == 1366:
+                    page.set_viewport_size({"width": 1000, "height": height})
+                    assert page.locator(".ai-evidence-list").evaluate(
+                        "el => getComputedStyle(el).gridTemplateColumns.split(' ').length") == 3
+                    page.set_viewport_size({"width": width, "height": height})
+                posters.first.press("Enter")
+                expect(page.get_by_role("dialog")).to_contain_text("早高峰不能带车")
+                page.keyboard.press("Escape")
+                expect(posters.first).to_be_focused()
+                page.locator(".ai-evidence-list").evaluate("el => el.scrollTop = el.scrollHeight")
                 page.get_by_role("button", name="已引用 2").click()
-                expect(page.locator(".ai-source-row")).to_have_count(2)
+                expect(posters).to_have_count(2)
+                assert page.locator(".ai-evidence-list").evaluate("el => el.scrollTop") == 0
                 expect(page.locator(".ai-source-ref").first).to_have_text("S2")
                 page.get_by_role("button", name="有讨论 1").click()
+                expect(posters).to_have_count(1)
+                page.get_by_role("button", name="列表", exact=True).click()
                 expect(page.locator(".ai-source-row")).to_have_count(1)
                 expect(page.locator(".ai-source-row blockquote:visible")).to_have_count(2)
                 expect(page.locator(".ai-source-row .ai-excerpt-type")).to_contain_text("正文节选")
@@ -147,6 +194,11 @@ def main():
                 })""")
                 more.press("Space")
                 expect(page.locator(".ai-source-row blockquote:visible")).to_have_count(2)
+                page.reload()
+                toggle.click()
+                expect(page.locator(".ai-source-row")).to_have_count(10)
+                page.get_by_role("button", name="网格", exact=True).click()
+                expect(posters).to_have_count(10)
                 toggle.click()
                 citation = page.locator(".ai-cite-badge").nth(1)
                 citation.click()

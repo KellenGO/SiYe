@@ -27,6 +27,7 @@ import { useBookmarks } from "@/hooks/useBookmarks";
 import { useAiConfig, useAiMode } from "@/hooks/useAiMode";
 import type { AiSource, AiStep, AiTurn } from "@/lib/aiApi";
 import { PLATFORM_SLUGS } from "@/lib/platformMeta";
+import { readContentView, writeContentView, type ContentView } from "@/lib/contentView";
 import { readPlatformPref, writePlatformPref } from "@/lib/searchExperience";
 import { PLATFORM_COLORS, PLATFORM_LABELS, type PlatformSlug } from "@/types/search";
 import { AiSources, AiSourcePreview } from "./AiSources";
@@ -179,6 +180,11 @@ export function AiModePage({
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [drawerSource, setDrawerSource] = useState<AiSource | null>(null);
+  const [sourceView, setSourceView] = useState(() => readContentView("ai-sources"));
+  const changeSourceView = (view: ContentView) => {
+    setSourceView(view);
+    writeContentView("ai-sources", view);
+  };
   const drawerFallbackFocus = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const followStream = useRef(true);
@@ -657,7 +663,10 @@ export function AiModePage({
                       />
 
                       {(turnSources.length > 0 || turn.answer) && (
-                        <AiSources sources={turnSources} answer={turn.answer} completed={turn.status === "completed"} onSelect={setDrawerSource} />
+                        <AiSources
+                          sources={turnSources} answer={turn.answer} completed={turn.status === "completed"}
+                          view={sourceView} onViewChange={changeSourceView} onSelect={setDrawerSource}
+                        />
                       )}
 
                       {turn.answer ? (

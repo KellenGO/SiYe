@@ -294,6 +294,7 @@
     "hideDiscussion": "Show fewer comments",
     "snapshot": "{{ref}} · Excerpts used for this answer",
     "sourceTotal": "Sources · {{count}}",
+    "sourceView": { "list": "List", "grid": "Grid" },
     "commentsRead": "Comments and replies · {{count}}",
     "sourceFilter": {
       "all": "All",

@@ -23,6 +23,8 @@
 
 ## 关键决定
 
+- `webui/src/components/ai/AiSources.tsx` 的 `SourcePoster` 复用历史页的 `LocalContentCover`。展开资料默认按可用宽度排成 2 至 4 列，保留来源编号。封面上的互动指标来自原帖，作者旁的讨论数仅计本轮纳入的评论与回复。点击卡片打开原帖详情和回答时的节选。切换列表可直接对照多条摘录，保留本轮筛选。`webui/src/lib/contentView.ts` 的 `readContentView` 和 `writeContentView` 单独保存 AI 资料视图，不影响历史或收藏。
+
 - `api/services/ai_mode.py` 的 `_section_passage` 按问题和检索词的文字匹配挑选连续节选。正文、图片文字或字幕过长时先保留开头，若后面的片段覆盖更多尚未出现的词，保留该片段及前后文，用省略号分隔。未命中时沿用开头。公开预览取自送给模型的文本，片段匹配不判断观点真伪。
 
 - `api/services/ai_mode.py` 的 `_execute_run` 保留多词搜索中成功的结果，同一 ID 优先较完整摘要；`_distinct_candidates` 在标题、摘要及作者均相同且信息充足时去重。跨平台同稿只将实际读取的代表版本作为引用。超过 10 条候选时，`_build_select_messages` 附作者、日期和已知互动数；模型明确选择空列表时提示换词，调用失败或返回无效时由 `_heuristic_select` 兜底。兜底有文字匹配时不为凑数补入零匹配平台，互动加分低于一个摘要命中。以上规则不能保证相关性或来源独立性。

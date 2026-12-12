@@ -294,6 +294,7 @@
     "hideDiscussion": "收起后续讨论",
     "snapshot": "{{ref}} · 回答时的资料节选",
     "sourceTotal": "{{count}} 篇资料",
+    "sourceView": { "list": "列表", "grid": "网格" },
     "commentsRead": "含 {{count}} 条评论及回复",
     "sourceFilter": {
       "all": "全部",
