@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { filterResultGroups } from "../src/lib/resultTools.js";
+import { DEFAULT_FILTERS, filterResultGroups } from "../src/lib/resultTools.js";
 import type { UnifiedSearchResult } from "../src/types/search.js";
 
 function result(platform: UnifiedSearchResult["platform"], contentId: string): UnifiedSearchResult {
@@ -32,4 +32,37 @@ test("result tabs keep duplicate remote identities out of every platform view", 
     filterResultGroups(rows, filters, Date.now(), "xhs").map((item) => `${item.platform}|${item.content_id}`),
     ["xhs|note-1"]
   );
+});
+
+test("discussion requires a known positive count on the same source as the type and keyword", () => {
+  const video = result("bilibili", "demo");
+  const note = { ...result("xhs", "post"), content_type: "note", metrics: { comment_count: 1 } };
+  const rows = [{ ...video, grouped_sources: [video, note] }, { ...result("zhihu", "other"), metrics: { comment_count: 0 } }];
+  const filters = { ...DEFAULT_FILTERS, discussion: true };
+  assert.deepEqual(filterResultGroups(rows, filters, 0).map((item) => item.content_id), ["post"]);
+  assert.equal(filterResultGroups(rows, { ...filters, contentType: "video" }, 0).length, 0);
+  assert.equal(filterResultGroups(rows, { ...filters, query: "demo" }, 0).length, 0);
+});
+
+test("saved notes and folder names support combined search without changing public data", () => {
+  const rows = [result("xhs", "折叠车"), result("bilibili", "折叠车")];
+  const meta = new Map([["xhs|折叠车", { note: "地铁口 A2", collections: [{ name: "通勤" }] }]]);
+  const filters = { ...DEFAULT_FILTERS, query: "通勤 Ａ２ 车", annotated: true };
+  const match = filterResultGroups(rows, filters, 0, "all", meta);
+  assert.equal(match.length, 1);
+  assert.equal(match[0].platform, "xhs");
+  assert.ok(!JSON.stringify(match).includes("地铁口"));
+  assert.equal(filterResultGroups(rows, filters, 0).length, 0);
+});
+
+test("history uses last view date and actual revisits, independent of publication", () => {
+  const rows = [result("xhs", "a"), result("xhs", "b")];
+  const meta = new Map([
+    ["xhs|a", { lastViewedAt: "2026-12-11T12:00:00Z", viewCount: 2 }],
+    ["xhs|b", { lastViewedAt: "2026-12-10T12:00:00Z", viewCount: 1 }],
+  ]);
+  const filters = { ...DEFAULT_FILTERS, days: 7 as const, revisited: true };
+  const now = Date.parse("2026-12-12T12:00:00Z");
+  assert.deepEqual(filterResultGroups(rows, filters, now, "all", meta).map((r) => r.content_id), ["a"]);
+  assert.equal(filterResultGroups(rows, filters, now).length, 0);
 });

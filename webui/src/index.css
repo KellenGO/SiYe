@@ -1032,6 +1032,35 @@ html.dark .home .platform-choice[aria-pressed="true"] {
 .field { min-width: 0; padding: 8px 11px; border: 1px solid var(--siye-line-strong); border-radius: 8px; background: var(--siye-bg); color: var(--siye-secondary); font-size: 12px; }
 .select { padding-right: 27px; }
 .filter-input { width: 200px; }
+.result-filter-toggle[data-active="true"],
+.result-filter-toggle[aria-expanded="true"] { color: var(--siye-brand-ink); border-color: var(--siye-brand); }
+.result-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 26px;
+  margin: 12px 0 18px;
+  padding-block: 10px;
+  border-block: 1px solid var(--siye-line);
+  color: var(--siye-secondary);
+  font-size: 12px;
+}
+.result-filters [role="group"] { display: flex; align-items: center; flex-wrap: wrap; gap: 3px; }
+.result-filters [role="group"] > span { margin-right: 6px; }
+.result-filters button { padding: 7px 10px; border-radius: 8px; }
+.result-filters button:hover { background: var(--siye-soft); color: var(--siye-ink); }
+.result-filters button[aria-pressed="true"] { background: var(--siye-brand-soft); color: var(--siye-brand-ink); font-weight: 600; }
+.result-filters button:focus-visible { outline: 2px solid var(--siye-brand); outline-offset: 1px; }
+.result-viewed-at { display: flex; gap: 10px; align-items: baseline; color: var(--siye-secondary); font-size: 12px; }
+.result-viewed-at span { color: var(--siye-brand-ink); }
+.result-list-item .result-viewed-at { margin-top: 6px; }
+@media (max-width: 680px) {
+  .result-filters { display: grid; gap: 6px; }
+  .result-filters button { padding: 8px 6px; }
+  .result-filters [role="group"] > span { min-width: 4em; }
+  .results-block .toolbar-left { width: 100%; min-width: 0; }
+  .results-block .toolbar-left .filter-input { flex: 1 1 140px; min-width: 110px; }
+}
 .result-list { margin-top: 3px; }
 .result-row { display: flex; align-items: flex-start; gap: 18px; padding: 24px 0; border-bottom: 1px solid var(--siye-line); }
 /* 序号：搜索页和收藏页共用同一套（品牌色数字 + 上方短横线），只在窄屏隐藏 */

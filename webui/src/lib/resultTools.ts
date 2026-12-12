@@ -6,6 +6,17 @@ export interface ResultFilters {
   days: 0 | 7 | 30;
   contentType: ContentFilter;
   query: string;
+  discussion?: boolean;
+  annotated?: boolean;
+  revisited?: boolean;
+}
+
+/** Local metadata is only used for matching. Never merge it into the public result. */
+export interface FilterMetadata {
+  note?: string;
+  collections?: { name: string }[];
+  lastViewedAt?: string;
+  viewCount?: number;
 }
 export const DEFAULT_FILTERS: ResultFilters = { days: 0, contentType: "all", query: "" };
 
@@ -72,21 +83,27 @@ export function matchesFilters(
   filters: ResultFilters,
   nowMs: number,
   queryTokens: readonly string[] = filterQueryTokens(filters.query),
+  metadata?: FilterMetadata,
 ): boolean {
   if (filters.days) {
-    const published = Date.parse(result.published_at || "");
-    if (!Number.isFinite(published) || published > nowMs || published < nowMs - filters.days * 86400000) return false;
+    const date = Date.parse(metadata?.lastViewedAt ?? result.published_at ?? "");
+    if (!Number.isFinite(date) || date > nowMs || date < nowMs - filters.days * 86400000) return false;
   }
+  if (filters.discussion && !(result.metrics?.comment_count > 0)) return false;
+  if (filters.annotated && !metadata?.note?.trim()) return false;
+  if (filters.revisited && (metadata?.viewCount ?? 0) < 2) return false;
   if (filters.contentType !== "all" && !CONTENT_TYPE_GROUPS[filters.contentType].includes(result.content_type)) return false;
   if (!queryTokens.length) return true;
-  const haystack = normalize([result.title, result.author, result.snippet].filter(Boolean).join(" "));
+  const haystack = normalize([result.title, result.author, result.snippet, result.question?.title,
+    metadata?.note, metadata?.collections?.map((tag) => tag.name).join(" ")].filter(Boolean).join(" "));
   return queryTokens.every((token) => haystack.includes(token));
 }
 
 /** All conditions must match the same source; keep only matching versions of a group. */
 export function filterResultGroups(
   results: readonly UnifiedSearchResult[], filters: ResultFilters, nowMs: number,
-  platform: "all" | PlatformSlug = "all"
+  platform: "all" | PlatformSlug = "all",
+  metadata?: ReadonlyMap<string, FilterMetadata>,
 ): UnifiedSearchResult[] {
   const seen = new Set<string>();
   // 每个按键都会走到这里；把查询归一化提到循环外，别对每条结果重算一遍。
@@ -94,7 +111,7 @@ export function filterResultGroups(
   return results.flatMap((result) => {
     const sources = resultSources(result).filter((source) =>
       (platform === "all" || source.platform === platform)
-      && matchesFilters(source, filters, nowMs, queryTokens));
+      && matchesFilters(source, filters, nowMs, queryTokens, metadata?.get(resultKey(source))));
     if (!sources.length) return [];
     const representative = sources.find((source) => resultKey(source) === resultKey(result)) || sources[0];
     const visible = { ...representative, grouped_sources: sources.length >= 2 ? sources : null };

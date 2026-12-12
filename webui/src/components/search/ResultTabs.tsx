@@ -6,10 +6,11 @@ import {
   resolveActiveTab,
   sortResults,
 } from "@/lib/searchExperience";
-import { ArrowUpRight, Grid2X2, List, Trash2 } from "lucide-react";
+import { ArrowUpRight, Grid2X2, List, SlidersHorizontal, Trash2 } from "lucide-react";
+import { useTranslation } from "react-i18next";
 import { ResultCard } from "./ResultCard";
 import { readContentView, writeContentView, type ContentView, type ContentViewScope } from "@/lib/contentView";
-import { recordView } from "@/lib/historyApi";
+import { recordView, type HistoryView } from "@/lib/historyApi";
 import { BookmarkControl, ExportActions, MembershipEditor, WatchLaterControl } from "./ResultTools";
 import type { BookmarkLibrary } from "@/hooks/useBookmarks";
 import { DEFAULT_FILTERS, exportRows, filterResultGroups, groupKey, resultKey, resultSources, safeContentUrl, type ResultFilters } from "@/lib/resultTools";
@@ -32,6 +33,7 @@ interface ResultTabsProps {
   onSortModeChange?: (mode: SearchSortMode) => void;
   library?: BookmarkLibrary;
   savedView?: boolean;
+  historyViews?: HistoryView[];
   fetchedAt?: Partial<Record<PlatformSlug, string | null>>;
   /** 关闭内置排序、严格按传入顺序渲染（历史页按最近浏览倒序时需要）。 */
   disableSort?: boolean;
@@ -86,6 +88,7 @@ export function ResultTabs({
   onSortModeChange,
   library,
   savedView = false,
+  historyViews,
   fetchedAt = {},
   onSelectionChange,
   selectionToolLabel,
@@ -97,6 +100,7 @@ export function ResultTabs({
   showExportTools = true,
   renderExtraActions,
 }: ResultTabsProps) {
+  const { t } = useTranslation();
   const [views, setViews] = useState<Partial<Record<ContentViewScope, ContentView>>>(() => ({ [viewScope]: readContentView(viewScope) }));
   const contentView = views[viewScope] ?? readContentView(viewScope);
   const gridView = contentView === "grid";
@@ -116,6 +120,9 @@ export function ResultTabs({
   }, [detailResult, results]);
   const [activeTab, setActiveTab] = useState<TabKey>("all");
   const [filters, setFilters] = useState<ResultFilters>({ ...DEFAULT_FILTERS });
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const filterCount = [filters.days, filters.contentType !== "all", filters.discussion,
+    filters.annotated, filters.revisited].filter(Boolean).length;
   const previousKeyword = useRef(keyword);
   useEffect(() => {
     if (viewScope === "search" && previousKeyword.current !== keyword) {
@@ -168,8 +175,13 @@ export function ResultTabs({
   // 过滤一次、同时算平台计数：以前 `rankedResults` 与 `counts` 各调一次
   // `filterResultGroups`（每按键两遍全量过滤 + 两遍 groupZhihuQuestions），
   // 结果多了打字就明显停顿。
+  const bookmarks = useMemo(() => new Map((library?.items || []).map((item) => [resultKey(item.result), item])),
+    [library?.items]);
+  const history = useMemo(() => historyViews && new Map(historyViews.map((view) => [resultKey(view.result), view])),
+    [historyViews]);
+  const filterMetadata = savedView ? bookmarks : history;
   const filtered = useMemo(() => {
-    const all = filterResultGroups(results, filters, nowMs);
+    const all = filterResultGroups(results, filters, nowMs, "all", filterMetadata);
     const matching = viewScope === "search" ? groupZhihuQuestions(all) : all;
     const c: Record<string, number> = { all: matching.length };
     for (const item of matching) {
@@ -179,7 +191,7 @@ export function ResultTabs({
       for (const source of sources) c[source.platform] = (c[source.platform] || 0) + 1;
     }
     return { all, counts: c };
-  }, [results, filters, nowMs, viewScope]);
+  }, [results, filters, nowMs, viewScope, filterMetadata]);
 
   // 先按当前标签筛选，再按所选模式排序（纯前端计算，不发任何请求）。
   const rankedResults = useMemo(() => {
@@ -248,7 +260,6 @@ export function ResultTabs({
     lastReported.current = keys;
     onSelectionChange(keys);
   }, [selectedResults, onSelectionChange]);
-  const bookmarks = new Map((library?.items || []).map((item) => [resultKey(item.result), item]));
   const rows = exportRows(selectedResults.length ? selectedResults : filteredResults, (source) => {
     const saved = bookmarks.get(resultKey(source));
     return { fetchedAt: savedView ? saved?.fetchedAt ?? null : fetchedAt[source.platform] ?? null,
@@ -302,8 +313,15 @@ export function ResultTabs({
               ))}
             </div>
           )}
-          <input aria-label="结果内关键词" className="field filter-input" maxLength={200} placeholder={`在${savedView ? "收藏" : "结果"}中查找…`} value={filters.query} onChange={(event) => setFilters({ ...filters, query: event.target.value })} />
-          {filters.query && <button type="button" className="text-link" onClick={() => setFilters({ ...filters, query: "" })}>清除筛选</button>}
+          <input aria-label={t("search.filter.keyword")} className="field filter-input" maxLength={200}
+            placeholder={t(savedView ? "search.filter.saved" : history ? "search.filter.history" : "search.filter.results")}
+            value={filters.query} onChange={(event) => setFilters({ ...filters, query: event.target.value })} />
+          <button type="button" className="btn small result-filter-toggle" aria-expanded={filtersOpen}
+            data-active={filterCount > 0} onClick={() => setFiltersOpen(!filtersOpen)}>
+            <SlidersHorizontal aria-hidden="true" />{t("search.filter.toggle")}{filterCount > 0 && ` · ${filterCount}`}
+          </button>
+          {(filters.query || filterCount > 0) && <button type="button" className="text-link"
+            onClick={() => setFilters({ ...DEFAULT_FILTERS })}>{t("search.filter.clear")}</button>}
         </div>
         <div className="content-toolbar-actions">
           <div className="content-view-switch" data-view={contentView} role="group" aria-label="内容浏览方式">
@@ -313,6 +331,36 @@ export function ResultTabs({
           {showExportTools && <button type="button" className="text-link" aria-expanded={exportOpen} onClick={() => { setExportOpen(!exportOpen); setSelected(new Set()); }}>{exportOpen ? (selectionToolLabel ? "收起" : "收起导出") : (selectionToolLabel ?? "导出 / 复制")}</button>}
         </div>
       </div>
+
+      {filtersOpen && (
+        <div className="result-filters">
+          <div role="group" aria-label={t("search.filter.kind")}>
+            <span>{t("search.filter.kind")}</span>
+            {(["all", "note", "video", "article"] as const).map((contentType) => (
+              <button type="button" key={contentType} aria-pressed={filters.contentType === contentType}
+                onClick={() => setFilters({ ...filters, contentType })}>{t(`search.filter.${contentType}`)}</button>
+            ))}
+          </div>
+          <div role="group" aria-label={t(history ? "search.filter.viewed" : "search.filter.published")}>
+            <span>{t(history ? "search.filter.viewed" : "search.filter.published")}</span>
+            {([0, 7, 30] as const).map((days) => (
+              <button type="button" key={days} aria-pressed={filters.days === days}
+                onClick={() => setFilters({ ...filters, days })}>
+                {days ? t("search.filter.days", { count: days }) : t("search.filter.anytime")}
+              </button>
+            ))}
+          </div>
+          <div role="group" aria-label={t("search.filter.extra")}>
+            <span>{t("search.filter.extra")}</span>
+            <button type="button" aria-pressed={!!filters.discussion} title={t("search.filter.commentHint")}
+              onClick={() => setFilters({ ...filters, discussion: !filters.discussion })}>{t("search.filter.comments")}</button>
+            {savedView && <button type="button" aria-pressed={!!filters.annotated}
+              onClick={() => setFilters({ ...filters, annotated: !filters.annotated })}>{t("search.filter.notes")}</button>}
+            {history && <button type="button" aria-pressed={!!filters.revisited}
+              onClick={() => setFilters({ ...filters, revisited: !filters.revisited })}>{t("search.filter.again")}</button>}
+          </div>
+        </div>
+      )}
 
       {/* 结果卡片 */}
       {exportOpen && <div className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-cyber-border-subtle bg-cyber-bg-secondary p-3">
@@ -331,6 +379,8 @@ export function ResultTabs({
         {renderedResults.map((result, index) => {
           const key = groupKey(result);
           const url = safeContentUrl(result.url);
+          const view = history?.get(resultKey(result));
+          const lastSeen = view ? new Date(view.lastViewedAt) : null;
           // 刚收藏完的一次性小框：和收藏页用同一套，省得跑到收藏页去改归属
           const promptItem = membershipPrompt?.group === key
             ? library?.items.find((item) => membershipPrompt.keys.includes(item.key))
@@ -378,6 +428,14 @@ export function ResultTabs({
                   {renderExtraActions?.(source)}
                 </> : undefined}
                 onDelete={onDeleteItem ? () => onDeleteItem(result) : undefined} />}
+              {view && lastSeen && Number.isFinite(lastSeen.getTime()) && (
+                <div className="result-viewed-at">
+                  <time dateTime={view.lastViewedAt} title={lastSeen.toLocaleString()}>
+                    {t("search.filter.viewStamp", { date: lastSeen.toLocaleDateString() })}
+                  </time>
+                  {view.viewCount > 1 && <span>{t("search.filter.views", { count: view.viewCount })}</span>}
+                </div>
+              )}
               {active && promptItem && library && membershipPrompt && <MembershipEditor
                 keys={membershipPrompt.keys} library={library} subject={result.title}
                 modal defaultOpen onClose={closeMembershipPrompt} />}

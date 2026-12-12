@@ -34,7 +34,17 @@ def main():
             ("zhihu", "通勤车怎么选", "山路以北", "article", recent, {}, "https://zhuanlan.zhihu.com/p/3"),
         ], 1)
     ]
+    job = {"job_id": "filter", "keyword": "通勤", "overall": "completed", "created_at": recent,
+           "completed_at": recent, "hydration_status": "completed", "results": items,
+           "platforms": {row["platform"]: {"status": "succeeded", "result_count": 1} for row in items}}
     fixtures = {
+        "/api/search/jobs/current": job,
+        "/api/search/jobs/filter": job,
+        "/api/history/views": {"items": [
+            {"id": i, "result": item, "last_viewed_at": recent if i < 3 else older,
+             "first_viewed_at": older, "view_count": 1 if i == 2 else 3}
+            for i, item in enumerate(items, 1)
+        ]},
         "/api/library/stats": {"total": 3, "saved_count": 3},
         "/api/library/items": {"items": [
             {"id": i, "result": item, "saved": True, "saved_at": recent,
@@ -68,6 +78,7 @@ def main():
             context.add_init_script(
                 "localStorage.setItem('mediacrawler_license_accepted','true');"
                 "localStorage.setItem('siye_onboarding_preference_v1','completed');"
+                "sessionStorage.setItem('aggregate_search_job_id','filter');"
             )
             errors = []
             page = context.new_page()
@@ -79,13 +90,50 @@ def main():
             page.get_by_role("checkbox", name="选择当前全部结果").check()
             selected = page.locator(".library-batch").filter(has_text="从本机彻底删除")
             expect(selected).to_contain_text("已选 3 条")
-            query = page.get_by_label("结果内关键词")
+            query = page.locator(".results-block:visible").get_by_label("结果内关键词")
             query.fill("公路车")
             expect(selected).to_contain_text("已选 1 条")
             query.fill("没有匹配结果")
             expect(selected).to_have_count(0)
             query.fill("")
             expect(selected).to_contain_text("已选 3 条")
+            toggle = page.locator(".result-filter-toggle:visible")
+            filters = page.locator(".result-filters:visible")
+            cards = page.locator(".local-content-card:visible")
+            toggle.click()
+            filters.get_by_text("有备注", exact=True).click()
+            query.fill("换乘 出行 骑行")
+            expect(selected).to_contain_text("已选 1 条")
+            expect(cards).to_have_count(1)
+            expect(cards.first).to_contain_text("折叠车体验")
+            page.screenshot(path=OUTPUT / "filters-saved.png")
+            page.goto(f"{origin}/#/history")
+            expect(cards).to_have_count(3)
+            toggle.click()
+            filters.get_by_text("近 7 天").click()
+            expect(cards).to_have_count(2)
+            filters.get_by_text("看过多次").click()
+            expect(cards).to_have_count(1)
+            expect(cards.first).to_contain_text("折叠车体验")
+            expect(cards.first).to_contain_text("共 3 次")
+            page.screenshot(path=OUTPUT / "filters-history.png")
+            page.goto(f"{origin}/#/search")
+            expect(cards).to_have_count(3)
+            toggle.click()
+            filters.get_by_text("有评论", exact=True).click()
+            expect(cards).to_have_count(1)
+            filters.get_by_text("近 7 天").click()
+            expect(cards).to_have_count(0)
+            page.get_by_role("button", name="清除筛选").click()
+            expect(cards).to_have_count(3)
+            filters.get_by_text("视频", exact=True).click()
+            expect(cards).to_have_count(1)
+            expect(cards.first).to_contain_text("公路车实测")
+            for width in (1366, 390, 320):
+                page.set_viewport_size({"width": width, "height": 900})
+                toggle.scroll_into_view_if_needed()
+                page.screenshot(path=OUTPUT / f"filters-{width}.png")
+                assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), width
             assert not errors, errors
             browser.close()
     finally:

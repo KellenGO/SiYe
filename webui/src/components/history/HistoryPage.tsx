@@ -92,6 +92,7 @@ export function HistoryPage() {
       ) : results.length ? (
         <ResultTabs
           viewScope="history"
+          historyViews={history.views}
           results={results}
           overall="completed"
           platforms={PLATFORMS}
