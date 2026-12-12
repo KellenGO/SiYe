@@ -1,7 +1,7 @@
 // Copyright (c) 2025 relakkes@gmail.com
 // Licensed under NON-COMMERCIAL LEARNING LICENSE 1.1
 // Observe the official page's own response without issuing another request.
-identity => {
+(identity, captions) => {
   const current = () => location.protocol === 'https:' && ['www.douyin.com', 'douyin.com'].includes(location.hostname) &&
     [`/video/${identity}`, `/note/${identity}`].includes(location.pathname.replace(/\/$/, ''));
   const allowed = raw => {
@@ -16,7 +16,7 @@ identity => {
     const video = row.video || {};
     const images = row.images || row.image_post_info?.images || [];
     const rates = video.bit_rate || [];
-    const projected = {aweme_id: identity, desc: typeof row.desc === 'string' ? row.desc.slice(0, 256000) : '',
+    const projected = {aweme_id: identity, ...captions?.(row), desc: typeof row.desc === 'string' ? row.desc.slice(0, 256000) : '',
       images: Array.isArray(images) ? images.slice(0, 61).map(address) : [], video: {
         width: video.width, height: video.height, is_bytevc1: video.is_bytevc1, is_h265: video.is_h265,
         play_addr: address(video.play_addr), cover: address(video.cover || video.origin_cover),

@@ -28,7 +28,7 @@ async def public_target(url: str) -> tuple[str, str]:
     return urlunsplit((parsed.scheme, netloc, parsed.path or "/", parsed.query, "")), host
 
 
-async def public_get_json(url: str):
+async def public_get_subtitle(url: str):
     async with httpx.AsyncClient(timeout=15, trust_env=False, follow_redirects=False) as client:
         for _ in range(6):
             pinned, host = await public_target(url)
@@ -47,5 +47,8 @@ async def public_get_json(url: str):
                     if size > 2 * 1024 * 1024:
                         raise ValueError("网页超过 2 MB，未完整读取")
                     chunks.append(chunk)
-                return json.loads(b"".join(chunks))
+                text = b"".join(chunks).decode("utf-8-sig").strip()
+                if text.startswith(("{", "[")):
+                    return json.loads(text)
+                return text
     raise ValueError("网页跳转次数过多")

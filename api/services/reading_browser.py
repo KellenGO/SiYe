@@ -100,10 +100,19 @@ async def douyin_page_detail(snapshot, identity, kind, url, *, page=None, raw=Fa
     from .reading_platforms import platform_detail
     script = resource_path("libs", "reading_douyin.js").read_text(encoding="utf-8")
     observer = resource_path("libs", "reading_douyin_response.js").read_text(encoding="utf-8")
+    captions = resource_path("libs", "reading_douyin_captions.js").read_text(encoding="utf-8") if raw else "null"
+    script = f"args => ({script})(args, ({captions}))"
+
+    def with_captions(detail):
+        if not raw or kind != "video":
+            return False
+        from .platform_materials import douyin_caption_urls
+        return bool(detail.get("subtitles") or douyin_caption_urls(detail))
+
     async with AsyncExitStack() as owner:
         if page is None:
             page = await owner.enter_async_context(reading_page("douyin", snapshot))
-        await page.add_init_script(script=f"({observer})({json.dumps(identity)});")
+        await page.add_init_script(script=f"({observer})({json.dumps(identity)}, ({captions}));")
         captured = best = None
         tasks = set()
 
@@ -125,9 +134,9 @@ async def douyin_page_detail(snapshot, identity, kind, url, *, page=None, raw=Fa
                     return
                 detail = json.loads(body).get("aweme_detail")
                 value = await asyncio.to_thread(platform_detail, "douyin", kind, identity, detail)
-                if current_douyin_route(page.url, identity) and (value["blocks"] or value["media"]):
+                if current_douyin_route(page.url, identity) and (value["blocks"] or value["media"] or with_captions(detail)):
                     best = detail if raw else value
-                    if value["media"] or any(row["type"] == "image" for row in value["blocks"]):
+                    if value["media"] or with_captions(detail) or any(row["type"] == "image" for row in value["blocks"]):
                         captured = best
             except (ValueError, TypeError, KeyError):
                 return
@@ -153,9 +162,9 @@ async def douyin_page_detail(snapshot, identity, kind, url, *, page=None, raw=Fa
                         if isinstance(detail, dict):
                             try:
                                 value = await asyncio.to_thread(platform_detail, "douyin", kind, identity, detail)
-                                if value["blocks"] or value["media"]:
+                                if value["blocks"] or value["media"] or with_captions(detail):
                                     best = detail if raw else value
-                                    if value["media"] or any(row["type"] == "image" for row in value["blocks"]):
+                                    if value["media"] or with_captions(detail) or any(row["type"] == "image" for row in value["blocks"]):
                                         logger.info("reader platform=douyin stage=page_state outcome=ok")
                                         return best
                             except (ValueError, TypeError, KeyError):

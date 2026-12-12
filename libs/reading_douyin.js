@@ -1,7 +1,7 @@
 // Copyright (c) 2025 relakkes@gmail.com
 // Licensed under NON-COMMERCIAL LEARNING LICENSE 1.1
 // Read only named current-item stores and an identity-checked detail DOM.
-({ identity, kind }) => {
+({ identity, kind }, captions) => {
   const route = new URL(location.href);
   if (!['douyin.com', 'www.douyin.com'].includes(route.hostname) || route.protocol !== 'https:' ||
       ![`/video/${identity}`, `/note/${identity}`].includes(route.pathname.replace(/\/$/, ''))) return null;
@@ -18,6 +18,7 @@
     const rates = raw.bit_rate || raw.bitRate || [];
     const images = row.images || row.image_post_info?.images || row.imagePostInfo?.images || [];
     return {
+      ...captions?.(row),
       aweme_id: identity, desc: typeof row.desc === 'string' ? row.desc.slice(0, 256000) : '',
       images: Array.isArray(images) ? images.slice(0, 61).map(address) : [],
       video: {

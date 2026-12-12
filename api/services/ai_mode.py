@@ -372,6 +372,17 @@ def _section_passage(text: str, limit: int, terms: List[str]) -> Tuple[str, str,
     return text[:opening].rstrip() + gap + text[start:start + space].strip(), preview, score
 
 
+def _time_label(row: dict) -> str:
+    if "start" not in row:
+        return ""
+    try:
+        seconds = max(0, int(float(row["start"])))
+        part = f"P{int(row['part'])} " if row.get("part") else ""
+    except (ValueError, TypeError, OverflowError):
+        return ""
+    return f"[{part}{seconds // 60:02d}:{seconds % 60:02d}] "
+
+
 def _format_material_context(
     source: Dict[str, Any], collected: Dict[str, Any], question: str = "", queries: Optional[List[str]] = None,
 ) -> Dict[str, Any]:
@@ -393,7 +404,10 @@ def _format_material_context(
         sections["ocr"] = "\n".join(ocr_texts)
 
     subtitles = collected.get("subtitles") or {}
-    sub_text = " ".join(str(row.get("text") or "").strip() for row in subtitles.get("entries") or []).strip()
+    sub_text = "\n".join(
+        _time_label(row) + str(row["text"]).strip()
+        for row in subtitles.get("entries") or [] if str(row.get("text") or "").strip()
+    )
     if sub_text:
         sections["subtitles"] = sub_text
     else:
@@ -402,8 +416,7 @@ def _format_material_context(
         for chapter in chapters[:20]:
             title = str(chapter.get("title") or "").strip()
             if title:
-                seconds = int(float(chapter.get("start") or 0))
-                ch_lines.append(f"- {seconds // 60:02d}:{seconds % 60:02d} {title}")
+                ch_lines.append(f"- {_time_label(chapter)}{title}")
         if ch_lines:
             sections["chapters"] = "\n".join(ch_lines)
 
@@ -428,7 +441,7 @@ def _format_material_context(
     if comment_lines:
         sections["comments"] = "\n".join(comment_lines)
 
-    labels = {"body": "正文", "snippet": "搜索摘要", "ocr": "图片文字", "subtitles": "视频字幕",
+    labels = {"body": "正文", "snippet": "搜索摘要", "ocr": "图片文字", "subtitles": "视频字幕（部分）" if subtitles.get("truncated") else "视频字幕",
               "chapters": "视频章节", "comments": "评论节选"}
     budget = MAX_SOURCE_CONTEXT_CHARS - sum(len(labels[k]) + 5 for k in sections)
     budget -= len(sections.get("comments", ""))
@@ -680,6 +693,8 @@ def _build_answer_messages(
         "型号、日期、数字和步骤按原文逐项核对，不把自述当成官方参数。"
         "无讨论时不得虚构用户反馈。关键分歧只在材料确有依据时归因，否则说明暂不能判定。\n"
         "   - 只有摘要或章节时，不补写原帖细节。材料不足或时间不明时直接说明无法确认的部分，不编造数据或时效。\n"
+        "   - 图片文字可能识别有误，字幕可能是自动生成或只覆盖部分分集。引用具体信息时尽量注明材料中"
+        "实际出现的图号或分集和时间点。不能从章节名推断发言，也不能据字幕推断未见画面。\n"
         "4. 默认使用流畅、干净、无废话的简体中文作答；\n"
         "5. 在完整回答的最末尾另起一行附上 2 到 3 个有价值的追问建议，严格使用格式：\n"
         "<!--FOLLOWUPS:[\"追问1\",\"追问2\",\"追问3\"]-->"
@@ -1361,6 +1376,10 @@ class AiModeService:
                     note = f"{timed_out} 条深读超时，仅保留已取得的内容"
                     detail += "；" + note
                     platform_notes.append(note)
+                for section, name in (("ocr", "图片文字"), ("subtitles", "字幕"), ("chapters", "仅章节")):
+                    count = sum(section in (s.get("read_sections") or []) for s in current_sources)
+                    if count:
+                        detail += f" · {name} {count} 条"
                 self._set_step(run, "read", "深读正文、热评与字幕", "completed", detail)
 
             conv["sources"] = list(existing_sources)

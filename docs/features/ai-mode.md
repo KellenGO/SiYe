@@ -12,7 +12,7 @@
 | OpenAI 兼容 HTTP JSON / SSE 客户端 | `api/services/ai_llm.py`（`chat_json`、`stream_chat`、`test_connection`） |
 | 本机对话与来源快照持久化 | `api/services/ai_store.py`（`AiStore`） |
 | 五阶段四平台编排（拆词 → 搜索 → 精选 → 深读 → 流式回答） | `api/services/ai_mode.py`（`AiModeService`） |
-| 视频章节提取（B站 `view_points` 与抖音 `chapter_list`） | `api/services/platform_materials.py`（`bilibili_view_points`、`douyin_chapters`） |
+| 视频字幕、分集与章节 | `api/services/platform_materials.py`（`MaterialCollector.subtitles`、`caption_entries`、`subtitle_entries`、`bilibili_view_points`、`douyin_chapters`），`api/services/public_network.py` 的 `public_get_subtitle` |
 | 本机 AI 接口（含流式 SSE） | `api/routers/ai.py`（`ai_router`） |
 | 前端接口与流式订阅、Markdown 引用解析 | `webui/src/lib/aiApi.ts`、`webui/src/lib/aiMarkdown.ts`、`webui/src/hooks/useAiMode.ts` |
 | 首页搜索框右侧「AI 模式」入口 | `webui/src/components/search/SearchBar.tsx`、`webui/src/components/search/SearchPage.tsx` |
@@ -22,6 +22,8 @@
 | 旧问答与空间笔记导出 | `scripts/export_legacy_research.py`（`export_legacy_research`） |
 
 ## 关键决定
+
+- `api/services/reading_browser.py` 的 `douyin_page_detail` 在 AI 读取时把 `libs/reading_douyin_captions.js` 注入页面状态和响应采集两条路径，保留匹配原帖的字幕地址和章节。支持平台提供的 JSON、SRT 和 WebVTT 字幕。每分集最多尝试三个不同地址，B 站最多读取前 20 个分集，优先中文，有缺集会标注。字幕带时间点和可用的分集号，未获取字幕时只把章节当作目录。无原生字幕时不下载整段视频或自动转写音频。
 
 - AI 资料的列表模式由 `webui/src/components/ai/AiSources.tsx` 的 `SourceRow` 复用历史页的 `webui/src/components/search/ResultCard.tsx`（`ResultCard`）。保留 S 编号，按原帖展示封面、标题、平台、作者、发布时间和互动指标。摘要优先显示回答时的节选，行内展开可查看完整节选和讨论。封面、标题和信息按钮均打开资料详情。历史页专用的浏览时间与移除操作不出现在这里。
 

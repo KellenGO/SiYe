@@ -407,7 +407,7 @@ async def test_douyin_native_captions_are_read_from_sticker_and_feed_fields(monk
 
     async def request(method, url):
         fetched.append(url)
-        assert method is materials.public_get_json
+        assert method is materials.public_get_subtitle
         return {"utterances": [{"start_time": 0, "end_time": 1500, "text": "第一句"}]}
 
     monkeypatch.setattr(collector, "request", request)
@@ -427,6 +427,70 @@ async def test_douyin_without_caption_fields_reports_missing_and_requests_nothin
     monkeypatch.setattr(collector, "request", forbidden)
     result = await collector.subtitles(None, {"platform": "douyin"}, {"aweme_id": "1", "video": {"width": 720}})
     assert result["state"] == "missing" and "原帖未提供可读取的平台字幕" in result["reason"]
+    await collector.close()
+
+
+@pytest.mark.parametrize("data", [
+    "WEBVTT\n\nNOTE a comment\n\n00:01.250 --> 00:03.500 align:start\n<b>滤网</b>\n拆卸",
+    "1\r\n00:00:01,250 --> 00:00:03,500\r\n滤网 拆卸\r\n",
+])
+def test_timed_text_ignores_invalid_cues_and_retains_timestamps(data):
+    assert materials.subtitle_entries(data) == [{"start": 1.25, "end": 3.5, "text": "滤网 拆卸"}]
+    assert materials.subtitle_entries("<html>请求失败</html>") == []
+
+
+@pytest.mark.asyncio
+async def test_bilibili_tracks_prefer_chinese_skip_broken_and_keep_other_parts(monkeypatch):
+    from api.services.ai_mode import _format_material_context
+    collector = materials.MaterialCollector()
+    fetched = []
+
+    async def player(client, uri, params):
+        if params["cid"] == 1:
+            raise TimeoutError()
+        return {"subtitle": {"subtitles": [
+            {"lan": "en", "subtitle_url": "//cdn.example/en"},
+            {"lan": "ai-zh", "subtitle_url": "//cdn.example/auto"},
+            {"lan": "zh-CN", "subtitle_url": "//cdn.example/expired"},
+            {"lan": "zh", "subtitle_url": "https://cdn.example/expired"},
+        ]}}
+
+    async def request(method, url):
+        fetched.append(url)
+        if url.endswith("expired"):
+            raise ValueError("invalid subtitle")
+        return {"body": [{"from": 85, "to": 88, "content": "清洗滤网"}]}
+
+    monkeypatch.setattr(collector, "bilibili_player", player)
+    monkeypatch.setattr(collector, "request", request)
+    detail = {"aid": 3, "pages": [{"cid": 1}, {"cid": 2}]}
+    result = await collector.subtitles(None, {"platform": "bilibili"}, detail)
+    assert fetched == ["https://cdn.example/expired", "https://cdn.example/auto"]
+    assert result["truncated"] and result["state"] == "ok"
+    text = _format_material_context({}, {"subtitles": result}, "清洗")["context_text"]
+    assert "部分" in text and "[P2 01:25] 清洗滤网" in text
+    await collector.close()
+
+
+@pytest.mark.asyncio
+async def test_douyin_broken_captions_keep_chapters_and_limit_requests(monkeypatch):
+    from api.services.ai_mode import _format_material_context
+    collector = materials.MaterialCollector()
+    fetched = []
+
+    async def fail(method, url):
+        fetched.append(url)
+        raise ValueError("private")
+
+    monkeypatch.setattr(collector, "request", fail)
+    result = await collector.subtitles(None, {"platform": "douyin"}, {
+        "chapter_list": [{"timestamp": 3000, "desc": "对比"}],
+        "subtitles": [{"url": f"//cdn.example/{idx}"} for idx in range(7)],
+    })
+    assert len(fetched) == 3 and result["state"] == "failed"
+    evidence = _format_material_context({}, {"subtitles": result})
+    assert evidence["read_sections"] == ["chapters"] and "[00:03] 对比" in evidence["context_text"]
+    assert "private" not in str(result)
     await collector.close()
 
 

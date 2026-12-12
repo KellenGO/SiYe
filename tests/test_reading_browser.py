@@ -7,6 +7,8 @@
 
 import asyncio
 import json
+import shutil
+import subprocess
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
 
@@ -91,6 +93,62 @@ def official_page(monkeypatch):
             closed.append(True)
     monkeypatch.setattr(browser, "reading_page", opened)
     return page, handlers, closed
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
+async def test_douyin_observer_and_page_state_retain_only_bounded_caption_fields(official_page):
+    page, _, _ = official_page
+    init = []
+
+    async def install(script):
+        init.append(script)
+
+    async def evaluate(script, *args):
+        if script == browser.PAGE_SIGNALS:
+            return {}
+        program = """
+        global.window = global;
+        global.location = new URL('https://www.douyin.com/video/42');
+        global.document = {querySelectorAll: () => []};
+        global.XMLHttpRequest = class {
+          open() {}
+          send() { this.onLoad(); }
+          addEventListener(name, cb) { this.onLoad = cb; }
+          getResponseHeader() { return null; }
+        };
+        """ + init[0] + """
+        const row = {aweme_id:'42', cookie:'secret', chapter_list:[{desc:'intro',timestamp:2400}],
+          interaction_stickers:[{auto_video_caption_info:{auto_captions:[
+            {language:'zh',url:{url_list:['//cdn.example/track']}, token:'secret'}]}}],
+          video:{}};
+        const read = () => (""" + script + """)({identity:'42',kind:'video'});
+        window.__INITIAL_STATE__ = row;
+        const state = read();
+        delete window.__INITIAL_STATE__;
+        const request = new XMLHttpRequest();
+        request.responseURL = 'https://www.douyin.com/aweme/v1/web/aweme/detail/';
+        request.open('GET',request.responseURL);
+        request.status = 200;
+        request.responseText = JSON.stringify({aweme_detail:row});
+        request.send();
+        const observed = read();
+        for (const field of ['subtitles','chapter_list']) {
+          if (JSON.stringify(state[field]) !== JSON.stringify(observed[field])) throw Error(field);
+        }
+        if (JSON.stringify(state).includes('secret')) throw Error('leaked detail');
+        process.stdout.write(JSON.stringify(observed));
+        """
+        output = subprocess.run(["node", "-"], input=program, encoding="utf-8", capture_output=True, timeout=10)
+        assert output.returncode == 0, output.stderr
+        return json.loads(output.stdout)
+
+    page.add_init_script = install
+    page.evaluate = evaluate
+    result = await browser.douyin_page_detail({}, "42", "video", page.url, page=page, raw=True)
+    assert result["subtitles"] == [{"url": "//cdn.example/track", "lang": "zh"}]
+    assert result["chapter_list"] == [{"desc": "intro", "timestamp": 2400}]
+    assert "secret" not in str(result)
 
 
 @pytest.mark.asyncio

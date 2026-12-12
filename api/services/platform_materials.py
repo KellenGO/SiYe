@@ -9,7 +9,7 @@ from contextlib import AsyncExitStack
 from urllib.parse import parse_qs, urlsplit
 
 from .material_contract import MAX_SECTION_CHARS, public_url
-from .public_network import public_get_json
+from .public_network import public_get_subtitle
 from .result_hydration import ResultHydrator
 from .research_ocr import OcrService
 from .acquisition_diagnostics import REASONS, AcquisitionError, classify, diagnostic
@@ -109,27 +109,75 @@ def normalize_comments(rows, platform, parent=None, limit=50):
     return output
 
 
+def timed_text_entries(text):
+    """Parse SRT and WebVTT cues, ignoring headers, notes and invalid time ranges."""
+    stamp = r"((?:\d{1,3}:)?[0-5]\d:[0-5]\d[.,]\d{3})"
+    timing = re.compile(rf"^{stamp}\s+-->\s+{stamp}(?:\s+.*)?$")
+
+    def seconds(value):
+        total = 0
+        for part in value.replace(",", ".").split(":"):
+            total = total * 60 + float(part)
+        return total
+
+    rows = []
+    for block in re.split(r"\n[ \t]*\n", text.replace("\r\n", "\n").strip()):
+        lines = block.strip().splitlines()
+        if not lines or lines[0].startswith(("NOTE", "STYLE", "REGION")):
+            continue
+        for idx, line in enumerate(lines[:2]):
+            match = timing.fullmatch(line.strip())
+            if match:
+                rows.append({"start": seconds(match[1]), "end": seconds(match[2]), "text": " ".join(lines[idx + 1:])})
+                break
+        if len(rows) >= 10000:
+            break
+    return rows
+
+
 def subtitle_entries(data):
+    if isinstance(data, str):
+        data = timed_text_entries(data)
     if isinstance(data, dict):
         data = data.get("body") or data.get("subtitles") or data.get("utterances") or []
     if not isinstance(data, list):
         return []
     entries = []
-    for row in data:
+    for row in data[:10000]:
         if not isinstance(row, dict):
             continue
         try:
-            text = clean_text(row.get("content") or row.get("text"))
+            raw = row.get("content") or row.get("text")
+            if not isinstance(raw, str):
+                continue
+            text = " ".join((clean_text(raw) if "<" in raw or "&" in raw else raw).split())
+            if not text:
+                continue
             if "start_time" in row or "end_time" in row:
                 # Douyin caption JSON reports milliseconds; platform subtitles report seconds.
                 start, end = float(row.get("start_time", 0)) / 1000, float(row.get("end_time", 0)) / 1000
             else:
                 start, end = float(row.get("from", row.get("start", 0))), float(row.get("to", row.get("end", 0)))
-            if text and math.isfinite(start) and math.isfinite(end) and 0 <= start <= end:
+            if math.isfinite(start) and math.isfinite(end) and 0 <= start <= end:
                 entries.append({"text": text, "start": start, "end": end})
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             continue
     return entries
+
+
+def caption_tracks(rows):
+    """Prefer Chinese originals, then automatic Chinese and other available tracks."""
+    candidates = []
+    for row in rows if isinstance(rows, list) else []:
+        if not isinstance(row, dict):
+            continue
+        url = row.get("subtitle_url") or row.get("url") or row.get("Url")
+        if not isinstance(url, str) or not url:
+            continue
+        lang = str(row.get("lan") or row.get("lang") or row.get("language") or row.get("LanguageCodeName") or "").lower()
+        priority = 0 if lang.startswith("zh") else 1 if lang.startswith("ai-zh") else 2
+        candidates.append((priority, url))
+    return [url for _, url in sorted(candidates, key=lambda pair: pair[0])]
 
 
 def douyin_chapters(detail):
@@ -387,15 +435,24 @@ class MaterialCollector(ResultHydrator):
                 response = await self.request(client.get_video_info, bvid=identity if identity.upper().startswith("BV") else None,
                                               aid=int(identity) if identity.isdigit() else None)
                 detail = response.get("View", response)
+                actual = detail.get("bvid") if identity.upper().startswith("BV") else detail.get("aid")
+                if actual is not None and str(actual) != str(identity):
+                    detail = None
+                    raise AcquisitionError("invalid_identity")
                 body = clean_text(detail.get("desc"))
             elif platform == "xhs":
                 query = parse_qs(urlsplit(source["url"]).query)
                 detail = await self.request(client.get_note_by_id, source["content_id"],
                                             (query.get("xsec_source") or ["pc_search"])[0], (query.get("xsec_token") or [""])[0])
+                actual = detail.get("note_id") or detail.get("id")
+                if actual is not None and str(actual) != str(source["content_id"]):
+                    detail = None
+                    raise AcquisitionError("invalid_identity")
                 body = clean_text(detail.get("desc") or detail.get("description"))
             elif platform == "douyin":
                 detail = await self.browser_provider.douyin_detail(client, source)
                 if not isinstance(detail, dict) or str(detail.get("aweme_id")) != str(source["content_id"]):
+                    detail = None
                     raise AcquisitionError("malformed_response")
                 body = clean_text(detail.get("desc"))
                 result["body"]["diagnostics"] = diagnostic(platform, "body", "detail_page", provider="browser")
@@ -626,63 +683,80 @@ class MaterialCollector(ResultHydrator):
         self.browser_provider.comment_diagnostic(result, platform)
         return result
 
+    async def caption_entries(self, urls):
+        last_error = None
+        normalized = ["https:" + url if url.startswith("//") else url for url in urls if isinstance(url, str)]
+        for url in list(dict.fromkeys(normalized))[:3]:
+            try:
+                data = await self.request(public_get_subtitle, url)
+                entries = subtitle_entries(data)
+                if entries:
+                    return entries
+            except Exception as error:
+                if classify(error)[0] in {"rate_limited", "login_required", "session_expired"}:
+                    raise
+                last_error = error
+        if last_error:
+            raise last_error
+        return []
+
     async def subtitles(self, client, source, detail):
-        if source["platform"] != "bilibili":
-            candidates = []
-            chapters = douyin_chapters(detail) if source["platform"] == "douyin" else []
-            if isinstance(detail, dict):
-                video = detail.get("video") or {}
-                candidates = video.get("caption_list") or video.get("subtitle_list") or detail.get("subtitles") or []
-            urls = [row.get("url") or row.get("subtitle_url")
-                    for row in (candidates if isinstance(candidates, list) else []) if isinstance(row, dict)]
-            if source["platform"] == "douyin":
-                # Auto captions live in stickers/cla_info, not in the generic caption_list.
-                urls = douyin_caption_urls(detail) + urls
-            for url in urls:
-                if isinstance(url, str):
-                    data = await self.request(public_get_json, url if not url.startswith("//") else "https:" + url)
-                    entries = subtitle_entries(data)
-                    if entries:
-                        res = component("ok", entries=entries)
-                        if chapters:
-                            res["metadata"] = {"chapters": chapters}
-                        return res
-            res = component("missing", reason="原帖未提供可读取的平台字幕")
+        platform = source["platform"]
+        if not isinstance(detail, dict):
+            return component("missing", reason="未取得视频详情")
+        if platform != "bilibili":
+            chapters = douyin_chapters(detail) if platform == "douyin" else []
+            video = detail.get("video") if isinstance(detail.get("video"), dict) else {}
+            urls = douyin_caption_urls(detail) if platform == "douyin" else []
+            tracks = []
+            for rows in (video.get("caption_list"), video.get("subtitle_list"), detail.get("subtitles")):
+                if isinstance(rows, list):
+                    tracks.extend(rows)
+            urls.extend(caption_tracks(tracks))
+            try:
+                entries = subtitle_entries([row for row in tracks if isinstance(row, dict)
+                                            and any(k in row for k in ("start", "from", "start_time"))])
+                entries = entries or await self.caption_entries(urls)
+                result = component("ok", entries=entries) if entries else component("missing", reason="原帖未提供可读取的平台字幕")
+            except Exception as error:
+                result = failure(error, platform, "subtitles", "native_subtitle")
             if chapters:
-                res["metadata"] = {"chapters": chapters}
-            return res
-        if not isinstance(detail, dict) or not detail.get("cid"):
+                result["metadata"] = {"chapters": chapters}
+            return result
+
+        pages = detail.get("pages") or [{"cid": detail.get("cid"), "page": 1}]
+        if not detail.get("aid") or not isinstance(pages, list):
             return component("failed", reason="视频详情缺少字幕所需标识")
         entries, chapters, incomplete = [], [], False
-        pages = detail.get("pages") or [{"cid": detail["cid"], "page": 1}]
-        for part in pages[:20]:
+        last_error = None
+        for index, part in enumerate(pages[:20], 1):
+            if not isinstance(part, dict) or not part.get("cid"):
+                incomplete = True
+                continue
             try:
                 response = await self.bilibili_player(client, "/x/player/wbi/v2", {"aid": detail["aid"], "cid": part["cid"]})
-                if not chapters:
-                    chapters = bilibili_view_points(response)
+                number = int(part.get("page") or index)
+                chapters.extend({**ch, "part": number} for ch in bilibili_view_points(response))
                 tracks = (response.get("subtitle") or {}).get("subtitles") or []
-                if not tracks:
+                urls = caption_tracks(tracks)
+                if part["cid"] == detail.get("cid"):
+                    urls.extend(caption_tracks((detail.get("subtitle") or {}).get("list")))
+                rows = await self.caption_entries(urls)
+                if not rows:
                     incomplete = True
-                    continue
-                track = next((row for row in tracks if str(row.get("lan", "")).startswith("zh")), tracks[0])
-                url = track.get("subtitle_url")
-                if not url:
-                    incomplete = True
-                    continue
-                data = await self.request(public_get_json, "https:" + url if url.startswith("//") else url)
-                entries.extend({**row, "part": part.get("page", 1)} for row in subtitle_entries(data))
+                entries.extend({**row, "part": number} for row in rows)
             except Exception as error:
-                if not entries:
-                    raise
-                result = failure(error)
-                result.update(entries=entries, truncated=True)
-                if chapters:
-                    result["metadata"] = {"chapters": chapters}
-                return result
-        result = component("ok" if entries else "missing", entries=entries, reason="部分分集没有可读取字幕" if incomplete else "")
+                incomplete, last_error = True, error
+                if classify(error)[0] in {"rate_limited", "restricted", "login_required", "session_expired"}:
+                    break
+        if not entries and last_error:
+            result = failure(last_error, platform, "subtitles", "native_subtitle")
+        else:
+            result = component("ok" if entries else "missing", entries=entries,
+                               reason="部分分集没有可读取字幕" if incomplete else "")
         result["truncated"] = incomplete or len(pages) > 20
         if chapters:
-            result["metadata"] = {"chapters": chapters}
+            result["metadata"] = {"chapters": chapters[:50]}
         return result
 
     async def close(self):
