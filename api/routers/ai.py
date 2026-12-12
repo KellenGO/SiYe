@@ -12,7 +12,8 @@ from pydantic import BaseModel, Field, StrictBool
 from .local_guard import local_request as _local_request
 from ..services.ai_config import ai_config
 from ..services.ai_llm import test_connection
-from ..services.ai_mode import AiConflictError, AiValidationError, ai_mode_service
+from ..schemas.ai import AiSelectedPost
+from ..services.ai_mode import MAX_SELECTED_SOURCES, AiConflictError, AiValidationError, ai_mode_service
 
 ai_router = APIRouter(prefix="/api/ai", tags=["ai"], dependencies=[Depends(_local_request)])
 
@@ -31,6 +32,8 @@ class AiAskRequest(BaseModel):
     question: str = Field(..., min_length=1, max_length=500)
     platforms: List[str] = Field(..., min_length=1)
     conversation_id: Optional[str] = Field(default=None, max_length=64)
+    selection: Optional[List[AiSelectedPost]] = Field(default=None, min_length=1, max_length=MAX_SELECTED_SOURCES)
+    expand_search: StrictBool = False
 
 
 @ai_router.get("/config")
@@ -153,7 +156,12 @@ async def get_ai_conversation(conv_id: str):
     if conv is None:
         raise HTTPException(status_code=404, detail="对话不存在")
     sources = [{k: v for k, v in s.items() if k != "context_text"} for s in (conv.get("sources") or [])]
-    return {**conv, "sources": sources}
+    public = {**conv, "sources": sources}
+    if "selection" in conv:
+        public["selection"] = [
+            {key: post[key] for key in ("platform", "content_id", "title")} for post in conv["selection"]
+        ]
+    return public
 
 
 @ai_router.delete("/conversations/{conv_id}")
@@ -176,6 +184,8 @@ async def ask_ai(body: AiAskRequest):
             question=body.question,
             platforms=body.platforms,
             conversation_id=body.conversation_id,
+            selection=body.selection,
+            expand_search=body.expand_search,
         )
     except AiConflictError as err:
         raise HTTPException(status_code=409, detail=str(err)) from None

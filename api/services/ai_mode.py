@@ -13,6 +13,7 @@ from datetime import datetime, timezone
 from typing import Any, AsyncIterator, Awaitable, Callable, Dict, List, Optional, Tuple
 
 from aggregate_search.models import PLATFORM_SLUGS, normalize_dedup_text
+from ..schemas.ai import AiSelectedPost
 
 from .ai_config import AiConfig, ai_config
 from .ai_llm import chat_json, extract_json_object, stream_chat
@@ -91,6 +92,19 @@ def _fallback_query(question: str) -> str:
     cleaned = re.sub(r"[？?！!。,.，、；;：:\"'“”‘’()（）\[\]【】]", " ", question or "")
     cleaned = re.sub(r"\s+", " ", cleaned).strip()
     return (cleaned or (question or "").strip())[:32]
+
+
+def _selected_posts(selection: List[AiSelectedPost]) -> List[dict]:
+    if not 1 <= len(selection) <= MAX_SELECTED_SOURCES:
+        raise AiValidationError(f"请选择 1 到 {MAX_SELECTED_SOURCES} 篇资料")
+    posts = {}
+    for post in selection:
+        try:
+            item = post.as_result()
+        except ValueError:
+            raise AiValidationError("所选内容的原文链接或编号不匹配，请移除该条后重试") from None
+        posts.setdefault((post.platform, post.content_id), item)
+    return list(posts.values())
 
 
 def _prior_context(turns: List[dict], platforms: List[str]) -> List[dict]:
@@ -909,6 +923,7 @@ class AiModeService:
             "run_id": run["run_id"],
             "conversation_id": run["conversation_id"],
             "turn_id": run["turn_id"],
+            "scope": run["scope"],
             "question": run["question"],
             "platforms": list(run["platforms"]),
             "status": run["status"],
@@ -1138,6 +1153,9 @@ class AiModeService:
         question: str,
         platforms: List[str],
         conversation_id: Optional[str] = None,
+        *,
+        selection: Optional[List[AiSelectedPost]] = None,
+        expand_search: bool = False,
     ) -> Dict[str, Any]:
         q = (question or "").strip()
         if not q:
@@ -1145,6 +1163,8 @@ class AiModeService:
         if len(q) > 500:
             raise AiValidationError("问题请控制在 500 字以内")
         cleaned_platforms = _validate_platforms(platforms)
+        if selection is not None and (conversation_id or expand_search):
+            raise AiValidationError("选中资料只能用于新对话，补搜请在回答后开启")
 
         try:
             creds = self.config.credentials()
@@ -1164,12 +1184,25 @@ class AiModeService:
                 conv["platforms"] = cleaned_platforms
             else:
                 conv = self.store.new_conversation(title=q, platforms=cleaned_platforms)
+                if selection is not None:
+                    conv["selection"] = _selected_posts(selection)
+
+            if expand_search and not conv.get("selection"):
+                raise AiValidationError("当前对话没有指定资料")
+            scope = "search"
+            if "selection" in conv:
+                scope = "expanded" if expand_search else "selection"
+                if not conv["selection"]:
+                    raise AiValidationError("选中资料已失效，请重新选择")
+                if not expand_search and set(cleaned_platforms) != {p["platform"] for p in conv["selection"]}:
+                    raise AiValidationError("提问平台须与所选资料一致")
 
             turn_id = uuid.uuid4().hex[:12]
             run_id = uuid.uuid4().hex[:16]
             now = _now_iso()
             turn = {
                 "id": turn_id,
+                "scope": scope,
                 "question": q,
                 "platforms": cleaned_platforms,
                 "status": "running",
@@ -1190,6 +1223,7 @@ class AiModeService:
                 "run_id": run_id,
                 "conversation_id": conv["id"],
                 "turn_id": turn_id,
+                "scope": scope,
                 "question": q,
                 "platforms": cleaned_platforms,
                 "status": "running",
@@ -1224,7 +1258,10 @@ class AiModeService:
             raise AiValidationError("找不到要重试的问答轮次")
         question = str(target.get("question") or "").strip()
         platforms = list(target.get("platforms") or conv.get("platforms") or [])
-        return await self.start_ask(question=question, platforms=platforms, conversation_id=conversation_id)
+        return await self.start_ask(
+            question=question, platforms=platforms, conversation_id=conversation_id,
+            expand_search=target.get("scope") == "expanded",
+        )
 
     async def delete_conversation(self, conversation_id: str) -> bool:
         async with self._lock:
@@ -1260,6 +1297,9 @@ class AiModeService:
         cancel_event: asyncio.Event = run["cancel_event"]
         run_id = run["run_id"]
         prior_turns = _prior_context(conv.get("turns") or [], turn["platforms"])
+        locked = turn["scope"] == "selection"
+        if locked:
+            prior_turns = [t for t in prior_turns if t.get("scope") == "selection"]
         existing_sources: List[Dict[str, Any]] = list(conv.get("sources") or [])
         question = turn["question"]
         requested = _REF_RE.findall(question)
@@ -1276,11 +1316,17 @@ class AiModeService:
             if cancel_event.is_set():
                 raise asyncio.CancelledError()
             # 1. Plan queries
-            self._set_step(run, "plan", "理解问题并拆解检索词", "running")
-            if prior_turns and _NEW_TOPIC_RE.match(question):
+            plan_label = "核对选中资料" if locked else "理解问题并拆解检索词"
+            self._set_step(run, "plan", plan_label, "running")
+            if not locked and prior_turns and _NEW_TOPIC_RE.match(question):
                 turn["new_topic"] = True
                 prior_turns = []
-            history = _history_sources(prior_turns, existing_sources, turn["platforms"], question)
+            available = existing_sources
+            if locked:
+                refs = {ref for t in prior_turns for ref in t["source_refs"]}
+                available = [s for s in existing_sources if s["ref"] in refs]
+                platform_notes.append("本轮只依据用户选中的原帖和讨论回答，未搜索其他帖子")
+            history = _history_sources(prior_turns, available, turn["platforms"], question)
             if only_refs:
                 history = [s for s in history if s["ref"] in requested]
                 if set(requested) - {s["ref"] for s in history}:
@@ -1290,7 +1336,7 @@ class AiModeService:
             plan_res: Dict[str, Any] = {}
             simple_edit = (history and prior_turns and _SIMPLE_EDIT_RE.fullmatch(question)
                            and set(turn["platforms"]).issubset(prior_turns[-1].get("platforms") or []))
-            if not (only_refs or _ONLY_HISTORY_RE.search(question) or simple_edit):
+            if not (locked or only_refs or _ONLY_HISTORY_RE.search(question) or simple_edit):
                 try:
                     async with asyncio.timeout(PLAN_TIMEOUT):
                         result = await self._llm_json_fn(creds, plan_msgs)
@@ -1308,7 +1354,9 @@ class AiModeService:
             reuse = plan_res.get("reuse_refs")
             if isinstance(reuse, list):
                 history.sort(key=lambda src: (src["ref"] not in requested, src["ref"] not in reuse))
-            need_search = _needs_search(question, turn["platforms"], prior_turns, history, plan_res)
+            need_search = not locked and _needs_search(question, turn["platforms"], prior_turns, history, plan_res)
+            if turn["scope"] == "expanded" and not (only_refs or _ONLY_HISTORY_RE.search(question)):
+                need_search = True
             target_refs = {s["ref"] for s in history if s["ref"] in requested}
             search_question = _REF_RE.sub(lambda match: " " if match[0] in target_refs else match[0], question)
             queries = _followup_queries(search_question, prior_turns, plan_res) if need_search else []
@@ -1317,7 +1365,20 @@ class AiModeService:
             run["queries"] = list(queries)
             turn["queries"] = list(queries)
             plan_detail = "直接基于已有资料回答" if not need_search else "检索词：" + "、".join(queries)
-            self._set_step(run, "plan", "理解问题并拆解检索词", "completed", plan_detail)
+            selected = []
+            cache_since = None
+            if locked:
+                posts = conv["selection"]
+                known = {(s["platform"], s["content_id"]) for s in history}
+                targets = {(s["platform"], s["content_id"]) for s in history if s["ref"] in target_refs}
+                if not (only_refs or simple_edit or (history and _ONLY_HISTORY_RE.search(question))):
+                    selected = [
+                        p for p in posts if (p["platform"], p["content_id"]) not in known
+                        or (refresh and (not targets or (p["platform"], p["content_id"]) in targets))
+                    ]
+                cache_since = time.monotonic() if refresh else None
+                plan_detail = f"仅使用选中的 {len(posts)} 篇资料，不搜索其他帖子"
+            self._set_step(run, "plan", plan_label, "completed", plan_detail)
 
             current_sources: List[Dict[str, Any]] = []
             if need_search:
@@ -1476,6 +1537,7 @@ class AiModeService:
                     self._set_step(run, "select", "按相关性精选内容", "completed", f"已精选 {len(selected) + len(recheck)} 条")
 
                 selected = [*recheck.values(), *selected]
+            if need_search or selected:
                 # 4. Deep-read正文/热评/字幕/OCR (serialized across concurrent sessions on platform I/O)
                 if self._platform_io_lock.locked():
                     self._set_step(run, "read", "深读正文、热评与字幕", "running", "排队等待平台深读通道…")
@@ -1510,7 +1572,7 @@ class AiModeService:
                             "cover_url": item.get("cover_url"),
                             "metrics": item.get("metrics") or {},
                             **evidence,
-                            "result": item,
+                            "result": {**item, "url": public_url(item["url"])} if locked else item,
                         }
                         existing_sources.append(source_record)
                         current_sources.append(source_record)
@@ -1558,6 +1620,8 @@ class AiModeService:
                         vision_note = "未获得画面解读，仅使用文字资料"
                         platform_notes.append(vision_note)
                 detail = f"{len(current_sources)}/{len(selected)} 条有可用内容"
+                if locked and len(current_sources) < len(selected):
+                    platform_notes.append(detail + "，无法读取的原帖不能用于判断")
                 if history and not any(s not in history for s in current_sources):
                     detail = "没有新增可用资料，仅参考已有资料"
                     platform_notes.append(detail)
@@ -1588,6 +1652,8 @@ class AiModeService:
                 sources,
                 platform_notes,
             )
+            if locked:
+                answer_msgs[0]["content"] += "\n只可使用本轮给出的选中资料。材料无法回答时说明缺口，不推测未读内容。"
             stream_filter = _FollowupStreamFilter()
 
             async def handle_delta(chunk: str) -> None:

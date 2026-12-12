@@ -23,6 +23,9 @@
 
 ## 关键决定
 
+- `api/routers/ai.py` 的 `ask_ai` 接受新对话的 `selection`，上限 10 篇。`api/schemas/ai.py` 的 `AiSelectedPost.as_result` 复用站内阅读的地址与编号校验，仅接收原帖字段。收藏备注、收藏夹归属、浏览时间和其他版本均不在请求模型中。小红书读取需要的原文参数留在本机会话记录，选中资料预览和模型正文不带这些参数。
+- `api/services/ai_mode.py` 的 `AiModeService.start_ask`、`_execute_run` 按平台和内容编号去重。选中模式跳过拆词、搜索和自动精选，仍按原有预算从所选原帖深读正文、讨论、字幕和图片。无法读取时提示范围，全部不可用时停止，不自动找替代帖。普通追问复用对应快照，核实时只重读所选范围。已有对话不能更换选中清单。显式传入 `expand_search` 允许这一轮按平台补搜，受原有 10 篇上限约束。下轮恢复限定范围并隔离补搜的问答和来源。重试沿用原轮的范围。
+
 - `api/services/ai_mode.py` 的 `_discussion_rows` 对没有跟帖、经历或数值细节的短问句，去掉「怎么样」等问法再匹配主题。未匹配的略过，匹配的降低优先级。用户询问大家在问什么时保留提问。仅按可见讨论判断，平台未返回的回复也会影响结果。
 
 - 抖音详情直接给出带时间的字幕行时，`libs/reading_douyin_captions.js` 也保留这些行。通过页面状态或页面脚本转交时，每条视频最多取 1000 行、64000 字符，超过上限时标记为部分字幕。`api/services/platform_materials.py` 的 `MaterialCollector.subtitles` 已有可用字幕时不再下载同帖字幕轨。

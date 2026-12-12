@@ -6,6 +6,7 @@
 | 功能 | 文档 | 主要代码入口 |
 |---|---|---|
 | 核心 AI 模式（搜索框右置入口 + 四平台流式直答与对话） | [features/ai-mode.md](features/ai-mode.md) | `api/services/ai_mode.py`、`api/routers/ai.py`、`webui/src/components/ai/AiModePage.tsx`、`webui/src/components/accounts/AiSettings.tsx` |
+| 选中原帖提问与对比、按轮补搜 | [features/ai-mode.md](features/ai-mode.md) | `api/schemas/ai.py`、`api/services/ai_mode.py`、`api/routers/ai.py` |
 | AI 追问补搜、讨论筛选和原生字幕 | [features/ai-mode.md](features/ai-mode.md) | `api/services/ai_mode.py`、`api/services/platform_materials.py`、`libs/reading_douyin_captions.js` |
 | AI 模型可选图片理解 | [features/image-ocr.md](features/image-ocr.md) | `api/services/ai_mode.py`、`api/services/ai_config.py`、`webui/src/components/accounts/AiSettings.tsx` |
 | AI 资料封面网格与图文列表、来源核对、展开评论与回复、引用筛选 | [features/ai-mode.md](features/ai-mode.md) | `webui/src/components/ai/AiSources.tsx`、`webui/src/components/search/ResultCard.tsx`、`webui/src/lib/aiMarkdown.ts` |
