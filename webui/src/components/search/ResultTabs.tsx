@@ -139,11 +139,6 @@ export function ResultTabs({
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const nowMs = useMemo(() => Date.now(), [results, filters]);
 
-  // 把勾选结果同步给外部（收藏夹页据此做批量加入 / 移出）
-  useEffect(() => {
-    onSelectionChange?.([...selected]);
-  }, [selected, onSelectionChange]);
-
   // 五个固定标签始终可见；合法性判断仍走生产纯函数 resolveActiveTab，
   // 当激活标签不在可见集合时回退到"全部"（lib 内已直接测试）。
   const visibleTabs = ALL_TABS;
@@ -240,8 +235,19 @@ export function ResultTabs({
   const renderedResults = pageSize ? filteredResults.slice(0, Math.max(shown, pageSize)) : filteredResults;
   const hiddenCount = pageSize ? filteredResults.length - renderedResults.length : 0;
 
-  const selectedResults = filteredResults.flatMap(result => result.question_answers ?? [result])
-    .filter(result => selected.has(groupKey(result)));
+  const selectedResults = useMemo(() => selected.size
+    ? filteredResults.flatMap(result => result.question_answers ?? [result]).filter(result => selected.has(groupKey(result)))
+    : [], [filteredResults, selected]);
+  // 保留被筛掉的勾选，但只把当前筛选范围交给收藏夹批量操作，与导出一致。
+  const lastReported = useRef<string[] | null>(null);
+  useEffect(() => {
+    if (!onSelectionChange) return;
+    const keys = selectedResults.map(groupKey);
+    const previous = lastReported.current;
+    if (previous?.length === keys.length && keys.every((key, i) => key === previous[i])) return;
+    lastReported.current = keys;
+    onSelectionChange(keys);
+  }, [selectedResults, onSelectionChange]);
   const bookmarks = new Map((library?.items || []).map((item) => [resultKey(item.result), item]));
   const rows = exportRows(selectedResults.length ? selectedResults : filteredResults, (source) => {
     const saved = bookmarks.get(resultKey(source));
