@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
+  ArrowDown,
   ArrowLeft,
   ArrowUp,
   Check,
@@ -40,6 +41,7 @@ export interface PendingAiPrompt {
 }
 
 interface AiModePageProps {
+  drafts: Map<string | null, string>;
   conversationId: string | null;
   pendingPrompt: PendingAiPrompt | null;
   onConsumePendingPrompt: () => void;
@@ -48,12 +50,7 @@ interface AiModePageProps {
   onOpenAiSettings: () => void;
 }
 
-const STARTER_PROMPTS = [
-  "预算 3000 买哪款家用咖啡机适合新手、好清洗不踩坑？",
-  "去成都玩三天两夜，有哪些不累又地道的小众路线和美食避坑？",
-  "最近想买人体工学椅，千元档哪几款真实口碑最好、有哪些槽点？",
-  "新手学剪辑选剪映还是达芬奇？大家实际用下来差别大吗？",
-];
+const EXAMPLES = ["compare", "longTerm", "travel", "learn"] as const;
 
 function StepTimeline({
   steps,
@@ -136,6 +133,7 @@ function StepTimeline({
 
 export function AiModePage({
   conversationId,
+  drafts,
   pendingPrompt,
   onConsumePendingPrompt,
   onSelectConversation,
@@ -144,7 +142,7 @@ export function AiModePage({
 }: AiModePageProps) {
   const { t } = useTranslation();
   const library = useBookmarks();
-  const { data: config } = useAiConfig();
+  const { data: config, isError: configError } = useAiConfig();
   const {
     conversations,
     searchQuery,
@@ -163,7 +161,14 @@ export function AiModePage({
   } = useAiMode(conversationId);
 
   const [historyOpen, setHistoryOpen] = useState(() => (typeof window === "undefined" ? true : window.innerWidth > 900));
-  const [draft, setDraft] = useState("");
+  const [draft, setDraftText] = useState(() => drafts.get(conversationId) ?? "");
+  const [submitting, setSubmitting] = useState(false);
+  const submittingRef = useRef(false);
+  const setDraft = useCallback((text: string) => {
+    if (text) drafts.set(conversationId, text);
+    else drafts.delete(conversationId);
+    setDraftText(text);
+  }, [conversationId, drafts]);
   const [configPending, setConfigPending] = useState(false);
   const [selectedPlatforms, setSelectedPlatforms] = useState<Set<PlatformSlug>>(() => {
     const saved = typeof window !== "undefined" ? readPlatformPref(window.localStorage) : [];
@@ -173,9 +178,18 @@ export function AiModePage({
   const [deleting, setDeleting] = useState(false);
   const [drawerSource, setDrawerSource] = useState<AiSource | null>(null);
   const drawerFallbackFocus = useRef<HTMLDivElement>(null);
-  const chatEndRef = useRef<HTMLDivElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const followStream = useRef(true);
+  const [showLatest, setShowLatest] = useState(false);
   const composerInputRef = useRef<HTMLTextAreaElement>(null);
   const lastConsumedPromptId = useRef<number | null>(null);
+
+  useLayoutEffect(() => {
+    setDraftText(drafts.get(conversationId) ?? "");
+    followStream.current = true;
+    setShowLatest(false);
+    if (scrollRef.current) scrollRef.current.scrollTop = 0;
+  }, [conversationId, drafts]);
 
   useEffect(() => {
     const el = composerInputRef.current;
@@ -217,44 +231,63 @@ export function AiModePage({
     }
   }, [activeConv?.id, activeConv?.platforms]);
 
-  // Execute pending question handed over from the Home search bar
-  useEffect(() => {
-    if (!pendingPrompt || lastConsumedPromptId.current === pendingPrompt.id) return;
-    lastConsumedPromptId.current = pendingPrompt.id;
-    const platforms = pendingPrompt.platforms.length ? pendingPrompt.platforms : Array.from(selectedPlatforms);
-    setSelectedPlatforms(new Set(platforms));
-    onConsumePendingPrompt();
-    void ask(pendingPrompt.question, platforms, null).then((run) => {
-      if (run) {
-        onSelectConversation(run.conversation_id);
-      }
-    });
-  }, [pendingPrompt, selectedPlatforms, onConsumePendingPrompt, ask, onSelectConversation]);
-
-  // Keep view scrolled near latest streaming output
-  useEffect(() => {
-    if (activeRun?.status === "running") {
-      chatEndRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
-    }
-  }, [activeRun?.answer, activeRun?.steps.length, activeRun?.status]);
-
   const sendQuestion = useCallback(
-    async (text: string, convIdOverride?: string | null) => {
+    async (text: string, platforms = Array.from(selectedPlatforms)) => {
       const trimmed = text.trim();
-      if (!trimmed || isRunning || configPending) return;
-      const platforms = Array.from(selectedPlatforms);
+      if (!trimmed || isRunning || configPending || submittingRef.current || !config?.configured) return;
+      if (conversationId && !activeConv) return;
       if (!platforms.length) {
         toast.info(t("onboarding.emptyPlatformPrompt"));
         return;
       }
-      setDraft("");
-      const run = await ask(trimmed, platforms, convIdOverride === undefined ? activeConv?.id ?? null : convIdOverride);
-      if (run && run.conversation_id !== conversationId) {
-        onSelectConversation(run.conversation_id);
+      const route = window.location.hash;
+      submittingRef.current = true;
+      setSubmitting(true);
+      followStream.current = true;
+      setShowLatest(false);
+      try {
+        const run = await ask(trimmed, platforms, conversationId);
+        if (run && drafts.get(conversationId) === text) {
+          drafts.delete(conversationId);
+          if (route === window.location.hash) setDraftText("");
+        }
+        if (run && route === window.location.hash && run.conversation_id !== conversationId) {
+          onSelectConversation(run.conversation_id);
+        }
+      } finally {
+        submittingRef.current = false;
+        setSubmitting(false);
       }
     },
-    [isRunning, configPending, selectedPlatforms, ask, activeConv?.id, conversationId, onSelectConversation, t],
+    [isRunning, configPending, selectedPlatforms, config?.configured, activeConv, ask, conversationId, drafts, onSelectConversation, t],
   );
+
+  // Keep the question editable if configuration or submission fails.
+  useEffect(() => {
+    if (!pendingPrompt || lastConsumedPromptId.current === pendingPrompt.id) return;
+    if (conversationId) {
+      onConsumePendingPrompt();
+      return;
+    }
+    if (!config && !configError) return;
+    lastConsumedPromptId.current = pendingPrompt.id;
+    const platforms = pendingPrompt.platforms.length ? pendingPrompt.platforms : Array.from(selectedPlatforms);
+    setSelectedPlatforms(new Set(platforms));
+    setDraft(pendingPrompt.question);
+    onConsumePendingPrompt();
+    void sendQuestion(pendingPrompt.question, platforms);
+  }, [config, configError, conversationId, pendingPrompt, selectedPlatforms, onConsumePendingPrompt, setDraft, sendQuestion]);
+
+  const jumpToLatest = useCallback(() => {
+    followStream.current = true;
+    setShowLatest(false);
+    const panel = scrollRef.current;
+    if (panel) panel.scrollTop = panel.scrollHeight;
+  }, []);
+
+  useLayoutEffect(() => {
+    if (activeRun && followStream.current) jumpToLatest();
+  }, [activeRun, jumpToLatest]);
 
   const handleCopyAnswer = useCallback(async (turn: AiTurn, sources: AiSource[]) => {
     const byRef = new Map(sources.map((s) => [s.ref, s]));
@@ -278,6 +311,7 @@ export function AiModePage({
     setDeleting(true);
     try {
       await removeConversation(deleteTarget);
+      drafts.delete(deleteTarget);
       if (conversationId === deleteTarget) {
         onSelectConversation(null);
       }
@@ -327,7 +361,8 @@ export function AiModePage({
     return activeConv?.sources || [];
   }, [activeConv, activeRun]);
 
-  const isConfigured = config ? config.configured : true;
+  const isConfigured = !!config?.configured;
+  const cannotSubmit = isRunning || submitting || !isConfigured || configPending || (!!conversationId && !activeConv);
   const lastTurnError = renderedTurns.length ? renderedTurns[renderedTurns.length - 1]?.error : null;
   const showTopErrorBanner = Boolean(error && error !== lastTurnError);
 
@@ -501,10 +536,10 @@ export function AiModePage({
           </h1>
         </header>
 
-        {!isConfigured && (
+        {(config || configError) && !isConfigured && (
           <div className="ai-config-banner" role="alert">
             <AlertTriangle className="w-4 h-4 flex-shrink-0" />
-            <span>{t("ai.setupRequired")}</span>
+            <span>{t(configError ? "ai.configUnavailable" : "ai.setupRequired")}</span>
             <button type="button" className="btn small primary" onClick={onOpenAiSettings}>
               {t("ai.goConfigure")}
             </button>
@@ -526,7 +561,12 @@ export function AiModePage({
           </div>
         )}
 
-        <div className="ai-chat-scroll">
+        <div className="ai-chat-scroll" ref={scrollRef} onScroll={(event) => {
+          const panel = event.currentTarget;
+          const nearEnd = panel.scrollHeight - panel.scrollTop - panel.clientHeight <= 48;
+          followStream.current = nearEnd;
+          setShowLatest(!nearEnd && !!activeRun);
+        }}>
           {loadingConv && renderedTurns.length === 0 ? (
             <div className="ai-empty-state">
               <Loader2 className="w-6 h-6 animate-spin text-brand" />
@@ -542,16 +582,17 @@ export function AiModePage({
               <p>{t("ai.welcomeDesc")}</p>
 
               <div className="ai-starter-grid">
-                {STARTER_PROMPTS.map((prompt) => (
+                {EXAMPLES.map((key) => (
                   <button
-                    key={prompt}
+                    key={key}
                     type="button"
                     className="ai-starter-card"
-                    disabled={isRunning || !isConfigured || configPending}
-                    onClick={() => void sendQuestion(prompt, null)}
+                    disabled={isRunning || submitting || !!draft.trim()}
+                    onClick={() => { setDraft(t(`ai.example.${key}.question`)); composerInputRef.current?.focus(); }}
                   >
-                    <span>{prompt}</span>
-                    <ArrowUp className="w-4 h-4 ai-starter-arrow" />
+                    <strong>{t(`ai.example.${key}.title`)}</strong>
+                    <span>{t(`ai.example.${key}.question`)}</span>
+                    <ArrowDown className="w-4 h-4 ai-starter-arrow" aria-hidden="true" />
                   </button>
                 ))}
               </div>
@@ -625,7 +666,7 @@ export function AiModePage({
                             <button
                               type="button"
                               className="btn small"
-                              disabled={isRunning || configPending}
+                              disabled={cannotSubmit}
                               onClick={() => void retry(activeConv.id, turn.id)}
                             >
                               <RotateCcw className="w-3.5 h-3.5" />
@@ -642,7 +683,7 @@ export function AiModePage({
                               key={q}
                               type="button"
                               className="ai-followup-chip"
-                              disabled={isRunning || configPending}
+                              disabled={cannotSubmit}
                               onClick={() => void sendQuestion(q)}
                             >
                               <span>{q}</span>
@@ -655,7 +696,6 @@ export function AiModePage({
                   </article>
                 );
               })}
-              <div ref={chatEndRef} />
             </div>
           )}
         </div>
@@ -668,13 +708,19 @@ export function AiModePage({
             void sendQuestion(draft);
           }}
         >
+          {showLatest && (
+            <button type="button" className="btn small ai-jump-latest" onClick={jumpToLatest}>
+              <ArrowDown aria-hidden="true" />{t("ai.latest")}
+            </button>
+          )}
           <div className="ai-composer-card">
             <textarea
               ref={composerInputRef}
               rows={1}
               value={draft}
               maxLength={500}
-              disabled={isRunning}
+              readOnly={submitting || !!pendingPrompt}
+              aria-label={t("ai.question")}
               placeholder={renderedTurns.length > 0 ? t("ai.followupPlaceholder") : t("ai.composerPlaceholder")}
               onChange={(e) => setDraft(e.target.value)}
               onKeyDown={(e) => {
@@ -694,7 +740,7 @@ export function AiModePage({
                       type="button"
                       className="platform-choice"
                       aria-pressed={active}
-                      disabled={isRunning}
+                      disabled={isRunning || submitting}
                       onClick={() => togglePlatform(p)}
                     >
                       <i className="pd" style={{ backgroundColor: PLATFORM_COLORS[p] }} />
@@ -708,7 +754,7 @@ export function AiModePage({
               <div className="ai-composer-controls">
                 <AiComposerModelMenu
                   config={config}
-                  disabled={isRunning}
+                  disabled={isRunning || submitting}
                   onConfigPendingChange={setConfigPending}
                   onOpenSettings={onOpenAiSettings}
                 />
@@ -727,11 +773,11 @@ export function AiModePage({
                   <button
                     type="submit"
                     className="ai-composer-send"
-                    disabled={!draft.trim() || !isConfigured || configPending}
+                    disabled={!draft.trim() || cannotSubmit}
                     aria-label={t("ai.send")}
                     title={t("ai.send")}
                   >
-                    <ArrowUp className="w-4 h-4" />
+                    {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <ArrowUp className="w-4 h-4" />}
                   </button>
                 )}
               </div>

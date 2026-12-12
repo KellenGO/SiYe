@@ -65,15 +65,28 @@ def main():
         "/api/ai/conversations/cycling": conv,
         "/api/ai/runs": {"items": []},
         "/api/library/items": {"items": []},
+        "/api/library/stats": {"total": 0, "saved_count": 0},
         "/api/library/collections": {"collections": []},
         "/api/search/accounts": {"accounts": []},
     }
+
+    asks = []
 
     def respond(route):
         url = route.request.url
         if not url.startswith(origin + "/"):
             return route.abort()
         path = urlsplit(url).path
+        if path == "/api/ai/ask":
+            asks.append(route.request.post_data_json)
+            if asks[-1]["question"] == "新问题":
+                turn = {**conv["turns"][0], "question": "新问题", "answer": "已收到问题 [S1]"}
+                fixtures["/api/ai/conversations/second"] = {**conv, "id": "second", "turns": [turn]}
+                snapshot = {**turn, "run_id": "second", "conversation_id": "second", "turn_id": "turn1",
+                            "sources": conv["sources"]}
+                fixtures["/api/ai/runs/second"] = snapshot
+                return route.fulfill(json=snapshot)
+            return route.fulfill(status=409, json={"detail": "测试提交失败"})
         if path in fixtures:
             return route.fulfill(json=fixtures[path])
         if path.startswith("/api/"):
@@ -123,6 +136,51 @@ def main():
                 page.wait_for_function("window.copiedAnswer")
                 links = page.evaluate("window.copiedAnswer")
                 assert links.index("/post/2") < links.index("/post/1") and "/post/3" not in links
+                draft = page.locator(".ai-composer textarea")
+                draft.fill("上楼提车方便吗")
+                draft.press("Enter")
+                expect(page.locator(".ai-error-banner")).to_contain_text("测试提交失败")
+                expect(draft).to_have_value("上楼提车方便吗")
+                assert asks[-1]["conversation_id"] == "cycling"
+                page.goto(f"{origin}/#/ai")
+                expect(draft).to_have_value("")
+                expect(page.locator(".ai-starter-card")).to_have_count(4)
+                page.screenshot(path=OUTPUT / f"welcome-{width}.png")
+                before = len(asks)
+                page.locator(".ai-starter-card").first.click()
+                expect(draft).to_be_focused()
+                assert "8" in draft.input_value() and len(asks) == before
+                page.goto(f"{origin}/#/ai/cycling")
+                expect(draft).to_have_value("上楼提车方便吗")
+                if width == 1366:
+                    page.goto(f"{origin}/#/ai")
+                    draft.fill("新问题")
+                    draft.press("Enter")
+                    expect(page.locator(".ai-answer-prose")).to_contain_text("已收到问题")
+                    expect(draft).to_have_value("")
+                    assert page.url.endswith("#/ai/second")
+                    assert sum(req["question"] == "新问题" for req in asks) == 1
+                    page.goto(f"{origin}/#/ai/cycling")
+                    expect(draft).to_have_value("上楼提车方便吗")
+                    # Simulate a dropped SSE connection and further output via polling.
+                    run = {**conv["turns"][0], "run_id": "live", "conversation_id": "cycling",
+                           "turn_id": "turn1", "status": "running", "sources": conv["sources"],
+                           "answer": "骑行体验 [S1]\n\n" * 60}
+                    fixtures["/api/ai/runs"] = {"items": [run]}
+                    fixtures["/api/ai/runs/live"] = run
+                    page.reload()
+                    panel = page.locator(".ai-chat-scroll")
+                    page.wait_for_function("document.querySelector('.ai-chat-scroll')?.scrollTop > 100")
+                    panel.evaluate("el => el.scrollTop = 50")
+                    latest = page.locator(".ai-jump-latest")
+                    expect(latest).to_be_visible()
+                    run["answer"] += "补充讨论"
+                    expect(page.locator(".ai-answer-prose")).to_contain_text("补充讨论")
+                    assert panel.evaluate("el => el.scrollTop") == 50
+                    latest.click()
+                    expect(latest).not_to_be_visible()
+                    assert panel.evaluate("el => el.scrollHeight - el.scrollTop - el.clientHeight < 2")
+                    fixtures["/api/ai/runs"] = {"items": []}
                 if width == 320:
                     conv["turns"][0].update(source_refs=["S3"], answer="只查到标题 [S1]")
                     page.reload()

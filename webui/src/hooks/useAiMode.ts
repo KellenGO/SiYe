@@ -61,16 +61,20 @@ export function useAiMode(initialConvId: string | null) {
       setError("");
       return;
     }
-    const activeForConv = runsByConvRef.current[initialConvId];
-    if (activeForConv?.status === "running" && activeConv?.id === initialConvId) {
-      return;
-    }
     setLoadingConv(true);
     setError("");
     void getAiConversation(initialConvId)
       .then((conv) => {
         if (!cancelled && currentConvIdRef.current === initialConvId) {
-          setActiveConv(conv);
+          // A terminal stream snapshot can finish reloading before the initial GET returns.
+          setActiveConv((current) => {
+            if (current?.id !== conv.id) return conv;
+            if (current.turns.length > conv.turns.length) return current;
+            const latest = current.turns[current.turns.length - 1];
+            const incoming = conv.turns[conv.turns.length - 1];
+            return latest && latest.id === incoming?.id && latest.status !== "running"
+              && incoming.status === "running" ? current : conv;
+          });
         }
       })
       .catch((err) => {
@@ -86,7 +90,7 @@ export function useAiMode(initialConvId: string | null) {
     return () => {
       cancelled = true;
     };
-  }, [initialConvId, activeConv?.id]);
+  }, [initialConvId]);
 
   const attachToRun = useCallback(
     async (run: AiRunSnapshot) => {
@@ -218,15 +222,11 @@ export function useAiMode(initialConvId: string | null) {
           platforms,
           conversation_id: convId === undefined ? activeConv?.id ?? null : convId,
         });
-        const conv = await getAiConversation(snapshot.conversation_id).catch(() => null);
-        if (conv && (currentConvIdRef.current === snapshot.conversation_id || convId === null)) {
-          setActiveConv(conv);
-        }
         refreshConversations();
         void attachToRun(snapshot);
         return snapshot;
       } catch (err) {
-        setError(extractAiError(err, "无法发起 AI 回答"));
+        if (currentConvIdRef.current === convId) setError(extractAiError(err, "无法发起 AI 回答"));
         return null;
       }
     },
@@ -292,7 +292,7 @@ export function useAiMode(initialConvId: string | null) {
     conversationsLoading: conversationsQuery.isLoading,
     searchQuery,
     setSearchQuery,
-    activeConv,
+    activeConv: activeConv?.id === initialConvId ? activeConv : null,
     loadingConv,
     activeRun,
     runningConvIds,

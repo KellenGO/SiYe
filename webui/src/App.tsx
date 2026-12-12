@@ -89,6 +89,7 @@ function AppContent() {
   const [favoritesSection, setFavoritesSection] = useState<FavoritesSection>(initialRoute.favorites)
   const [aiConvId, setAiConvId] = useState<string | null>(initialRoute.aiConvId)
   const [pendingAiPrompt, setPendingAiPrompt] = useState<PendingAiPrompt | null>(null)
+  const aiDrafts = useRef(new Map<string | null, string>())
   const pendingAiSeq = useRef(0)
   const [homeRoute, setHomeRoute] = useState(initialRoute.home)
   const [searchHome, setSearchHome] = useState(initialRoute.home)
@@ -211,6 +212,7 @@ function AppContent() {
                 {viewMode === 'ai' ? (
                   <AiModePage
                     conversationId={aiConvId}
+                    drafts={aiDrafts.current}
                     pendingPrompt={pendingAiPrompt}
                     onConsumePendingPrompt={() => setPendingAiPrompt(null)}
                     onSelectConversation={selectAiConversation}

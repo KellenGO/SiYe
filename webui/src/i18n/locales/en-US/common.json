@@ -262,9 +262,18 @@
     "modelSettings": "Model settings",
     "setupRequired": "Configure a model name and API key before using AI Mode.",
     "goConfigure": "Configure model",
-    "modeBadge": "4-Platform Community Q&A",
-    "welcomeHeading": "Ask naturally — AI reads the platforms for you",
-    "welcomeDesc": "Searches your selected platforms (Xiaohongshu, Douyin, Bilibili, Zhihu), reads posts, top comments, and subtitles, then answers with clickable citations.",
+    "modeBadge": "Community Q&A",
+    "welcomeHeading": "What do people who tried it say?",
+    "welcomeDesc": "Search posts and discussions on the platforms you select. Edit an example below or write your own question.",
+    "question": "Your question",
+    "latest": "Jump to latest answer",
+    "configUnavailable": "Model configuration is unavailable. Check settings and try again.",
+    "example": {
+      "compare": { "title": "Compare", "question": "For an 8 km commute, what are the trade-offs between a folding bike and a flat-bar road bike?" },
+      "longTerm": { "title": "Long-term use", "question": "After a year with a robot vacuum, what cleaning and repair issues come up most often?" },
+      "travel": { "title": "Travel", "question": "I have three days in Chengdu with my parents. Which popular routes are tiring, and what are easier alternatives?" },
+      "learn": { "title": "Getting started", "question": "Where do beginners get stuck with CapCut and DaVinci Resolve?" }
+    },
     "section": {
       "body": "Post",
       "comments": "Comments",
