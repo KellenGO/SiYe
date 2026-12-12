@@ -192,6 +192,31 @@ def test_material_budget_preserves_discussion_and_keeps_replies_together():
     assert evidence["excerpt"] in ctx
 
 
+def test_discussion_prefers_experience_keeps_counterexample_and_rejects_spam():
+    rows = [
+        {"text": "蹲！"}, {"text": "求链接"}, {"text": "滤网优惠，私信我领券", "like_count": 9999},
+        {"text": "滤网怎么样？", "like_count": 9999},
+        {"text": "我买的新版不能拆", "parent_id": "a"},
+        {"text": "我用了半年，滤网能拆。", "id": "a"},
+        {"text": "我 用了半年，滤网能拆！", "id": "b"},
+        {"text": "开箱" * 500 + "滤网更换花了35元", "id": "c"},
+    ]
+    data = _format_material_context({}, {"comments": {"entries": rows}}, "滤网")
+    assert data["comment_previews"][:2] == ["我用了半年，滤网能拆。", "我买的新版不能拆"]
+    assert data["comment_reply_indexes"] == [1]
+    assert "滤网更换花了35元" in data["context_text"]
+    assert "私信" not in data["context_text"] and data["comment_count"] == 4
+    assert "滤网怎么样" in data["comment_previews"][-1]
+
+
+def test_practical_feedback_beats_promotions_on_the_same_topic():
+    ad = _sample_result("xhs", "a", "咖啡机 清洗", likes=999999)
+    ad["snippet"] = "私信我领券下单"
+    post = _sample_result("xhs", "b", "咖啡机 清洗", likes=0)
+    post["snippet"] = "我用了半年，水垢很难去掉"
+    assert _heuristic_select([ad, post], 1, "咖啡机 清洗") == [1]
+
+
 def test_long_material_keeps_opening_and_late_feedback_without_displacing_replies():
     evidence = _format_material_context({}, {
         "body": {"text": "开箱笔记。" + "介绍参数。" * 800 + "半年后更新，清洗时必须拆下滤网。"},
