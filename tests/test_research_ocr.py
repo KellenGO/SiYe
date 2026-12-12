@@ -60,6 +60,52 @@ async def test_image_order_partial_retry_and_cache_without_private_urls(monkeypa
 
 
 @pytest.mark.asyncio
+async def test_douyin_image_post_uses_bounded_parallel_ocr_in_order(monkeypatch, tmp_path):
+    from api.services.ai_mode import _format_material_context
+    collector = MaterialCollector(workdir=tmp_path, max_ocr_images=3, ocr_concurrency=2)
+    post = {**source(), 'content_type': 'video', 'platform': 'douyin', 'content_id': '42',
+            'url': 'https://www.douyin.com/video/42'}
+    images = [{'url_list': [f'https://img.douyinpic.com/{i}?token=private']} for i in range(4)]
+    data = {'aweme_id': '42', 'image_post_info': {'images': images}, 'video': {'cover': images[0]}}
+    pending, finished = set(), []
+    second_done = asyncio.Event()
+
+    async def download(url, target):
+        pending.add(url)
+        assert len(pending) <= 2
+        if '/0?' in url:
+            await second_done.wait()
+        target.write_bytes(url.encode())
+        pending.remove(url)
+
+    async def recognize(path=None, probe=False):
+        if probe:
+            return {'state': 'ok'}
+        number = path.read_text().split('?')[0].split('/')[-1]
+        finished.append(number)
+        if number == '1':
+            second_done.set()
+        return {'state': 'ok', 'text': f'测试结果{number}'}
+
+    monkeypatch.setattr(module, 'download_image', download)
+    monkeypatch.setattr(module, 'run_ocr', recognize)
+    monkeypatch.setattr(collector, 'client', lambda _: asyncio.sleep(0, result=object()))
+    monkeypatch.setattr(collector.browser_provider, 'douyin_detail', lambda *_: asyncio.sleep(0, result=data))
+    monkeypatch.setattr(collector, 'comments', lambda *_: asyncio.sleep(0, result=component('ok')))
+    monkeypatch.setattr(collector, 'subtitles', lambda *_: pytest.fail('gallery is not a video'))
+    result = await asyncio.wait_for(collector.collect({'key': 'douyin|42', 'result': post}), 2)
+    assert finished[0] == '1' and len(finished) == 3
+    assert result['subtitles']['state'] == 'not_applicable'
+    assert result['ocr']['truncated'] and 'private' not in str(result['ocr'])
+    text = _format_material_context(post, result)['context_text']
+    assert text.index('图1: 测试结果0') < text.index('图2: 测试结果1') < text.index('图3: 测试结果2')
+    assert (await collector.ocr.collect(post, data))['metadata']['cached_images'] == 3
+    assert (await collector.ocr.collect(post, {**data, 'aweme_id': '43'}))['state'] == 'failed'
+    assert not list(tmp_path.glob('ocr-*'))
+    await collector.close()
+
+
+@pytest.mark.asyncio
 async def test_missing_language_unavailable_image_and_foreign_note(monkeypatch, tmp_path):
     service = module.OcrService(tmp_path)
     async def unavailable(*args, **kwargs):

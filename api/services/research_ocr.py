@@ -1,4 +1,4 @@
-"""Bounded local OCR for the image pages of selected Xiaohongshu notes."""
+"""Bounded local OCR for the image pages of selected Xiaohongshu and Douyin posts."""
 
 import asyncio
 import hashlib
@@ -64,12 +64,14 @@ def component(state='missing', reason=''):
 
 
 async def download_image(url, target):
+    from .reading_media import REFERERS, media_url
+    referer = REFERERS["douyin" if media_url("douyin", url) else "xhs"]
     async with httpx.AsyncClient(timeout=15, trust_env=False, follow_redirects=False) as client:
         async with asyncio.timeout(20):
             for _ in range(6):
                 pinned, host = await public_target(url)
                 async with client.stream('GET', pinned, headers={'Host': urlsplit(url).netloc,
-                        'User-Agent': 'Mozilla/5.0', 'Referer': 'https://www.xiaohongshu.com/'},
+                        'User-Agent': 'Mozilla/5.0', 'Referer': referer},
                         extensions={'sni_hostname': host}) as response:
                     if response.status_code in {301, 302, 303, 307, 308}:
                         location = response.headers.get('location')
@@ -187,10 +189,11 @@ async def run_ocr(path=None, probe=False):
 
 
 class OcrService:
-    def __init__(self, root=None, temporary_root=None, max_images=MAX_IMAGES):
+    def __init__(self, root=None, temporary_root=None, max_images=MAX_IMAGES, concurrency=1):
         self.root = Path(root) if root is not None else library_data_root() / 'research-ocr'
         self.temporary_root = Path(temporary_root) if temporary_root else self.root
         self.max_images = max(1, min(int(max_images or MAX_IMAGES), MAX_IMAGES))
+        self.concurrency = max(1, min(concurrency, 2))
         self.status = None
 
     def cached(self, identity):
@@ -222,80 +225,105 @@ class OcrService:
 
     async def collect(self, source, detail, previous=None, publish=lambda value, message: None):
         from .reading_platforms import first_url
-        if not isinstance(detail, dict) or str(detail.get('note_id') or detail.get('id') or source['content_id']) != str(source['content_id']):
+        platform = source['platform']
+        if platform not in {'xhs', 'douyin'}:
+            return component('not_applicable')
+        detail = detail if isinstance(detail, dict) else {}
+        actual = detail.get('aweme_id') if platform == 'douyin' else detail.get('note_id') or detail.get('id')
+        if str(actual or '') != str(source['content_id']):
             value = previous or component()
             return {**value, 'state': 'failed', 'reason': '未取得对应原帖的配图，已有图片文字保留', 'truncated': bool(value['entries'])}
-        if detail.get('type') == 'video':
+        if platform == 'xhs' and detail.get('type') == 'video':
             return component('not_applicable')
-        images = detail.get('image_list')
+        images = detail.get('image_list') if platform == 'xhs' else (
+            detail.get('images') or (detail.get('image_post_info') or {}).get('images'))
         if not isinstance(images, list) or not images:
             return component('missing', '原帖未返回配图，不能判断图片是否有文字')
         rows, cached_count = [], 0
         retained = {row.get('id'): row for row in (previous or {}).get('entries', []) if row.get('state') in {'ok', 'empty'}}
-        current = component()
 
         def snapshot(reason=''):
             failed = sum(row['state'] == 'failed' for row in rows)
             empty = sum(row['state'] == 'empty' for row in rows)
             remaining = len(images) - len(rows)
-            return {**component('failed' if failed or remaining else 'ok', reason), 'entries': list(rows),
+            return {**component('failed' if failed or remaining else 'ok', reason), 'entries': sorted(rows, key=lambda row: row['image']),
                 'truncated': bool(failed or remaining), 'metadata': {'engine': 'windows-ocr', 'total': len(images),
                     'processed': len(rows), 'recognized': len(rows) - failed - empty, 'empty': empty, 'failed': failed,
                     'cached_images': cached_count, 'failures': [
                         {'image': row['image'], 'reason': row.get('reason', REASONS['recognition'])} for row in rows if row['state'] == 'failed']}}
 
         cap = min(MAX_IMAGES, self.max_images)
+        pending = []
+        for index, image in enumerate(images[:cap], 1):
+            url = first_url(platform, image)
+            # Keep the original XHS cache key so upgrades do not repeat OCR.
+            key = source['content_id'] if platform == 'xhs' else f"douyin:{source['content_id']}"
+            identity = hashlib.sha256(json.dumps([1, key, image.get('file_id') if isinstance(image, dict) else '',
+                urlsplit(url)._replace(query='', fragment='').geturl() if url else '', index]).encode()).hexdigest()
+            saved = retained.get(identity) or self.cached(identity)
+            row = {'id': identity, 'image': index, 'text': '', 'state': 'failed'}
+            if saved is not None:
+                row.update(text=saved['text'], state='ok' if saved['text'].strip() else 'empty')
+                cached_count += 1
+                rows.append(row)
+            elif url:
+                pending.append((row, url))
+            else:
+                rows.append({**row, 'reason': '原帖未返回可读取的图片地址'})
+
+        async def recognize(row, url):
+            with tempfile.TemporaryDirectory(prefix='ocr-', dir=self.temporary_root) as temp:
+                path = Path(temp) / 'image.bin'
+                publish(snapshot(), f"正在识别原帖第 {row['image']}/{len(images)} 张图片文字")
+                try:
+                    await download_image(url, path)
+                except Exception:
+                    result = {'state': 'failed', 'code': 'download'}
+                else:
+                    result = await run_ocr(path)
+            if result['state'] == 'ok':
+                row.update(text=result['text'], state='ok' if result['text'].strip() else 'empty')
+                self.save(row['id'], result)
+            else:
+                row['reason'] = REASONS.get(result.get('code'), REASONS['recognition'])
+            rows.append(row)
+            publish(snapshot(), f'已处理 {len(rows)}/{len(images)} 张图片文字')
+
+        async def read_pending():
+            while pending:
+                await recognize(*pending.pop(0))
+
         try:
             async with asyncio.timeout(OCR_SECONDS):
-                for index, image in enumerate(images[:cap], 1):
-                    url = first_url('xhs', image)
-                    identity = hashlib.sha256(json.dumps([1, source['content_id'], image.get('file_id') if isinstance(image, dict) else '',
-                        urlsplit(url)._replace(query='', fragment='').geturl() if url else '', index]).encode()).hexdigest()
-                    saved = retained.get(identity) or self.cached(identity)
-                    row = {'id': identity, 'image': index, 'text': '', 'state': 'failed'}
-                    if saved is not None:
-                        row.update(text=saved['text'], state='ok' if saved['text'].strip() else 'empty')
-                        cached_count += 1
-                    elif url:
-                        if self.status is None:
-                            self.status = await run_ocr(probe=True)
-                        if self.status['state'] != 'ok':
-                            rows.append({**row, 'reason': REASONS.get(self.status.get('code'), REASONS['engine'])})
-                            current = snapshot(rows[-1]['reason'])
-                            publish(current, '本地图片文字识别不可用')
-                            return current
-                        self.temporary_root.mkdir(parents=True, exist_ok=True)
-                        with tempfile.TemporaryDirectory(prefix='ocr-', dir=self.temporary_root) as temp:
-                            path = Path(temp) / 'image.bin'
-                            publish(snapshot(), f'正在识别原帖第 {index}/{len(images)} 张图片文字')
-                            try:
-                                await download_image(url, path)
-                            except Exception:
-                                result = {'state': 'failed', 'code': 'download'}
-                            else:
-                                result = await run_ocr(path)
-                        if result['state'] == 'ok':
-                            row.update(text=result['text'], state='ok' if result['text'].strip() else 'empty')
-                            self.save(identity, result)
-                        else:
-                            row['reason'] = REASONS.get(result.get('code'), REASONS['recognition'])
-                    else:
-                        row['reason'] = '原帖未返回可读取的图片地址'
-                    rows.append(row)
-                    current = snapshot()
-                    publish(current, f'已处理 {index}/{len(images)} 张图片文字')
+                if rows:
+                    publish(snapshot(), f'已处理 {len(rows)}/{len(images)} 张图片文字')
+                if pending:
+                    if self.status is None:
+                        self.status = await run_ocr(probe=True)
+                    if self.status['state'] != 'ok':
+                        reason = REASONS.get(self.status.get('code'), REASONS['engine'])
+                        rows.append({**pending[0][0], 'reason': reason})
+                        publish(snapshot(reason), '本地图片文字识别不可用')
+                        return snapshot(reason)
+                    self.temporary_root.mkdir(parents=True, exist_ok=True)
+                    workers = [asyncio.create_task(read_pending()) for _ in range(min(self.concurrency, len(pending)))]
+                    try:
+                        await asyncio.gather(*workers)
+                    finally:
+                        for task in workers:
+                            if not task.done():
+                                task.cancel()
+                        await asyncio.gather(*workers, return_exceptions=True)
         except TimeoutError:
-            current = snapshot(REASONS['timeout'])
-        else:
-            reason = f'已处理 {len(rows)}/{len(images)} 张图片'
-            if len(images) > cap:
-                reason += f'；最多识别前 {cap} 张'
-            if current.get('metadata', {}).get('failed'):
-                reason += '；部分图片失败，可重试，已有文字保留'
-            elif not any(row['text'].strip() for row in rows):
-                reason += '；未识别到文字，不代表图片没有信息'
-            current = snapshot(reason)
-        return current
+            return snapshot(REASONS['timeout'])
+        reason = f'已处理 {len(rows)}/{len(images)} 张图片'
+        if len(images) > cap:
+            reason += f'；最多识别前 {cap} 张'
+        if any(row['state'] == 'failed' for row in rows):
+            reason += '；部分图片失败，可重试，已有文字保留'
+        elif not any(row['text'].strip() for row in rows):
+            reason += '；未识别到文字，不代表图片没有信息'
+        return snapshot(reason)
 
 
 def ocr_worker_main():

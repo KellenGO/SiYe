@@ -10,7 +10,7 @@
 | AI 资料封面网格与图文列表、来源核对、展开评论与回复、引用筛选 | [features/ai-mode.md](features/ai-mode.md) | `webui/src/components/ai/AiSources.tsx`、`webui/src/components/search/ResultCard.tsx`、`webui/src/lib/aiMarkdown.ts` |
 | 在本机搜索历史提问与回答、定位命中轮次 | [features/ai-mode.md](features/ai-mode.md) | `api/services/ai_store.py`、`webui/src/components/ai/AiModePage.tsx` |
 | 站内阅读、知乎问题与多回答、视频播放及评论 | [features/content-reading.md](features/content-reading.md) | `api/services/reading.py`、`webui/src/components/reading/ReadingBody.tsx`、`webui/src/lib/zhihuQuestions.ts` |
-| 小红书图片文字 OCR（本地中文识别 + 多图缓存与分区读取） | [features/image-ocr.md](features/image-ocr.md) | `api/services/research_ocr.py`、`scripts/research_ocr_worker.ps1` |
+| 小红书和抖音图集文字 OCR（本地中文识别 + 多图缓存与分区读取） | [features/image-ocr.md](features/image-ocr.md) | `api/services/research_ocr.py`、`scripts/research_ocr_worker.ps1` |
 | 主要页面与内容视图切换动效 | [features/interface-transitions.md](features/interface-transitions.md) | `webui/src/App.tsx`、`webui/src/hooks/useSlidingIndicator.ts`、`webui/src/components/search/ResultTabs.tsx`、`webui/src/components/accounts/AccountsPage.tsx` |
 | 界面渲染异常兜底 | [features/ui-error-recovery.md](features/ui-error-recovery.md) | `webui/src/components/layout/AppErrorBoundary.tsx`、`webui/src/main.tsx` |
 | 可跳过的新手引导（七步逐页导览，关键步骤带框选高亮） | [features/getting-started.md](features/getting-started.md) | `webui/src/lib/onboarding.ts`、`webui/src/components/help/GettingStarted.tsx`、`webui/src/components/help/GuideSpotlight.tsx`、`webui/src/components/help/GuideExit.tsx`、`webui/src/hooks/useOnboarding.ts`、`webui/src/components/help/HelpPage.tsx` |

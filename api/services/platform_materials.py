@@ -269,7 +269,7 @@ def douyin_caption_urls(detail):
 
 class MaterialCollector(ResultHydrator):
     def __init__(self, sessions=None, emit=lambda _: None, workdir=None, session_errors=None,
-                 comment_limit=50, max_ocr_images=60, reply_page_limit=None):
+                 comment_limit=50, max_ocr_images=60, reply_page_limit=None, ocr_concurrency=1):
         super().__init__()
         self.sessions = sessions or {}
         self.session_errors = session_errors or {}
@@ -286,7 +286,7 @@ class MaterialCollector(ResultHydrator):
         self.emit = emit
         self.comment_limit = max(1, min(int(comment_limit or 50), 50))
         self.reply_page_limit = reply_page_limit
-        self.ocr = OcrService(temporary_root=workdir, max_images=max_ocr_images)
+        self.ocr = OcrService(temporary_root=workdir, max_images=max_ocr_images, concurrency=ocr_concurrency)
 
     async def request(self, method, *args, **kwargs):
         await asyncio.sleep(max(0, self.last_request + 1.0 - time.monotonic()))
@@ -454,6 +454,11 @@ class MaterialCollector(ResultHydrator):
                 if not isinstance(detail, dict) or str(detail.get("aweme_id")) != str(source["content_id"]):
                     detail = None
                     raise AcquisitionError("malformed_response")
+                # Search may label a photo gallery with background music as a video.
+                if detail.get("images") or (detail.get("image_post_info") or {}).get("images"):
+                    result["subtitles"] = component("not_applicable")
+                    if result["ocr"]["state"] == "not_applicable":
+                        result["ocr"] = component()
                 body = clean_text(detail.get("desc"))
                 result["body"]["diagnostics"] = diagnostic(platform, "body", "detail_page", provider="browser")
             elif platform == "zhihu" and result["body"]["state"] == "ok":

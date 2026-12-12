@@ -926,7 +926,7 @@ class AiModeService:
 
             collector = MaterialCollector(
                 sessions=sessions, session_errors=session_errors,
-                comment_limit=MAX_DISCUSSION_ROWS, reply_page_limit=2, max_ocr_images=10,
+                comment_limit=MAX_DISCUSSION_ROWS, reply_page_limit=2, max_ocr_images=10, ocr_concurrency=2,
             )
             try:
                 await read_items(collector, items)
