@@ -23,9 +23,12 @@ from api.services.ai_mode import (
     AiValidationError,
     _FollowupStreamFilter,
     _build_select_messages,
+    _combine_sources,
     _distinct_candidates,
+    _followup_queries,
     _format_material_context,
     _heuristic_select,
+    _needs_search,
     _relevance_score,
     _turn_sources,
 )
@@ -324,7 +327,7 @@ async def test_ai_mode_full_flow_and_followup_without_research(tmp_path):
             await on_item(
                 item,
                 {
-                    "body": {"state": "ok", "text": f"{item['title']} 的详细正文"},
+                    "body": {"state": "ok", "text": f"{item['title']} 的详细正文，清洗时需拆滤网。"},
                     "comments": {"state": "ok", "entries": [{"id": "c1", "text": "热评避坑：注意温控", "like_count": 66}]},
                     "subtitles": {"state": "not_applicable", "entries": []},
                     "ocr": {"state": "not_applicable", "entries": []},
@@ -374,6 +377,87 @@ async def test_ai_mode_full_flow_and_followup_without_research(tmp_path):
     events2 = [ev async for ev in svc.subscribe(run2["run_id"])]
     assert events2[-1]["type"] == "done"
     assert len(search_calls) == 1  # No extra platform search triggered
+
+
+def test_followup_checks_coverage_and_deduplicates_queries():
+    turns = [{"question": "咖啡机怎么选", "queries": ["咖啡机"], "platforms": ["xhs"]}]
+    history = [{"context_text": "只讲了咖啡机温控", "read_sections": ["body"]}]
+    plan = {"need_search": False}
+    for question in ("咖啡机维修费用呢", "最新温控测试", "再搜一下温控", "那清洗呢？"):
+        assert _needs_search(question, ["xhs"], turns, history, plan)
+    assert _needs_search("温控", ["xhs", "zhihu"], turns, history, plan)
+    assert _needs_search("温控", ["xhs"], turns, [{**history[0], "read_sections": []}], plan)
+    assert not _needs_search("整理成表格", ["xhs"], turns, history, plan)
+    assert not _needs_search("不要再搜，解释下温控", ["xhs"], turns, history, {})
+    assert _followup_queries("那清洗呢？", turns, {}) == ["咖啡机 清洗"]
+    assert _followup_queries("那清洗呢？", turns, {"queries": ["清洗", "咖啡机", None]}) == ["咖啡机 清洗"]
+    assert _followup_queries("首问", [], {"queries": [1, "AI  Skill", "ai skill", "配置"]}) == ["AI Skill", "配置"]
+
+
+def test_explicit_source_and_history_survive_a_full_batch_of_new_posts():
+    rows = [{"ref": f"S{i}", "content_id": str(i), "platform": "xhs", "context_text": "内容"} for i in range(15)]
+    sources = _combine_sources(rows[5:], rows[:5], ["xhs"], ["S4"])
+    assert [s["ref"] for s in sources] == ["S4", "S0", *[f"S{i}" for i in range(5, 13)]]
+
+
+@pytest.mark.asyncio
+async def test_incremental_search_keeps_original_constraints_and_resets_on_topic_change(tmp_path):
+    cfg = AiConfig(path=tmp_path / "cfg.json", cipher=_identity_cipher)
+    cfg.save("https://llm.example/v1", "model", "sk-test")
+    searches, prompts = [], []
+
+    async def plan(creds, messages):
+        question = messages[-1]["content"].splitlines()[-1]
+        if "预算" in question:
+            return {"queries": ["X10 咖啡机"]}
+        if "清洗" in question:
+            assert "已搜：X10 咖啡机" in str(messages) and "温控实测" in str(messages)
+            return {"need_search": False}
+        if "换话题" in question:
+            return {"new_topic": True, "queries": ["杭州旅游"]}
+        return {"need_search": False}
+
+    async def search(keyword, platforms, cancel):
+        searches.append(keyword)
+        if "最新" in keyword:
+            return {"results": []}
+        return {"results": [_sample_result("xhs", str(len(searches)), keyword)]}
+
+    async def collect(items, publish, cancel):
+        for row in items:
+            await publish(row, {"body": {"text": row["title"] + ("温控实测" if len(searches) == 1 else "详细体验")}})
+
+    async def answer(creds, messages, on_delta, cancel):
+        prompts.append(messages)
+        return "回答"
+
+    svc = AiModeService(config=cfg, store=AiStore(tmp_path / "store"), search_fn=search,
+                        collect_fn=collect, llm_json_fn=plan, llm_stream_fn=answer)
+    conv_id = None
+
+    async def ask(question):
+        nonlocal conv_id
+        run = await svc.start_ask(question, ["xhs"], conversation_id=conv_id)
+        conv_id = run["conversation_id"]
+        events = await _collect_events(svc.subscribe(run["run_id"]))
+        assert events[-1]["type"] == "done"
+        return events[-1]["run"]
+
+    await ask("预算三千，X10 咖啡机如何？")
+    second = await ask("那清洗呢？")
+    assert searches == ["X10 咖啡机", "X10 咖啡机 清洗"]
+    assert {s["ref"] for s in second["sources"]} == {"S1", "S2"}
+    assert "此前资料" in str(prompts[-1]) and "本轮新增资料" in str(prompts[-1])
+    for _ in range(3):
+        assert (await ask("只根据已有资料总结"))["queries"] == []
+    assert len(searches) == 2 and "预算三千" in str(prompts[-1])
+    await ask("最新报价呢？")
+    assert len(searches) == 3 and "没有新增可用资料" in str(prompts[-1])
+    await ask("换话题，杭州旅游")
+    await ask("只根据已有资料总结")
+    assert searches[-1] == "杭州旅游"
+    for prompt in prompts[-2:]:
+        assert "杭州旅游" in str(prompt) and "咖啡机" not in str(prompt)
 
 
 @pytest.mark.asyncio
