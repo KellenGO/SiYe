@@ -895,7 +895,8 @@ class AiModeService:
                 await collector.close()
 
         async def read_items(collector: MaterialCollector, items: List[dict]) -> None:
-            deadline = time.monotonic() + PLATFORM_READ_SECONDS
+            loop = asyncio.get_running_loop()
+            deadline = loop.time() + PLATFORM_READ_SECONDS
             checkpoint = None
 
             def remember(event: dict) -> None:
@@ -921,13 +922,16 @@ class AiModeService:
                     except Exception:
                         previous = None
                 checkpoint = previous
-                remaining = deadline - time.monotonic()
+                timer = asyncio.timeout_at(deadline)
                 try:
-                    if remaining <= 0:
+                    if deadline <= loop.time():
                         raise TimeoutError()
-                    async with asyncio.timeout(remaining):
+                    async with timer:
                         collected = await collector.collect({"key": key, "result": item}, previous=previous)
                 except TimeoutError:
+                    if timer.expired():
+                        # The event loop can deliver the timeout up to one clock tick early.
+                        deadline = 0
                     collected = {**(checkpoint or {}), "read_timeout": True}
                 except Exception as err:
                     logger.warning("AI material unavailable on %s (%s)", item["platform"], type(err).__name__)
