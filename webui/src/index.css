@@ -1222,6 +1222,28 @@ html.dark .home .search-submit { color: var(--siye-bg); }
 .search-headline .button-row { flex-shrink: 0; }
 .home-back-row { display: flex; justify-content: center; margin-top: 8px; }
 .home-back-row + .home-panels { margin-top: 16px; }
+.track-shelf { width: min(100%, 660px); margin: 26px auto 0; font-size: 12px; color: var(--siye-secondary); }
+.track-shelf + .home-panels { margin-top: 24px; }
+.track-shelf header, .track-row { display: flex; gap: 10px; justify-content: space-between; }
+.track-shelf header { align-items: center; flex-wrap: wrap; padding-bottom: 8px; color: var(--siye-muted); }
+.track-shelf h2 { display: flex; align-items: center; gap: 6px; color: var(--siye-ink); font-size: 13px; font-weight: 600; }
+.track-row { align-items: flex-start; border-top: 1px solid var(--siye-line); padding: 11px 0; }
+.track-row details { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.track-row summary { display: flex; gap: 5px; cursor: pointer; list-style: none; }
+.track-row summary svg { flex: none; margin-top: 3px; color: var(--siye-muted); }
+.track-row details[open] summary svg { transform: rotate(90deg); }
+.track-row strong { font-size: 14px; font-weight: 500; color: var(--siye-ink); }
+.track-row summary:hover strong, .track-row a:hover, .track-action[aria-pressed=true] { color: var(--siye-brand-ink); }
+.track-row b { display: inline-block; margin-left: 8px; color: var(--siye-brand-ink); font-weight: 500; }
+.track-row small { display: block; margin-top: 2px; font-size: 11px; color: var(--siye-muted); }
+.track-row p, .track-row ul, .track-row .text-link { margin: 8px 0 0 19px; }
+.track-row ul { max-height: 215px; overflow: auto; }
+.track-row li { display: flex; gap: 6px; padding-block: 4px; }
+.track-row li span { flex: none; color: var(--siye-muted); }
+.track-row > button { flex: none; margin-top: 3px; }
+.track-delta { display: flex; align-items: center; flex-wrap: wrap; gap: 5px 14px; margin-bottom: 10px; font-size: 12px; color: var(--siye-brand-ink); }
+.track-delta .text-link { text-decoration: underline; text-underline-offset: 3px; }
+.track-action:disabled { opacity: .55; cursor: default; }
 .home-last-search { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 6px 0; border: 0; background: none; color: var(--siye-brand-ink); font-size: 13px; font-weight: 600; white-space: nowrap; }
 .home-last-search svg { width: 16px; height: 16px; flex: none; }
 .home-last-search:hover { text-decoration: underline; text-underline-offset: 4px; }

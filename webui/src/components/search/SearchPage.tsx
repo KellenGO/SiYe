@@ -6,6 +6,10 @@ import { PlatformStatus } from "./PlatformStatus";
 import { ResultTabs } from "./ResultTabs";
 import { TrendingBoard } from "@/components/trending/TrendingBoard";
 import { useSearchExperience } from "@/hooks/useSearchExperience";
+import { useSearchTracks } from "@/hooks/useSearchTracks";
+import { freshResults, type SearchTrack } from "@/lib/trackedSearch";
+import { TrackAction, TrackDelta, TrackedSearchShelf } from "./TrackedSearch";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { usePlatformLimits } from "@/hooks/usePlatformLimits";
 import type { PlatformSlug } from "@/types/search";
 import { PLATFORM_LABELS } from "@/types/search";
@@ -98,6 +102,11 @@ export function SearchPage({ active = true, homeRequested = false, onViewChange,
     pollError,
     busy,
   } = useSearchExperience();
+  const tracking = useSearchTracks(latestJobResponse, busy || refreshing || showingStaleSnapshot);
+  const trackedSort = tracking.active?.sort;
+  useEffect(() => {
+    if (trackedSort) setSortMode(trackedSort);
+  }, [trackedSort, setSortMode]);
   const [selectedRound, setSelectedRound] = useState<number | null>(null);
   useEffect(() => setSelectedRound(null), [latestJobResponse?.job_id]);
   const exploration = latestJobResponse?.exploration;
@@ -111,6 +120,11 @@ export function SearchPage({ active = true, homeRequested = false, onViewChange,
     [previousBatch, latestJobResponse],
   );
   const hasMore = Object.values(exploration?.platforms ?? {}).some((info) => info.has_more);
+  const fresh = !previousBatch && tracking.newOnly ? tracking.delta?.fresh : undefined;
+  const rows = useMemo(() => {
+    const results = displayJobResponse?.results ?? [];
+    return fresh?.length ? freshResults(results, fresh) : results;
+  }, [displayJobResponse, fresh]);
   const fetchedAt = useMemo(() => Object.fromEntries(Object.entries(displayJobResponse?.platforms || {})
     .map(([platform, info]) => [platform, info.fetched_at ?? null])), [displayJobResponse]);
 
@@ -261,6 +275,16 @@ export function SearchPage({ active = true, homeRequested = false, onViewChange,
   useEffect(() => { onViewChange?.(isHome); }, [isHome, onViewChange]);
   const goHome = useCallback(() => setView("home"), []);
   const showLastResults = useCallback(() => setView("results"), []);
+  async function refreshTrackedSearch(track: SearchTrack) {
+    if (busy) return;
+    onSearchStarted?.();
+    setView("results");
+    setKeyword(track.keyword);
+    setSelectedPlatforms(new Set(track.platforms));
+    setSortMode(track.sort);
+    const jobId = await handleFullSearch(track.keyword, track.platforms, true);
+    if (jobId) tracking.startReplay(track, jobId);
+  }
 
   return (
     <div className={isHome ? `home ${homePreferences.mode === "min" ? "minimal" : ""}` : "preview-container search-shell"}>
@@ -307,6 +331,11 @@ export function SearchPage({ active = true, homeRequested = false, onViewChange,
           </button>
         </div>
       )}
+
+      {isHome && <TrackedSearchShelf tracking={tracking} busy={busy} onRefresh={refreshTrackedSearch} />}
+      <ConfirmDialog open={!!tracking.removing} danger title={t("tracking.confirm", { keyword: tracking.removing?.keyword })}
+        description={t("tracking.removeHint")} confirmLabel={t("tracking.remove")}
+        onConfirm={tracking.remove} onCancel={() => tracking.setRemoving(null)} />
 
       {isHome && homePreferences.mode === "full" && (homePreferences.history || homePreferences.trending) && (
         <div className="home-panels">
@@ -517,10 +546,17 @@ export function SearchPage({ active = true, homeRequested = false, onViewChange,
           {displayJobResponse.hydration_status === "running" && (
             <p role="status" className="mt-3 text-xs text-cyber-text-muted">正在补充指标和简介，已有结果可以先查看。</p>
           )}
+          {!previousBatch && !showingStaleSnapshot && <TrackDelta tracking={tracking} />}
           <ResultTabs
             active={active}
             viewScope="search"
-            results={displayJobResponse.results}
+            results={rows}
+            filterPreset={tracking.active?.filters}
+            renderTrackAction={(filters, platform) => <TrackAction tracking={tracking} job={displayJobResponse}
+              sort={sortMode} filters={filters} platform={platform}
+              disabled={busy || !!previousBatch || refreshing || showingStaleSnapshot
+                || displayJobResponse.hydration_status === "running"
+                || !["completed", "partial"].includes(displayJobResponse.overall)} />}
             keyword={displayJobResponse.keyword}
             overall={displayJobResponse.overall}
             jobId={displayJobResponse.job_id}

@@ -51,6 +51,8 @@ interface ResultTabsProps {
   emptyMessage?: string;
   showExportTools?: boolean;
   renderExtraActions?: (result: UnifiedSearchResult, showLabel?: boolean) => ReactNode;
+  filterPreset?: ResultFilters;
+  renderTrackAction?: (filters: ResultFilters, platform: TabKey) => ReactNode;
 }
 
 type TabKey = "all" | PlatformSlug;
@@ -100,6 +102,8 @@ export function ResultTabs({
   emptyMessage,
   showExportTools = true,
   renderExtraActions,
+  filterPreset,
+  renderTrackAction,
 }: ResultTabsProps) {
   const { t } = useTranslation();
   const askSelection = useContext(SelectionContext);
@@ -133,6 +137,13 @@ export function ResultTabs({
     }
     previousKeyword.current = keyword;
   }, [keyword, viewScope]);
+  const appliedPreset = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (!filterPreset || appliedPreset.current === jobId) return;
+    appliedPreset.current = jobId;
+    setActiveTab("all");
+    setFilters(filterPreset);
+  }, [filterPreset, jobId]);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   useEffect(() => setExpanded(new Set()), [jobId, viewScope]);
@@ -327,6 +338,7 @@ export function ResultTabs({
           </button>
           {(filters.query || filterCount > 0) && <button type="button" className="text-link"
             onClick={() => setFilters({ ...DEFAULT_FILTERS })}>{t("search.filter.clear")}</button>}
+          {renderTrackAction?.(filters, effectiveTab)}
         </div>
         <div className="content-toolbar-actions">
           <div className="content-view-switch" data-view={contentView} role="group" aria-label="内容浏览方式">

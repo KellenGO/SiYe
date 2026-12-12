@@ -107,6 +107,7 @@ export function useSearchExperience() {
           platforms,
           nowIso: new Date().toISOString(),
         });
+        return job.job_id;
       } catch (err) {
         if (taskSeqRef.current !== seq) return;
         // POST 被拒绝：不写历史、快照保留；若为重试则记录失败摘要。
