@@ -240,6 +240,8 @@
     "apiKeyDesc": "Stored encrypted on this device via Windows user credentials and never returned in plaintext.",
     "reasoningEffort": "Reasoning effort (for reasoning models)",
     "reasoningDefault": "Provider default",
+    "vision": "Image understanding",
+    "visionHint": "Requires a model that accepts images. Sends up to 6 Xiaohongshu or Douyin gallery thumbnails per turn to this service. Extra charges may apply. When off, images are processed locally for text only.",
     "reasoningLow": "Low (faster)",
     "reasoningMedium": "Medium",
     "reasoningHigh": "High (deeper)",
@@ -291,7 +293,8 @@
       "comments": "Comments",
       "subtitles": "Subtitles",
       "chapters": "Chapters",
-      "ocr": "Image text"
+      "ocr": "Image text",
+      "vision": "Model image description"
     },
     "snippetOnly": "Search snippet only",
     "excerptLabel": "{{kind}} excerpt",

@@ -97,6 +97,21 @@ def test_ai_config_save_mask_preserve_key_and_legacy_fallback(tmp_path):
 
 # ── ai_llm ──────────────────────────────────────────────────────────────
 
+def test_image_opt_in_per_profile_resets_when_destination_changes(tmp_path):
+    config = AiConfig(path=tmp_path / "config.json", cipher=_identity_cipher)
+    config.save("https://llm.example/v1", "first", "sk-test")
+    assert config.credentials()["vision_enabled"] is False
+    saved = config.save("https://llm.example/v1", "first", vision_enabled=True)
+    assert saved["profiles"][0]["vision_enabled"] is True
+    config.save("https://llm.example/v1", "first", reasoning_effort="low")
+    assert config.credentials()["vision_enabled"] is True
+    config.save("https://llm.example/v1", "second")
+    assert config.credentials()["vision_enabled"] is False
+    config.save("https://llm.example/v1", "second", vision_enabled=True)
+    config.save("https://other.example/v1", "second", "another-key")
+    assert config.credentials()["vision_enabled"] is False
+
+
 def test_extract_json_object_variants():
     assert ai_llm.extract_json_object('{"queries": ["咖啡机"]}') == {"queries": ["咖啡机"]}
     assert ai_llm.extract_json_object("好的：\n```json\n{\"need_search\": false}\n```\n") == {"need_search": False}
@@ -771,6 +786,7 @@ def test_ai_config_multi_profile_routes(tmp_path, monkeypatch):
         assert r1.status_code == 200
         p1 = r1.json()["profiles"][0]
         assert p1["key_mask"] == "sk-d••••5678"
+        assert p1["vision_enabled"] is False
         assert "12345678" not in r1.text
 
         r2 = client.post(
@@ -780,12 +796,14 @@ def test_ai_config_multi_profile_routes(tmp_path, monkeypatch):
                 "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
                 "model": "gemini-2.5-flash",
                 "api_key": "AIzaSySecretKey9999",
+                "vision_enabled": True,
             },
         )
         assert r2.status_code == 200
         pub2 = r2.json()
         assert len(pub2["profiles"]) == 2
         assert pub2["active_name"] == "Gemini 备用"
+        assert pub2["profiles"][1]["vision_enabled"] is True
         p2_id = pub2["active_id"]
 
         # 2. Update p1 without re-entering api_key (preserves encrypted key & does not switch active away from p2)
@@ -824,6 +842,61 @@ def test_ai_config_multi_profile_routes(tmp_path, monkeypatch):
         assert r_del.status_code == 200
         assert len(r_del.json()["profiles"]) == 1
         assert r_del.json()["active_id"] == p1["id"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mode", ["off", "on", "unsupported"])
+async def test_opt_in_images_bound_batch_and_never_save_thumbnails(tmp_path, monkeypatch, mode):
+    from api.services import accounts, platform_materials, search_job_manager as sjm
+    cfg = AiConfig(path=tmp_path / "config.json", cipher=_identity_cipher)
+    cfg.save("https://llm.example/v1", "model", "sk-test", vision_enabled=mode != "off")
+    rows = [_sample_result("xhs", str(i), f"滤网结构{i}") for i in range(5)]
+    batches, answers = [], []
+
+    async def collect(self, item, previous=None):
+        if self.ocr.thumbnails is not None:
+            self.ocr.thumbnails.update({1: "PRIVATE_JPEG", 2: "SECOND_JPEG"})
+        return {"ocr": {"entries": [{"image": 1, "state": "ok", "text": "规格文字"}]}}
+
+    async def chat(creds, messages):
+        payload = messages[-1]["content"]
+        if isinstance(payload, str):
+            return {"queries": ["滤网结构"]}
+        batches.append(payload)
+        if mode == "unsupported":
+            raise ValueError("unsupported")
+        return {"I1": "可见两层支架", "I2": "卡扣在右侧", "I3": "单层", "I99": "错配", "I4": []}
+
+    async def answer(creds, messages, on_delta, cancel):
+        answers.append(messages[-1]["content"])
+        return "回答 [S1]"
+
+    monkeypatch.setattr(sjm.search_job_manager, "stop_platform_worker", lambda _: asyncio.sleep(0))
+    monkeypatch.setattr(accounts, "ensure_session_snapshot", lambda *a, **kw: asyncio.sleep(0))
+    monkeypatch.setattr(platform_materials.MaterialCollector, "collect", collect)
+    svc = AiModeService(config=cfg, store=AiStore(tmp_path / "store"), llm_json_fn=chat, llm_stream_fn=answer,
+                        search_fn=lambda *_: asyncio.sleep(0, result={"results": rows}))
+    run = await svc.start_ask("滤网结构是什么样？", ["xhs"])
+    events = await _collect_events(svc.subscribe(run["run_id"]))
+    assert events[-1]["type"] == "done"
+    assert len(batches) == (0 if mode == "off" else 1)
+    if batches:
+        assert sum(part["type"] == "image_url" for part in batches[0]) == 6
+        assert "data:image/jpeg;base64,PRIVATE_JPEG" in str(batches)
+        assert "xsec_token" not in str(batches) and "sk-test" not in str(batches)
+    assert "规格文字" in answers[0] and "错配" not in answers[0]
+    assert ("模型推断" in answers[0]) == (mode == "on")
+    if mode == "on":
+        assert "图1: 可见两层支架" in answers[0] and "图2: 卡扣在右侧" in answers[0]
+        sources = {s["content_id"]: s for s in events[-1]["run"]["sources"]}
+        assert "vision" in sources["0"]["read_sections"] and "vision" not in sources["2"]["read_sections"]
+        followup = await svc.start_ask("只根据已有资料总结", ["xhs"], conversation_id=run["conversation_id"])
+        await _collect_events(svc.subscribe(followup["run_id"]))
+        assert len(batches) == 1 and "两层支架" in answers[-1]
+    if mode == "unsupported":
+        assert "未获得画面解读" in answers[0]
+    saved = svc.store.get_conversation(run["conversation_id"])
+    assert "PRIVATE_JPEG" not in str((events, answers, saved))
 
 
 @pytest.mark.asyncio

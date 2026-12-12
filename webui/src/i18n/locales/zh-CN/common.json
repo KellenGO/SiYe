@@ -240,6 +240,8 @@
     "apiKeyDesc": "密钥仅在本机使用 Windows 当前用户凭据加密保存，不会上传或明文返回。",
     "reasoningEffort": "推理强度（仅推理模型生效）",
     "reasoningDefault": "服务默认",
+    "vision": "图片理解",
+    "visionHint": "需支持图片输入的模型。开启后每轮最多向此服务发送 6 张小红书或抖音图集的缩略图，可能额外计费。关闭时只在本机识别图片文字。",
     "reasoningLow": "低（更快）",
     "reasoningMedium": "中",
     "reasoningHigh": "高（更深入）",
@@ -291,7 +293,8 @@
       "comments": "评论",
       "subtitles": "字幕",
       "chapters": "视频章节",
-      "ocr": "图片文字"
+      "ocr": "图片文字",
+      "vision": "模型读图"
     },
     "snippetOnly": "仅搜索摘要",
     "excerptLabel": "{{kind}}节选",

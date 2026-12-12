@@ -7,7 +7,7 @@ from typing import List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictBool
 
 from .local_guard import local_request as _local_request
 from ..services.ai_config import ai_config
@@ -22,6 +22,7 @@ class AiConfigRequest(BaseModel):
     model: str = Field(..., min_length=1, max_length=200)
     api_key: Optional[str] = Field(default=None, max_length=4096)
     reasoning_effort: Optional[str] = Field(default="")
+    vision_enabled: Optional[StrictBool] = None
     name: Optional[str] = Field(default="", max_length=60)
     profile_id: Optional[str] = Field(default=None, max_length=64)
 
@@ -48,6 +49,7 @@ async def save_ai_config(body: AiConfigRequest):
             model=body.model,
             api_key=body.api_key,
             reasoning_effort=body.reasoning_effort,
+            vision_enabled=body.vision_enabled,
             name=body.name,
             profile_id=body.profile_id,
         )
@@ -68,6 +70,7 @@ async def test_ai_config(body: AiConfigRequest):
             model=body.model,
             api_key=body.api_key,
             reasoning_effort=body.reasoning_effort,
+            vision_enabled=body.vision_enabled,
             name=body.name,
             profile_id=body.profile_id,
         )
@@ -85,6 +88,7 @@ async def create_ai_profile(body: AiConfigRequest):
             model=body.model,
             api_key=body.api_key,
             reasoning_effort=body.reasoning_effort,
+            vision_enabled=body.vision_enabled,
             name=body.name,
             profile_id=None,
             activate=True,
@@ -101,6 +105,7 @@ async def update_ai_profile(profile_id: str, body: AiConfigRequest):
             model=body.model,
             api_key=body.api_key,
             reasoning_effort=body.reasoning_effort,
+            vision_enabled=body.vision_enabled,
             name=body.name,
             profile_id=profile_id,
             activate=False,

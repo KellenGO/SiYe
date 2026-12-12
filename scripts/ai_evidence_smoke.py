@@ -42,7 +42,7 @@ def conversation():
                   "metrics": {"comment_count": 999, "view_count" if video else "like_count": 1248 * index}}
         sources.append({**result, "result": result, "ref": f"S{index}", "read_sections": ["body"]})
     sources[0]["result"]["cover_url"] = None  # Older snapshot with the cover on the source only.
-    sources[0].update(read_sections=["body", "comments"], excerpt_section="body", comment_count=8,
+    sources[0].update(read_sections=["body", "vision", "comments"], excerpt_section="body", comment_count=8,
                       excerpt="到站后要扛两层楼，折起来容易，但每天上下楼还是得看重量。",
                       comment_reply_indexes=[1, 3, 6],
                       comment_previews=["我们站早高峰不能带车，买之前最好先问一下。", "我这边装袋后能进站，各站规定可能不同。",
@@ -75,7 +75,8 @@ def main():
     fixtures = {
         "/api/health": {"status": "ok", "environment_status": "ok"},
         "/api/ai/config": {"configured": True, "model": "demo-model", "profiles": [
-            {"id": "local", "name": "Demo", "model": "demo-model", "is_active": True, "reasoning_effort": ""}
+            {"id": "local", "name": "Demo", "model": "demo-model", "is_active": True, "reasoning_effort": "",
+             "base_url": "https://llm.example/v1", "has_key": True, "vision_enabled": False}
         ]},
         "/api/ai/conversations": {"items": [conv]},
         "/api/ai/conversations/cycling": conv,
@@ -93,6 +94,10 @@ def main():
         if not url.startswith(origin + "/"):
             return route.abort()
         path = urlsplit(url).path
+        if path == "/api/ai/config/profiles/local" and route.request.method == "PUT":
+            config = fixtures["/api/ai/config"]
+            config["profiles"][0].update(route.request.post_data_json)
+            return route.fulfill(json=config)
         if path == "/covers/10":
             return route.fulfill(status=404)
         if path.startswith("/covers/"):
@@ -164,6 +169,7 @@ def main():
                     page.set_viewport_size({"width": width, "height": height})
                 posters.first.press("Enter")
                 expect(page.get_by_role("dialog")).to_contain_text("早高峰不能带车")
+                expect(page.locator(".ai-source-preview")).to_contain_text("模型读图")
                 page.keyboard.press("Escape")
                 expect(posters.first).to_be_focused()
                 page.locator(".ai-evidence-list").evaluate("el => el.scrollTop = el.scrollHeight")
@@ -303,6 +309,20 @@ def main():
                     expect(page.locator(".ai-cite-badge")).to_have_count(0)
                     expect(page.locator(".ai-composer-platforms")).to_have_css("flex-wrap", "wrap")
                     assert page.locator(".ai-composer-platforms").evaluate("el => el.clientHeight < 45")
+                page.goto(f"{origin}/#/settings/ai")
+                profile = page.locator(".ai-profile-card")
+                profile.get_by_role("button", name="编辑").click()
+                vision = page.get_by_role("checkbox", name="图片理解")
+                expect(vision).not_to_be_checked()
+                vision.check()
+                page.get_by_role("button", name="仅保存").click()
+                expect(profile).to_contain_text("图片理解")
+                profile.get_by_role("button", name="编辑").click()
+                expect(vision).to_be_checked()
+                page.get_by_placeholder("deepseek-chat", exact=True).fill(f"text-model-{width}")
+                expect(vision).not_to_be_checked()
+                page.get_by_role("button", name="仅保存").click()
+                expect(profile).not_to_contain_text("图片理解")
                 assert not errors, errors
                 context.close()
             browser.close()

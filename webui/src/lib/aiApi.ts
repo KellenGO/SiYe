@@ -3,6 +3,7 @@ import type { PlatformSlug, UnifiedSearchResult } from "@/types/search";
 
 export interface AiProfilePublic {
   id: string;
+  vision_enabled?: boolean;
   name: string;
   base_url: string;
   model: string;
@@ -27,6 +28,7 @@ export interface AiConfigPublic {
 
 export interface AiConfigPayload {
   base_url: string;
+  vision_enabled?: boolean;
   model: string;
   api_key?: string;
   reasoning_effort?: string;

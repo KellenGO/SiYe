@@ -64,7 +64,7 @@ def extract_json_object(text: str) -> Optional[Dict[str, Any]]:
 
 def _build_payload(
     creds: Dict[str, str],
-    messages: List[Dict[str, str]],
+    messages: List[Dict[str, Any]],
     *,
     stream: bool,
     max_tokens: Optional[int] = None,
@@ -88,7 +88,7 @@ def _build_payload(
 
 async def chat_json(
     creds: Dict[str, str],
-    messages: List[Dict[str, str]],
+    messages: List[Dict[str, Any]],
     *,
     timeout: float = 45.0,
     max_tokens: int = 800,

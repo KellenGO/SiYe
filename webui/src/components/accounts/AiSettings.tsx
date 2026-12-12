@@ -54,6 +54,7 @@ export function AiSettings() {
   const [apiKey, setApiKey] = useState("");
   const [showKey, setShowKey] = useState(false);
   const [reasoningEffort, setReasoningEffort] = useState("");
+  const [visionEnabled, setVisionEnabled] = useState(false);
 
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
@@ -81,6 +82,7 @@ export function AiSettings() {
     setApiKey("");
     setShowKey(false);
     setReasoningEffort("");
+    setVisionEnabled(false);
     setFeedback(null);
     setFormOpen(true);
   };
@@ -93,6 +95,7 @@ export function AiSettings() {
     setApiKey("");
     setShowKey(false);
     setReasoningEffort(profile.reasoning_effort || "");
+    setVisionEnabled(profile.vision_enabled === true);
     setFeedback(null);
     setFormOpen(true);
   };
@@ -108,6 +111,7 @@ export function AiSettings() {
   };
 
   const applyPreset = (preset: (typeof PRESETS)[number]) => {
+    setVisionEnabled(false);
     if (preset.id === "custom") {
       setName("");
       setBaseUrl("");
@@ -129,6 +133,7 @@ export function AiSettings() {
       model,
       api_key: apiKey.trim() || undefined,
       reasoning_effort: reasoningEffort,
+      vision_enabled: visionEnabled,
     };
     if (editingId) {
       const next = await updateAiProfile(editingId, payload);
@@ -222,6 +227,7 @@ export function AiSettings() {
       if (clearingAll) {
         const next = await clearAiConfig();
         queryClient.setQueryData(AI_CONFIG_QUERY_KEY, next);
+        setVisionEnabled(false);
         setEditingId(null);
         setFormOpen(true);
         toast.success(t("ai.configCleared"));
@@ -231,8 +237,10 @@ export function AiSettings() {
         if (editingId === deletingTarget.id) {
           setEditingId(null);
           setApiKey("");
+          setVisionEnabled(false);
         }
         if (!next.profiles?.length) {
+          setVisionEnabled(false);
           setFormOpen(true);
         }
         toast.success(t("ai.configCleared"));
@@ -313,6 +321,7 @@ export function AiSettings() {
                           <strong className="ai-profile-name">{profile.name}</strong>
                           {profile.is_active && <span className="ai-profile-badge">{t("ai.activeBadge")}</span>}
                           <span className="ai-profile-model">{profile.model}</span>
+                          {profile.vision_enabled && <span className="ai-profile-badge">{t("ai.vision")}</span>}
                         </div>
                         <div className="ai-profile-meta">
                           <span>{displayHost(profile.base_url)}</span>
@@ -433,7 +442,7 @@ export function AiSettings() {
                     type="url"
                     className="field"
                     value={baseUrl}
-                    onChange={(e) => setBaseUrl(e.target.value)}
+                    onChange={(e) => { setBaseUrl(e.target.value); setVisionEnabled(false); }}
                     placeholder="https://api.deepseek.com/v1"
                   />
                 </label>
@@ -444,7 +453,7 @@ export function AiSettings() {
                     type="text"
                     className="field"
                     value={model}
-                    onChange={(e) => setModel(e.target.value)}
+                    onChange={(e) => { setModel(e.target.value); setVisionEnabled(false); }}
                     placeholder="deepseek-chat"
                   />
                 </label>
@@ -489,6 +498,18 @@ export function AiSettings() {
                     <option value="medium">{t("ai.reasoningMedium")}</option>
                     <option value="high">{t("ai.reasoningHigh")}</option>
                   </select>
+                </label>
+
+                <label className="ai-field">
+                  <span className="flex items-center gap-2">
+                    <input
+                      type="checkbox"
+                      checked={visionEnabled}
+                      onChange={(e) => setVisionEnabled(e.target.checked)}
+                    />
+                    {t("ai.vision")}
+                  </span>
+                  <small>{t("ai.visionHint")}</small>
                 </label>
 
                 <div className="ai-settings-actions">

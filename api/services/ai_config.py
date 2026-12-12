@@ -173,6 +173,7 @@ class AiConfig:
             "base_url": base_url,
             "model": model,
             "reasoning_effort": str(profile.get("reasoning_effort") or ""),
+            "vision_enabled": profile.get("vision_enabled") is True,
             "has_key": has_key,
             "key_mask": str(profile.get("key_mask") or ("••••••••" if has_key else "")) if has_key else "",
             "is_active": str(profile["id"]) == str(active_id or ""),
@@ -220,6 +221,7 @@ class AiConfig:
         name: str | None = None,
         profile_id: str | None = None,
         activate: bool = True,
+        vision_enabled: bool | None = None,
     ) -> dict:
         base_url = (base_url or "").strip().rstrip("/")
         model = (model or "").strip()
@@ -280,6 +282,10 @@ class AiConfig:
                 else str((existing or {}).get("reasoning_effort") or "")
             )
             now = _now_iso()
+            if vision_enabled is None:
+                # A quick switch of model or endpoint must not inherit permission to send images.
+                vision_enabled = bool(existing and existing.get("vision_enabled") is True
+                                      and existing.get("base_url") == base_url and existing.get("model") == model)
 
             if existing is not None:
                 existing["name"] = clean_name
@@ -288,6 +294,7 @@ class AiConfig:
                 existing["key"] = encrypted_key
                 existing["key_mask"] = key_mask
                 existing["reasoning_effort"] = effort_val
+                existing["vision_enabled"] = vision_enabled
                 existing["updated_at"] = now
                 target_id = existing["id"]
             else:
@@ -301,6 +308,7 @@ class AiConfig:
                         "key": encrypted_key,
                         "key_mask": key_mask,
                         "reasoning_effort": effort_val,
+                        "vision_enabled": vision_enabled,
                         "updated_at": now,
                     }
                 )
@@ -321,6 +329,7 @@ class AiConfig:
         *,
         name: str | None = None,
         profile_id: str | None = None,
+        vision_enabled: bool | None = None,
     ) -> dict:
         with self.lock:
             data = self._load()
@@ -336,6 +345,7 @@ class AiConfig:
                 name=name,
                 profile_id=target_id,
                 activate=True,
+                vision_enabled=vision_enabled,
             )
 
     def activate_profile(self, profile_id: str) -> dict:
@@ -374,6 +384,7 @@ class AiConfig:
                 "model": str(target["model"]),
                 "api_key": self.cipher(target["key"], decrypt=True),
                 "reasoning_effort": str(target.get("reasoning_effort") or ""),
+                "vision_enabled": target.get("vision_enabled") is True,
             }
 
     def delete(self) -> dict:
