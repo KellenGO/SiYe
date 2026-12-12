@@ -248,7 +248,7 @@ export function SearchBar({
             type="button"
             onClick={() => (onCancel ? onCancel() : handleReset())}
             disabled={isCancelling}
-            className="search-cancel h-[44px] min-w-[104px] self-center flex items-center justify-center gap-2 rounded-[10px] border-0 bg-warn-soft text-warn font-semibold text-[13px] hover:bg-warn-soft/80 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+            className="search-cancel h-[44px] min-w-[104px] self-center flex items-center justify-center gap-2 rounded-full border border-warn/40 bg-warn-soft text-warn font-semibold text-[13px] hover:bg-warn-soft/80 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
           >
             {isCancelling ? <Loader2 className="w-4 h-4 animate-spin" /> : <X className="w-4 h-4" />}
             {t("search.cancel")}

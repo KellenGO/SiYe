@@ -986,8 +986,8 @@ html.dark .platform-choice[data-platform="douyin"][aria-pressed="true"] .platfor
 .platform-fetch svg { width: 13px; height: 13px; }
 .home .search-box {
   min-height: 58px;
-  padding: 6px 8px 6px 18px;
-  border-radius: 16px;
+  padding: 6px 8px 6px 20px;
+  border-radius: 999px;
   border: 1px solid color-mix(in srgb, var(--siye-line-strong) 85%, transparent);
   background: var(--siye-surface-elevated);
   box-shadow: var(--siye-shadow-md);
@@ -2836,17 +2836,17 @@ footer > div { width: 100% !important; max-width: none !important; padding: 0 !i
   flex-shrink: 0;
   gap: 6px;
   height: 40px;
-  padding: 0 14px;
-  border-radius: 10px;
-  border: 0;
-  background: color-mix(in srgb, var(--siye-brand-soft) 78%, var(--siye-surface-elevated));
+  padding: 0 16px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--siye-brand) 24%, var(--siye-line-strong));
+  background: linear-gradient(180deg, var(--siye-surface-elevated), color-mix(in srgb, var(--siye-brand-soft) 72%, var(--siye-surface-elevated)));
   color: var(--siye-brand-ink);
   font-size: 13px;
   font-weight: 600;
   white-space: nowrap;
   cursor: pointer;
-  box-shadow: none;
-  transition: background 0.16s ease, box-shadow 0.16s ease, transform 0.12s ease;
+  box-shadow: var(--siye-shadow-xs);
+  transition: background 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease, transform 0.12s ease;
 }
 .search-ai-mode svg {
   width: 15px;
@@ -2854,16 +2854,18 @@ footer > div { width: 100% !important; max-width: none !important; padding: 0 !i
   color: var(--siye-brand);
 }
 .search-ai-mode:hover {
-  background: var(--siye-brand-soft);
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--siye-brand) 36%, transparent);
+  border-color: color-mix(in srgb, var(--siye-brand) 68%, var(--siye-line));
+  background: linear-gradient(180deg, color-mix(in srgb, var(--siye-brand-soft) 55%, var(--siye-surface-elevated)), var(--siye-brand-soft));
+  box-shadow: var(--siye-shadow-sm);
   transform: translateY(-1px);
 }
 .search-ai-mode[data-has-query="true"] {
-  background: var(--siye-brand-soft);
-  box-shadow: 0 2px 8px -3px color-mix(in srgb, var(--siye-brand) 32%, transparent);
+  border-color: color-mix(in srgb, var(--siye-brand) 58%, var(--siye-line));
+  background: linear-gradient(180deg, color-mix(in srgb, var(--siye-brand-soft) 65%, var(--siye-surface-elevated)), var(--siye-brand-soft));
+  box-shadow: 0 2px 10px -2px color-mix(in srgb, var(--siye-brand) 30%, transparent), inset 0 1px 0 rgb(255 255 255 / 0.45);
 }
 html.dark .search-ai-mode[data-has-query="true"] {
-  box-shadow: 0 2px 10px -2px rgb(0 0 0 / 0.45);
+  box-shadow: 0 2px 10px -2px rgb(0 0 0 / 0.45), inset 0 1px 0 rgb(255 255 255 / 0.08);
 }
 .search-ai-mode:active {
   transform: scale(0.98);
@@ -4305,7 +4307,7 @@ html.dark .search-ai-mode[data-has-query="true"] {
   gap: 10px;
   padding: 14px 16px 12px 18px;
   border: 1px solid color-mix(in srgb, var(--siye-line-strong) 78%, transparent);
-  border-radius: 18px;
+  border-radius: 24px;
   background: var(--siye-surface-elevated);
   box-shadow: 0 4px 20px -4px rgb(15 23 42 / 0.07), 0 1px 3px rgb(15 23 42 / 0.04);
   transition: border-color 0.16s ease, box-shadow 0.18s ease;
@@ -4455,7 +4457,7 @@ html.dark .ai-composer-platforms .platform-choice.ai-platform-pill[data-platform
   height: 31px;
   padding: 0 10px;
   border: 0;
-  border-radius: 9px;
+  border-radius: 999px;
   background: transparent;
   color: var(--siye-ink);
   font-size: 12.5px;
@@ -4855,7 +4857,7 @@ html.dark .ai-composer-send {
     width: 12px;
     height: 12px;
   }
-  .ai-composer-card { padding: 12px 12px 10px; border-radius: 16px; }
+  .ai-composer-card { padding: 12px 12px 10px; border-radius: 20px; }
   .ai-answer-prose { font-size: 15px; }
   .search-ai-mode span {
     display: none;
