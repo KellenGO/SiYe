@@ -440,6 +440,17 @@ def test_explicit_source_and_history_survive_a_full_batch_of_new_posts():
     assert [s["ref"] for s in sources] == ["S4", "S0", *[f"S{i}" for i in range(5, 13)]]
 
 
+def test_changed_budget_does_not_repeat_or_replace_a_model_number():
+    turns = [{"question": "预算3000元，买哪款咖啡机？", "queries": ["3000 X3000 咖啡机"], "platforms": ["xhs"]}]
+    for plan in ({}, {"queries": ["3000 X3000 咖啡机"]}):
+        assert _followup_queries("预算改成2000元呢？", turns, plan) == ["2000 X3000 咖啡机"]
+    assert _followup_queries("再帮我查查", turns, {}) == ["3000 X3000 咖啡机"]
+    history = [{"context_text": "价格在预算内", "read_sections": ["body"]}]
+    assert _needs_search("按2000元价格看", ["xhs"], turns, history, {"need_search": False})
+    assert not _needs_search("整理成表格", ["xhs"], turns, history, {})
+    assert _needs_search("只看 S24 手机", ["xhs"], [], [], {})
+
+
 @pytest.mark.asyncio
 async def test_incremental_search_keeps_original_constraints_and_resets_on_topic_change(tmp_path):
     cfg = AiConfig(path=tmp_path / "cfg.json", cipher=_identity_cipher)
@@ -488,6 +499,10 @@ async def test_incremental_search_keeps_original_constraints_and_resets_on_topic
     assert searches == ["X10 咖啡机", "X10 咖啡机 清洗"]
     assert {s["ref"] for s in second["sources"]} == {"S1", "S2"}
     assert "此前资料" in str(prompts[-1]) and "本轮新增资料" in str(prompts[-1])
+    only = await ask("只看 S1，总结一下")
+    assert [s["ref"] for s in only["sources"]] == ["S1"]
+    assert "清洗详细体验" not in str(prompts[-1]) and not any(m["role"] == "assistant" for m in prompts[-1])
+    assert (await ask("整理成表格"))["queries"] == []
     for _ in range(3):
         assert (await ask("只根据已有资料总结"))["queries"] == []
     assert len(searches) == 2 and "预算三千" in str(prompts[-1])

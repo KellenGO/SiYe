@@ -46,7 +46,12 @@ MAX_CONCURRENT_RUNS = 4
 _FOLLOWUP_RE = re.compile(r"<!--\s*FOLLOWUPS\s*:\s*(\[.*?\])\s*-->\s*$", re.S)
 _REF_RE = re.compile(r"(?<![A-Za-z0-9])S\d+(?![A-Za-z0-9])")
 _REFRESH_RE = re.compile(r"最新|最近|现价|现在|目前|实时|更新一下|(?:再|重新|补充|继续|另外|多)(?:帮我)?(?:搜|查|找|检索)|核实|核对一下|查证|换一批")
-_ONLY_HISTORY_RE = re.compile(r"(?:不要|不用|无需|别)(?:再|重新|额外)?(?:搜|查|找|检索)|只(?:用|看|根据|基于|依据)(?:已有|上面|之前|前面|这些|刚才|原有|\[?S\d+)")
+_ONLY_HISTORY_RE = re.compile(r"(?:不要|不用|无需|别)(?:再|重新|额外)?(?:搜|查|找|检索)|只(?:用|看|根据|基于|依据)\s*(?:已有|上面|之前|前面|这些|刚才|原有)")
+_ONLY_REFS_RE = re.compile(r"(?:仅(?:限|用|看|根据)|只(?:用|看|参考|根据|基于|依据))\s*(?:来源\s*)?\[?S\d+(?![a-zA-Z0-9])")
+_NEW_TOPIC_RE = re.compile(r"^(?:换(?:一?个)?话题|另一个话题|新话题|不聊这个了)[\s，。,:：]*")
+_RESEARCH_COMMAND_RE = re.compile(r"^(?:请|麻烦)?(?:再|重新|补充|继续|另外|多)(?:帮我)?(?:搜索|检索|查找|查查|搜搜|搜|查|找)(?:一下|一遍|一次)?\s*")
+_SIMPLE_EDIT_RE = re.compile(r"^(?:请|帮我)?(?:再)?(?:整理成表格|列成表格|做成表格|简短一点|精简一下|一句话总结|翻译成英文|翻译成中文)[吧。！! ]*$")
+_BUDGET_RE = re.compile(r"预算(?:改成|改到|调整到|换成|提高到|降到|降至|是|为|只有|不超过)?\s*([0-9]{2,7})(?:元|块)?")
 _REWRITE_RE = re.compile(r"总结|简短|精简|缩短|翻译|改写|换个说法|整理成|列成|做成|表格|一句话")
 _PROMO_RE = re.compile(r"私信(?:我|领|拿|发你)|加(?:微[信]?|[vV])(?:领|咨询|进群|[:：\d])|扫码(?:进群|领)|点(?:我)?主页(?:领|下单)|领券下单|代理招募")
 _FILLER_COMMENT_RE = re.compile(r"蹲+|蹲一个|求(?:链接|同款|带|分享)|同问|前排|沙发|打卡|已收藏|插眼|[哈啊嘿]{2,}|6{2,}|[赞顶]+")
@@ -105,6 +110,7 @@ def _recent_with_origin(turns: List[dict]) -> List[dict]:
 
 def _followup_queries(question: str, turns: List[dict], plan: dict) -> List[str]:
     """Keep distinct queries and recover the subject of a fragment if planning failed."""
+    question = _NEW_TOPIC_RE.sub("", question)
     raw = plan.get("queries")
     queries, seen = [], set()
     for value in raw if isinstance(raw, list) else []:
@@ -122,9 +128,22 @@ def _followup_queries(question: str, turns: List[dict], plan: dict) -> List[str]
 
     anchor = next((t["queries"][0] for t in reversed(turns) if t.get("queries")), None)
     anchor = anchor or _fallback_query(turns[0]["question"])
-    focus = re.sub(r"^(?:那(?:么)?|它的?|这个|这款|再搜一下|再查一下)|(?:呢|吗|怎么样|如何)$", "", _fallback_query(_REF_RE.sub(" ", question))).strip()
+    focus = _RESEARCH_COMMAND_RE.sub("", _fallback_query(question))
+    focus = re.sub(r"^(?:那(?:么)?|(?:它|这个|这款)的?)|(?:呢|吗|怎么样|如何)$", "", focus).strip()
+    budget = _BUDGET_RE.search(question)
+    if budget:
+        # Remove only previously stated amounts, never the model number in e.g. X3000.
+        amounts = {amount for t in turns for amount in _BUDGET_RE.findall(t["question"])}
+        for amount in amounts - {budget[1]}:
+            old_amount = re.compile(rf"(?<![a-zA-Z0-9]){amount}(?![a-zA-Z0-9])(?:元|块)?")
+            anchor = old_amount.sub(budget[1], anchor)
+            queries = [old_amount.sub(budget[1], q) for q in queries]
+        focus = _BUDGET_RE.sub(budget[1], focus)
+        if budget[1] not in anchor:
+            anchor = f"{budget[1]} {anchor}"
     if not queries:
-        queries = [focus or anchor]
+        queries = [anchor] if not focus or focus in anchor else [f"{anchor[:20]} {focus[:19]}"]
+        return queries
     for idx, query in enumerate(queries):
         # A planner sometimes echoes just “售后” or the previous query unchanged.
         if query.casefold() == anchor.casefold() and focus and focus.casefold() not in anchor.casefold():
@@ -137,7 +156,7 @@ def _followup_queries(question: str, turns: List[dict], plan: dict) -> List[str]
 
 
 def _needs_search(question: str, platforms: List[str], turns: List[dict], history: List[dict], plan: dict) -> bool:
-    if _ONLY_HISTORY_RE.search(question):
+    if _ONLY_HISTORY_RE.search(question) or (turns and _ONLY_REFS_RE.search(question)):
         if not history:
             raise AiValidationError("当前勾选的平台没有可复用资料，请调整平台或允许补搜")
         return False
@@ -145,6 +164,8 @@ def _needs_search(question: str, platforms: List[str], turns: List[dict], histor
         return True
     if not set(platforms).issubset(turns[-1].get("platforms") or []):
         return True
+    if _SIMPLE_EDIT_RE.fullmatch(question):
+        return False
     if plan.get("need_search") is not False:
         return True
     if _REWRITE_RE.search(question):
@@ -161,6 +182,8 @@ def _needs_search(question: str, platforms: List[str], turns: List[dict], histor
     known = " ".join(t["question"] for t in _recent_with_origin(turns)).lower()
     novel = [term for term in terms if term not in known]
     text = "\n".join(s["context_text"] for s in usable).lower()
+    if any(term not in text for term in specific if term not in known):
+        return True
     return not any(term in text for term in novel or terms)
 
 
@@ -1173,6 +1196,7 @@ class AiModeService:
         existing_sources: List[Dict[str, Any]] = list(conv.get("sources") or [])
         question = turn["question"]
         requested = _REF_RE.findall(question)
+        only_refs = bool(prior_turns and _ONLY_REFS_RE.search(question))
         platform_notes: List[str] = []
 
         def publish_sources(sources: List[Dict[str, Any]]) -> None:
@@ -1186,13 +1210,25 @@ class AiModeService:
                 raise asyncio.CancelledError()
             # 1. Plan queries
             self._set_step(run, "plan", "理解问题并拆解检索词", "running")
+            if prior_turns and _NEW_TOPIC_RE.match(question):
+                turn["new_topic"] = True
+                prior_turns = []
             history = _history_sources(prior_turns, existing_sources, turn["platforms"], question)
+            if only_refs:
+                history = [s for s in history if s["ref"] in requested]
+                if set(requested) - {s["ref"] for s in history}:
+                    raise AiValidationError("指定的来源不在当前对话或勾选的平台中，请核对编号")
+                prior_turns = [{**t, "answer": ""} for t in prior_turns]
             plan_msgs = _build_plan_messages(question, turn["platforms"], prior_turns, history)
             plan_res: Dict[str, Any] = {}
-            if not _ONLY_HISTORY_RE.search(question):
+            simple_edit = (history and prior_turns and _SIMPLE_EDIT_RE.fullmatch(question)
+                           and set(turn["platforms"]).issubset(prior_turns[-1].get("platforms") or []))
+            if not (only_refs or _ONLY_HISTORY_RE.search(question) or simple_edit):
                 try:
                     async with asyncio.timeout(PLAN_TIMEOUT):
-                        plan_res = await self._llm_json_fn(creds, plan_msgs)
+                        result = await self._llm_json_fn(creds, plan_msgs)
+                        if isinstance(result, dict):
+                            plan_res = result
                 except Exception as err:
                     logger.warning("AI Mode plan fallback due to error: %s", type(err).__name__)
 
