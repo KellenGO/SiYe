@@ -16,7 +16,7 @@
 | 本机 AI 接口（含流式 SSE） | `api/routers/ai.py`（`ai_router`） |
 | 前端接口与流式订阅、Markdown 引用解析 | `webui/src/lib/aiApi.ts`、`webui/src/lib/aiMarkdown.ts`、`webui/src/hooks/useAiMode.ts` |
 | 首页搜索框右侧「AI 模式」入口 | `webui/src/components/search/SearchBar.tsx`、`webui/src/components/search/SearchPage.tsx` |
-| 全页 AI 对话、过程时间线、来源抽屉与历史栏 | `webui/src/components/ai/AiModePage.tsx`、`webui/src/components/ai/AiAnswerView.tsx`、`webui/src/components/ai/AiComposerModelMenu.tsx` |
+| 全页 AI 对话、按天分组历史栏、过程时间线与输入框 | `webui/src/components/ai/AiModePage.tsx`、`webui/src/components/ai/PlatformGlyph.tsx`、`webui/src/lib/aiHistoryGroups.ts`、`webui/src/components/ai/AiAnswerView.tsx`、`webui/src/components/ai/AiComposerModelMenu.tsx` |
 | 本轮资料、评论节选、引用核对 | `webui/src/components/ai/AiSources.tsx`（`AiSources`、`AiSourcePreview`）、`webui/src/lib/aiMarkdown.ts`（`extractCitedRefs`） |
 | 设置页 AI 模型配置 | `webui/src/components/accounts/AiSettings.tsx`、`webui/src/components/accounts/AccountsPage.tsx` |
 | 旧问答与空间笔记导出 | `scripts/export_legacy_research.py`（`export_legacy_research`） |

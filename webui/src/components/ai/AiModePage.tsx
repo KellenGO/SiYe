@@ -29,11 +29,13 @@ import type { AiSource, AiStep, AiTurn } from "@/lib/aiApi";
 import { PLATFORM_SLUGS } from "@/lib/platformMeta";
 import { readContentView, writeContentView, type ContentView } from "@/lib/contentView";
 import { readPlatformPref, writePlatformPref } from "@/lib/searchExperience";
-import { PLATFORM_COLORS, PLATFORM_LABELS, type PlatformSlug } from "@/types/search";
+import { PLATFORM_LABELS, type PlatformSlug } from "@/types/search";
 import { AiSources, AiSourcePreview } from "./AiSources";
 import { extractCitedRefs } from "@/lib/aiMarkdown";
+import { groupConversationsByTime } from "@/lib/aiHistoryGroups";
 import { AiAnswerView } from "./AiAnswerView";
 import { AiComposerModelMenu } from "./AiComposerModelMenu";
+import { PlatformGlyph } from "./PlatformGlyph";
 
 export interface PendingAiPrompt {
   id: number;
@@ -386,6 +388,50 @@ export function AiModePage({
   const cannotSubmit = isRunning || submitting || !isConfigured || configPending || (!!conversationId && !activeConv);
   const lastTurnError = renderedTurns.length ? renderedTurns[renderedTurns.length - 1]?.error : null;
   const showTopErrorBanner = Boolean(error && error !== lastTurnError);
+  const isWelcome = !loadingConv && renderedTurns.length === 0;
+  const historyGroups = useMemo(() => groupConversationsByTime(conversations), [conversations]);
+  const isSearchingHistory = Boolean(searchQuery.trim());
+
+  const renderHistoryItem = (item: (typeof conversations)[number]) => {
+    const isActive = (activeConv?.id || conversationId) === item.id;
+    const isConvRunning = runningConvIds.has(item.id);
+    return (
+      <div key={item.id} className={`ai-history-item ${isActive ? "active" : ""}`}>
+        <button
+          type="button"
+          className="ai-history-open"
+          onClick={() => {
+            setHistoryTarget(item.match ? { conversation: item.id, turn: item.match.turn_id } : null);
+            handlePickConversation(item.id);
+          }}
+        >
+          <span className="ai-history-row-head">
+            <span className="ai-history-title" title={item.title}>{item.title}</span>
+            {isConvRunning && (
+              <span className="ai-history-running" title={t("ai.runningBadge")}>
+                <Loader2 className="w-2.5 h-2.5 animate-spin" />
+              </span>
+            )}
+          </span>
+          {item.match && (
+            <span className="ai-history-match">
+              <strong>{t(item.match.field === "question" ? "ai.matchQuestion" : "ai.matchAnswer")}</strong>
+              {item.match.preview}
+            </span>
+          )}
+        </button>
+        <button
+          type="button"
+          className="ai-history-delete"
+          aria-label={`删除对话 ${item.title}`}
+          disabled={isConvRunning}
+          onClick={() => setDeleteTarget(item.id)}
+        >
+          <Trash2 className="w-3.5 h-3.5" />
+        </button>
+      </div>
+    );
+  };
 
   return (
     <div className="ai-mode-shell" ref={drawerFallbackFocus} tabIndex={-1}>
@@ -424,7 +470,7 @@ export function AiModePage({
           <div className="ai-history-head">
             <button
               type="button"
-              className="btn primary small ai-new-chat-btn"
+              className="ai-new-chat-btn"
               onClick={() => {
                 setError("");
                 handlePickConversation(null);
@@ -466,73 +512,28 @@ export function AiModePage({
             )}
           </div>
 
-          <div className="ai-history-section-label">
-            <span>{t("ai.historyTitle")}</span>
-            {conversations.length > 0 && <span>{conversations.length}</span>}
-          </div>
-
           <div className="ai-history-list">
             {conversationsLoading || conversationsFailed || conversations.length === 0 ? (
               <p className="ai-history-empty" role="status">
                 {t(conversationsLoading ? "action.loading" : conversationsFailed ? "ai.historyFailed"
-                  : searchQuery.trim() ? "ai.noHistoryMatch" : "ai.noHistory")}
+                  : isSearchingHistory ? "ai.noHistoryMatch" : "ai.noHistory")}
               </p>
+            ) : isSearchingHistory ? (
+              conversations.map(renderHistoryItem)
             ) : (
-              conversations.map((item) => {
-                const isActive = (activeConv?.id || conversationId) === item.id;
-                const isConvRunning = runningConvIds.has(item.id);
-                return (
-                  <div key={item.id} className={`ai-history-item ${isActive ? "active" : ""}`}>
-                    <button
-                      type="button"
-                      className="ai-history-open"
-                      onClick={() => {
-                        setHistoryTarget(item.match ? { conversation: item.id, turn: item.match.turn_id } : null);
-                        handlePickConversation(item.id);
-                      }}
-                    >
-                      <span className="ai-history-title" title={item.title}>{item.title}</span>
-                      {item.match && (
-                        <span className="ai-history-match">
-                          <strong>{t(item.match.field === "question" ? "ai.matchQuestion" : "ai.matchAnswer")}</strong>
-                          {item.match.preview}
-                        </span>
-                      )}
-                      <span className="ai-history-meta">
-                        <span className="ai-history-dots">
-                          {(item.platforms || []).map((p) => (
-                            <i key={p} style={{ backgroundColor: PLATFORM_COLORS[p] || "#4ca4dc" }} />
-                          ))}
-                        </span>
-                        {isConvRunning ? (
-                          <span className="ai-history-running">
-                            <Loader2 className="w-2.5 h-2.5 animate-spin" />
-                            {t("ai.runningBadge")}
-                          </span>
-                        ) : (
-                          <span>{t("ai.turnCount", { count: item.turn_count })}</span>
-                        )}
-                      </span>
-                    </button>
-                    <button
-                      type="button"
-                      className="ai-history-delete"
-                      aria-label={`删除对话 ${item.title}`}
-                      disabled={isConvRunning}
-                      onClick={() => setDeleteTarget(item.id)}
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                );
-              })
+              historyGroups.map((group) => (
+                <div key={group.key} className="ai-history-group">
+                  <div className="ai-history-group-label">{t(`ai.historyGroup.${group.key}`)}</div>
+                  {group.items.map(renderHistoryItem)}
+                </div>
+              ))
             )}
           </div>
         </div>
       </aside>
 
       {/* Main conversation workspace */}
-      <section className="ai-chat-main">
+      <section className={`ai-chat-main ${isWelcome ? "is-welcome" : ""}`}>
         <header className="ai-chat-topbar">
           <div className="ai-topbar-left">
             {!historyOpen && (
@@ -565,9 +566,11 @@ export function AiModePage({
               <span>{t("search.backToHome")}</span>
             </button>
           </div>
-          <h1 className="ai-chat-title">
-            {activeConv?.title || t("ai.modeTitle")}
-          </h1>
+          {!isWelcome && (
+            <h1 className="ai-chat-title">
+              {activeConv?.title || t("ai.modeTitle")}
+            </h1>
+          )}
         </header>
 
         {(config || configError) && !isConfigured && (
@@ -608,11 +611,10 @@ export function AiModePage({
             </div>
           ) : renderedTurns.length === 0 ? (
             <div className="ai-welcome-box">
-              <div className="ai-welcome-badge">
-                <Sparkles className="w-4 h-4" />
-                <span>{t("ai.modeBadge")}</span>
+              <div className="ai-welcome-hero">
+                <img className="ai-welcome-mark" src="/siye-icon.png" alt="" width={34} height={34} />
+                <h2>{t("ai.welcomeHeading")}</h2>
               </div>
-              <h2>{t("ai.welcomeHeading")}</h2>
               <p>{t("ai.welcomeDesc")}</p>
 
               <div className="ai-starter-grid">
@@ -626,7 +628,6 @@ export function AiModePage({
                   >
                     <strong>{t(`ai.example.${key}.title`)}</strong>
                     <span>{t(`ai.example.${key}.question`)}</span>
-                    <ArrowDown className="w-4 h-4 ai-starter-arrow" aria-hidden="true" />
                   </button>
                 ))}
               </div>
@@ -647,7 +648,7 @@ export function AiModePage({
                         <div className="ai-turn-platforms">
                           {(turn.platforms || []).map((p) => (
                             <span key={p} className="ai-turn-platform-tag">
-                              <i style={{ backgroundColor: PLATFORM_COLORS[p] || "#4ca4dc" }} />
+                              <PlatformGlyph platform={p} size={11} />
                               {PLATFORM_LABELS[p] || p}
                             </span>
                           ))}
@@ -775,14 +776,14 @@ export function AiModePage({
                     <button
                       key={p}
                       type="button"
-                      className="platform-choice"
+                      className="platform-choice ai-platform-pill"
+                      data-platform={p}
                       aria-pressed={active}
                       disabled={isRunning || submitting}
                       onClick={() => togglePlatform(p)}
                     >
-                      <i className="pd" style={{ backgroundColor: PLATFORM_COLORS[p] }} />
-                      {PLATFORM_LABELS[p]}
-                      <span className="check">{active ? "✓" : ""}</span>
+                      <PlatformGlyph platform={p} size={14} className="ai-platform-glyph" />
+                      <span>{PLATFORM_LABELS[p]}</span>
                     </button>
                   );
                 })}

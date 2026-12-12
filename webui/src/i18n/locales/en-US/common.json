@@ -253,8 +253,14 @@
     "deleteConvDesc": "This cannot be undone. Your favorites and watch history stay intact.",
     "deleteConvConfirm": "Delete",
     "historyTitle": "AI History",
+    "historyGroup": {
+      "today": "Today",
+      "week": "Previous 7 days",
+      "month": "Previous 30 days",
+      "earlier": "Earlier"
+    },
     "newChat": "New chat",
-    "searchHistory": "Search questions and answers…",
+    "searchHistory": "Search history…",
     "historyFailed": "Unable to load conversations. Try again later.",
     "noHistoryMatch": "No matching questions or answers",
     "matchQuestion": "Question",

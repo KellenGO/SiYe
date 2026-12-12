@@ -1,5 +1,5 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
-import { BookOpen, ChevronDown, CornerDownRight, Grid2X2, List, MessageSquareQuote } from "lucide-react";
+import { ChevronDown, CornerDownRight, Grid2X2, List, MessageSquareQuote } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { LocalContentCover } from "@/components/favorites/LocalContentCard";
 import { ResultCard } from "@/components/search/ResultCard";
@@ -7,6 +7,7 @@ import type { AiSource } from "@/lib/aiApi";
 import type { ContentView } from "@/lib/contentView";
 import { extractCitedRefs } from "@/lib/aiMarkdown";
 import { PLATFORM_COLORS, PLATFORM_LABELS } from "@/types/search";
+import { PlatformGlyph } from "./PlatformGlyph";
 
 function SourceExcerpt({ source, showText = true }: { source: AiSource; showText?: boolean }) {
   const { t } = useTranslation();
@@ -133,20 +134,31 @@ export function AiSources({ sources, answer, completed, view, onViewChange, onSe
   const summaryOnly = sources.length > 0 && sources.every((s) => !s.read_sections?.length);
 
   return (
-    <div className="ai-evidence" ref={evidence}>
+    <div className={`ai-evidence ${open ? "is-open" : ""}`} ref={evidence}>
       {sources.length > 0 && (
         <button type="button" className="ai-evidence-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
-          <BookOpen size={16} aria-hidden="true" />
+          <span className="ai-evidence-glyphs" aria-hidden="true">
+            {platforms.map((p) => (
+              <span key={p} className="ai-evidence-glyph-chip" data-platform={p}>
+                <PlatformGlyph platform={p} size={12} />
+              </span>
+            ))}
+          </span>
           <span className="ai-evidence-summary">
             <strong>{t("ai.sourceTotal", { count: sources.length })}</strong>
-            {commentCount > 0 && <span>{t("ai.commentsRead", { count: commentCount })}</span>}
+            {commentCount > 0 && (
+              <>
+                <span className="ai-evidence-sep" aria-hidden="true">·</span>
+                <span>{t("ai.commentsRead", { count: commentCount })}</span>
+              </>
+            )}
             <span className="ai-evidence-platforms">
               {platforms.map((p) => (
-                <span key={p}><i style={{ background: PLATFORM_COLORS[p] }} />{PLATFORM_LABELS[p]}</span>
+                <span key={p}>{PLATFORM_LABELS[p]}</span>
               ))}
             </span>
           </span>
-          <ChevronDown size={16} aria-hidden="true" />
+          <ChevronDown size={15} className="ai-evidence-chevron" aria-hidden="true" />
         </button>
       )}
       {summaryOnly && <p className="ai-evidence-note">{t("ai.onlySnippets")}</p>}

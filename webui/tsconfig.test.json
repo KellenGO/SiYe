@@ -29,6 +29,7 @@
     "src/lib/environmentHealth.ts",
     "src/lib/statusDisplay.ts",
     "src/lib/aiMarkdown.ts",
+    "src/lib/aiHistoryGroups.ts",
     "src/hooks/useAccounts.ts",
     "src/types/search.ts",
     "tests"

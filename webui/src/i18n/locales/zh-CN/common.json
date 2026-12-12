@@ -253,8 +253,14 @@
     "deleteConvDesc": "删除后无法恢复，你的本地收藏和观看历史不受影响。",
     "deleteConvConfirm": "删除对话",
     "historyTitle": "AI 对话历史",
-    "newChat": "新建对话",
-    "searchHistory": "搜索问题和回答…",
+    "historyGroup": {
+      "today": "今天",
+      "week": "7 天内",
+      "month": "30 天内",
+      "earlier": "更早"
+    },
+    "newChat": "开启新对话",
+    "searchHistory": "搜索历史对话…",
     "historyFailed": "无法读取对话，请稍后重试",
     "noHistoryMatch": "没有匹配的问题或回答",
     "matchQuestion": "提问",
