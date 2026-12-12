@@ -331,7 +331,9 @@ export function AiModePage({
 
   const allSources: AiSource[] = useMemo(() => {
     if (activeRun && (!activeConv || activeConv.id === activeRun.conversation_id)) {
-      return activeRun.sources;
+      const byRef = new Map((activeConv?.sources || []).map((s) => [s.ref, s]));
+      for (const source of activeRun.sources) byRef.set(source.ref, source);
+      return Array.from(byRef.values());
     }
     return activeConv?.sources || [];
   }, [activeConv, activeRun]);
@@ -570,11 +572,7 @@ export function AiModePage({
                 const isLast = tIndex === renderedTurns.length - 1;
                 const turnStreaming = turn.status === "running";
                 const turnRefSet = new Set(turn.source_refs || []);
-                const turnSources = turnRefSet.size
-                  ? allSources.filter((s) => turnRefSet.has(s.ref))
-                  : isLast
-                    ? allSources
-                    : [];
+                const turnSources = allSources.filter((s) => turnRefSet.has(s.ref));
 
                 return (
                   <article key={turn.id} className="ai-turn">
@@ -663,7 +661,7 @@ export function AiModePage({
                       {turn.answer ? (
                         <AiAnswerView
                           content={turn.answer}
-                          sources={allSources}
+                          sources={turnSources}
                           streaming={turnStreaming}
                           onSelectSource={(src) => setDrawerResult(src.result)}
                         />
@@ -684,7 +682,7 @@ export function AiModePage({
                             <button
                               type="button"
                               className="btn small"
-                              onClick={() => void handleCopyAnswer(turn, allSources)}
+                              onClick={() => void handleCopyAnswer(turn, turnSources)}
                             >
                               <Copy className="w-3.5 h-3.5" />
                               {t("ai.copyAnswer")}

@@ -331,6 +331,38 @@ def _public_source(source: Dict[str, Any]) -> Dict[str, Any]:
     return {k: v for k, v in source.items() if k != "context_text"}
 
 
+def _turn_sources(sources: List[Dict[str, Any]], platforms: List[str]) -> List[Dict[str, Any]]:
+    """Take one usable snapshot per post in priority order, within the answer budget."""
+    selected = []
+    seen = set()
+    remaining = MAX_TOTAL_CONTEXT_CHARS
+    for source in sources:
+        key = (source["platform"], str(source["content_id"]))
+        if key in seen or key[0] not in platforms:
+            continue
+        context = str(source.get("context_text") or "").strip()
+        if not context or context.startswith("【读取说明】"):
+            continue
+        size = len(_evidence_block(source)) + 2
+        if size > remaining:
+            continue
+        selected.append(source)
+        seen.add(key)
+        remaining -= size
+        if len(selected) >= MAX_SELECTED_SOURCES:
+            break
+    return selected
+
+
+def _evidence_block(source: Dict[str, Any]) -> str:
+    platform = PLATFORM_NAMES.get(source["platform"], source["platform"])
+    title = str(source.get("title") or "无标题")[:90]
+    author = str(source.get("author") or "未知")[:36]
+    date = str((source.get("result") or {}).get("published_at") or "未知")[:10]
+    header = f"=== [{source['ref']}] ({platform}) {title} | 作者: {author} | 发布: {date} ==="
+    return f"{header}\n{source['context_text']}"
+
+
 def _build_plan_messages(
     question: str,
     platforms: List[str],
@@ -338,7 +370,7 @@ def _build_plan_messages(
     existing_sources: List[Dict[str, Any]],
 ) -> List[Dict[str, str]]:
     platform_str = "、".join(PLATFORM_NAMES.get(p, p) for p in platforms)
-    if not prior_turns or not existing_sources:
+    if not prior_turns:
         sys_msg = (
             "你是四野社区搜索规划助手。用户会在小红书、抖音、B站、知乎上提问。\n"
             "请把用户的自然语言问题拆解为 1 到 2 个最适合社区站内搜索的简洁短词。\n"
@@ -355,13 +387,15 @@ def _build_plan_messages(
             ans = (turn.get("answer") or "")[:300]
             history_lines.append(f"问：{turn.get('question', '')}\n答摘要：{ans}")
         source_lines = [
-            f"[{s['ref']}] ({PLATFORM_NAMES.get(s['platform'], s['platform'])}) {s.get('title', '')}"
-            for s in existing_sources[:16]
+            f"[{s['ref']}] ({PLATFORM_NAMES.get(s['platform'], s['platform'])}) {s.get('title', '')[:90]} "
+            f"已取到：{', '.join(s.get('read_sections') or []) or '仅摘要'}"
+            for s in existing_sources
         ]
         sys_msg = (
             "你是四野社区搜索规划助手。用户在多轮追问中提出新问题。"
             "判断已有资料是否足以回答：若足够，返回 {\"need_search\": false, \"queries\": [], \"reason\": \"已有资料可回答\"}；"
             "若需要补充新信息或涉及新话题，返回 {\"need_search\": true, \"queries\": [\"短词1\", ...], \"reason\": \"需要补充搜索...\"}（1-2个简洁短词）。"
+            "没有已有资料、只有摘要无法支持细节或用户明确要求重新检索时，必须补充搜索。"
             "只输出 JSON 对象。"
         )
         user_msg = (
@@ -442,21 +476,7 @@ def _build_answer_messages(
                 a = a[:1400] + "\n…（前文略）…\n" + a[-600:]
             messages.append({"role": "assistant", "content": a})
 
-    evidence_blocks: List[str] = []
-    used_chars = 0
-    for src in sources:
-        ctx = (src.get("context_text") or "").strip()
-        if not ctx:
-            ctx = f"【摘要】{src.get('snippet') or '暂无正文'}"
-        header = (
-            f"=== [{src['ref']}] ({PLATFORM_NAMES.get(src['platform'], src['platform'])}) "
-            f"{src.get('title') or '无标题'} | 作者: {src.get('author') or '未知'} ==="
-        )
-        block = f"{header}\n{ctx}"
-        if used_chars + len(block) > MAX_TOTAL_CONTEXT_CHARS and evidence_blocks:
-            break
-        evidence_blocks.append(block)
-        used_chars += len(block)
+    evidence_blocks = [_evidence_block(src) for src in sources]
 
     notes_block = ("\n检索说明：" + "；".join(platform_notes)) if platform_notes else ""
     user_payload = (
@@ -783,7 +803,7 @@ class AiModeService:
                 "status": "running",
                 "queries": [],
                 "steps": [],
-                "sources": list(conv.get("sources") or []),
+                "sources": [],
                 "answer": "",
                 "followups": [],
                 "error": None,
@@ -847,9 +867,23 @@ class AiModeService:
     ) -> None:
         cancel_event: asyncio.Event = run["cancel_event"]
         run_id = run["run_id"]
-        prior_turns = [t for t in (conv.get("turns") or []) if t.get("id") != turn["id"] and t.get("status") == "completed"]
+        prior_turns = [
+            t if set(t.get("platforms") or []).issubset(turn["platforms"]) else {**t, "answer": ""}
+            for t in conv.get("turns") or [] if t.get("status") == "completed"
+        ]
         existing_sources: List[Dict[str, Any]] = list(conv.get("sources") or [])
+        by_ref = {s["ref"]: s for s in existing_sources}
+        previous_refs = [ref for t in reversed(prior_turns) for ref in t.get("source_refs") or []]
+        requested = re.findall(r"(?<![A-Za-z0-9])S\d+(?![A-Za-z0-9])", turn["question"])
+        history = _turn_sources(
+            [by_ref[ref] for ref in requested + previous_refs if ref in by_ref], turn["platforms"]
+        )
         platform_notes: List[str] = []
+
+        def publish_sources(sources: List[Dict[str, Any]]) -> None:
+            run["sources"] = list(sources)
+            turn["source_refs"] = [s["ref"] for s in sources]
+            self._broadcast(run_id, {"type": "sources", "sources": [_public_source(s) for s in sources]})
 
         try:
             run["started"] = True
@@ -857,7 +891,7 @@ class AiModeService:
                 raise asyncio.CancelledError()
             # 1. Plan queries
             self._set_step(run, "plan", "理解问题并拆解检索词", "running")
-            plan_msgs = _build_plan_messages(turn["question"], turn["platforms"], prior_turns, existing_sources)
+            plan_msgs = _build_plan_messages(turn["question"], turn["platforms"], prior_turns, history)
             plan_res: Dict[str, Any] = {}
             try:
                 plan_res = await self._llm_json_fn(creds, plan_msgs)
@@ -868,7 +902,9 @@ class AiModeService:
                 raise asyncio.CancelledError()
 
             need_search = True
-            if prior_turns and existing_sources and plan_res.get("need_search") is False:
+            if prior_turns and history and plan_res.get("need_search") is False and set(turn["platforms"]).issubset(
+                prior_turns[-1].get("platforms") or []
+            ):
                 need_search = False
 
             raw_queries = plan_res.get("queries") if isinstance(plan_res.get("queries"), list) else []
@@ -887,7 +923,7 @@ class AiModeService:
             plan_detail = "直接基于已有资料回答" if not need_search else "检索词：" + "、".join(queries)
             self._set_step(run, "plan", "理解问题并拆解检索词", "completed", plan_detail)
 
-            newly_added_refs: List[str] = []
+            current_sources: List[Dict[str, Any]] = []
             if need_search:
                 # 2. Search selected platforms (serialized across concurrent sessions on platform I/O)
                 if self._platform_io_lock.locked():
@@ -901,7 +937,7 @@ class AiModeService:
                         "、".join(PLATFORM_NAMES.get(p, p) for p in turn["platforms"]),
                     )
                 candidates_map: Dict[Tuple[str, str], Dict[str, Any]] = {}
-                seen_existing = {(s["platform"], str(s["content_id"])) for s in existing_sources}
+                seen_existing = {(s["platform"], str(s["content_id"])) for s in history}
                 platform_status_summary: Dict[str, str] = {}
 
                 async with self._platform_io_lock:
@@ -936,7 +972,7 @@ class AiModeService:
                         for row in res.get("results") or []:
                             p = str(row.get("platform") or "")
                             cid = str(row.get("content_id") or "")
-                            if not p or not cid:
+                            if p not in turn["platforms"] or not cid:
                                 continue
                             key = (p, cid)
                             if key not in candidates_map:
@@ -960,7 +996,7 @@ class AiModeService:
                         per_platform_counts.append(f"{PLATFORM_NAMES.get(p, p)} {c_cnt}")
                 count_summary = f"（{' · '.join(per_platform_counts)}）" if per_platform_counts else ""
 
-                if not all_candidates and not existing_sources:
+                if not all_candidates:
                     note_suffix = f"（{'；'.join(platform_notes)}）" if platform_notes else ""
                     empty_msg = f"勾选的平台没有搜到可用内容{note_suffix}，建议检查平台登录状态或换个问法"
                     self._set_step(run, "search", "搜索勾选的平台", "failed", empty_msg)
@@ -971,107 +1007,99 @@ class AiModeService:
                     "search",
                     "搜索勾选的平台",
                     "completed",
-                    f"共发现 {len(candidates_map)} 条候选内容{count_summary}",
+                    "；".join([f"共发现 {len(candidates_map)} 条候选内容{count_summary}", *platform_notes]),
                 )
 
-                if not all_candidates:
-                    platform_notes.append("本轮补充搜索未命中新内容，继续参考前文资料")
+                # Pre-rank candidates by relevance so the selector and fallback both prefer on-topic posts.
+                all_candidates.sort(
+                    key=lambda item: _relevance_score(turn["question"], queries, item),
+                    reverse=True,
+                )
+                # 3. Select high-value posts
+                if len(all_candidates) <= MAX_SELECTED_SOURCES:
+                    selected = list(all_candidates)
                 else:
-                    # Pre-rank candidates by relevance so the selector and fallback both prefer on-topic posts.
-                    all_candidates.sort(
-                        key=lambda item: _relevance_score(turn["question"], queries, item),
-                        reverse=True,
-                    )
-                    # 3. Select high-value posts
-                    if len(all_candidates) <= MAX_SELECTED_SOURCES:
-                        selected = list(all_candidates)
-                    else:
-                        self._set_step(run, "select", "按相关性精选内容", "running")
-                        sel_indices: List[int] = []
-                        candidate_pool = all_candidates[:MAX_SELECTOR_CANDIDATES]
-                        try:
-                            sel_res = await self._llm_json_fn(
-                                creds,
-                                _build_select_messages(turn["question"], candidate_pool, MAX_SELECTED_SOURCES),
-                            )
-                            raw_sel = sel_res.get("selected") if isinstance(sel_res.get("selected"), list) else []
-                            for val in raw_sel:
-                                if isinstance(val, int) and 0 <= val < len(candidate_pool) and val not in sel_indices:
-                                    sel_indices.append(val)
-                                if len(sel_indices) >= MAX_SELECTED_SOURCES:
-                                    break
-                        except Exception:
-                            sel_indices = []
-                        if not sel_indices:
-                            sel_indices = _heuristic_select(
-                                candidate_pool, MAX_SELECTED_SOURCES, turn["question"], queries
-                            )
-                        selected = [candidate_pool[i] for i in sel_indices]
-                        self._set_step(run, "select", "按相关性精选内容", "completed", f"已精选 {len(selected)} 条")
+                    self._set_step(run, "select", "按相关性精选内容", "running")
+                    sel_indices: List[int] = []
+                    candidate_pool = all_candidates[:MAX_SELECTOR_CANDIDATES]
+                    try:
+                        sel_res = await self._llm_json_fn(
+                            creds,
+                            _build_select_messages(turn["question"], candidate_pool, MAX_SELECTED_SOURCES),
+                        )
+                        raw_sel = sel_res.get("selected") if isinstance(sel_res.get("selected"), list) else []
+                        for val in raw_sel:
+                            if isinstance(val, int) and 0 <= val < len(candidate_pool) and val not in sel_indices:
+                                sel_indices.append(val)
+                            if len(sel_indices) >= MAX_SELECTED_SOURCES:
+                                break
+                    except Exception:
+                        sel_indices = []
+                    if not sel_indices:
+                        sel_indices = _heuristic_select(
+                            candidate_pool, MAX_SELECTED_SOURCES, turn["question"], queries
+                        )
+                    selected = [candidate_pool[i] for i in sel_indices]
+                    self._set_step(run, "select", "按相关性精选内容", "completed", f"已精选 {len(selected)} 条")
 
-                    # 4. Deep-read正文/热评/字幕/OCR (serialized across concurrent sessions on platform I/O)
-                    if self._platform_io_lock.locked():
-                        self._set_step(run, "read", "深读正文、热评与字幕", "running", "排队等待平台深读通道…")
-                    else:
-                        self._set_step(run, "read", "深读正文、热评与字幕", "running", f"0/{len(selected)}")
-                    read_lock = asyncio.Lock()
-                    read_done = 0
+                # 4. Deep-read正文/热评/字幕/OCR (serialized across concurrent sessions on platform I/O)
+                if self._platform_io_lock.locked():
+                    self._set_step(run, "read", "深读正文、热评与字幕", "running", "排队等待平台深读通道…")
+                else:
+                    self._set_step(run, "read", "深读正文、热评与字幕", "running", f"0/{len(selected)}")
+                read_lock = asyncio.Lock()
+                read_done = 0
 
-                    async def on_material_ready(item: Dict[str, Any], collected: Dict[str, Any]) -> None:
-                        nonlocal read_done
-                        async with read_lock:
-                            read_done += 1
-                            existing = next(
-                                (
-                                    s
-                                    for s in existing_sources
-                                    if s["platform"] == item["platform"] and str(s["content_id"]) == str(item["content_id"])
-                                ),
-                                None,
-                            )
-                            evidence = _format_material_context(item, collected, turn["question"])
-                            if existing is not None:
-                                if evidence["context_text"]:
-                                    existing.update(evidence)
-                                ref = existing["ref"]
-                            else:
-                                ref = f"S{len(existing_sources) + 1}"
-                                source_record = {
-                                    "ref": ref,
-                                    "platform": item["platform"],
-                                    "content_id": str(item["content_id"]),
-                                    "content_type": item.get("content_type") or "note",
-                                    "title": item.get("title") or "无标题",
-                                    "author": item.get("author") or "",
-                                    "url": public_url(item.get("url") or ""),
-                                    "snippet": item.get("snippet") or "",
-                                    "cover_url": item.get("cover_url"),
-                                    "metrics": item.get("metrics") or {},
-                                    **evidence,
-                                    "result": item,
-                                }
-                                existing_sources.append(source_record)
-                            if ref not in newly_added_refs:
-                                newly_added_refs.append(ref)
-                            run["sources"] = list(existing_sources)
-                            self._broadcast(
-                                run_id,
-                                {
-                                    "type": "sources",
-                                    "sources": [_public_source(s) for s in existing_sources],
-                                    "progress": f"{read_done}/{len(selected)}",
-                                },
-                            )
-                            self._set_step(run, "read", "深读正文、热评与字幕", "running", f"{read_done}/{len(selected)}")
+                async def on_material_ready(item: Dict[str, Any], collected: Dict[str, Any]) -> None:
+                    nonlocal read_done
+                    async with read_lock:
+                        read_done += 1
+                        evidence = _format_material_context(item, collected, turn["question"])
+                        existing = next((
+                            s for s in history
+                            if s["platform"] == item["platform"] and str(s["content_id"]) == str(item["content_id"])
+                        ), None)
+                        if existing and (existing["context_text"] == evidence["context_text"]
+                                         or not evidence["context_text"]):
+                            current_sources.append(existing)
+                        elif evidence["context_text"]:
+                            source_record = {
+                                "ref": f"S{len(existing_sources) + 1}",
+                                "platform": item["platform"],
+                                "content_id": str(item["content_id"]),
+                                "content_type": item.get("content_type") or "note",
+                                "title": item.get("title") or "无标题",
+                                "author": item.get("author") or "",
+                                "url": public_url(item.get("url") or ""),
+                                "snippet": item.get("snippet") or "",
+                                "cover_url": item.get("cover_url"),
+                                "metrics": item.get("metrics") or {},
+                                **evidence,
+                                "result": item,
+                            }
+                            existing_sources.append(source_record)
+                            current_sources.append(source_record)
+                        publish_sources(current_sources)
+                        self._set_step(run, "read", "深读正文、热评与字幕", "running", f"{read_done}/{len(selected)}")
 
-                    async with self._platform_io_lock:
-                        if cancel_event.is_set():
-                            raise asyncio.CancelledError()
-                        await self._collect_fn(selected, on_material_ready, cancel_event)
-                    self._set_step(run, "read", "深读正文、热评与字幕", "completed", f"已读取 {len(selected)} 条资料")
+                async with self._platform_io_lock:
+                    if cancel_event.is_set():
+                        raise asyncio.CancelledError()
+                    await self._collect_fn(selected, on_material_ready, cancel_event)
+                detail = f"{len(current_sources)}/{len(selected)} 条有可用内容"
+                self._set_step(run, "read", "深读正文、热评与字幕", "completed", detail)
+
+                # A matching old post is still useful when new posts won the deep-read slots.
+                history = [
+                    s for s in history if s["ref"] in requested
+                    or (s["platform"], str(s["content_id"])) in candidates_map
+                ]
 
             conv["sources"] = list(existing_sources)
-            turn["source_refs"] = newly_added_refs or [s["ref"] for s in existing_sources]
+            sources = _turn_sources(current_sources + history, turn["platforms"])
+            if not sources:
+                raise ValueError("未取得可用正文、摘要或讨论，请检查平台登录状态或换个问法")
+            publish_sources(sources)
 
             # 5. Stream answer
             self._set_step(run, "answer", "综合整理并生成回答", "running")
@@ -1079,7 +1107,7 @@ class AiModeService:
                 turn["question"],
                 turn["platforms"],
                 prior_turns,
-                existing_sources,
+                sources,
                 platform_notes,
             )
             stream_filter = _FollowupStreamFilter()

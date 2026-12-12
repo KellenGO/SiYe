@@ -25,6 +25,7 @@ from api.services.ai_mode import (
     _format_material_context,
     _heuristic_select,
     _relevance_score,
+    _turn_sources,
 )
 from api.services.ai_store import AiStore
 
@@ -310,6 +311,60 @@ async def test_ai_mode_full_flow_and_followup_without_research(tmp_path):
     events2 = [ev async for ev in svc.subscribe(run2["run_id"])]
     assert events2[-1]["type"] == "done"
     assert len(search_calls) == 1  # No extra platform search triggered
+
+
+@pytest.mark.asyncio
+async def test_followup_limits_evidence_to_current_platform_and_keeps_old_snapshots(tmp_path):
+    cfg = AiConfig(path=tmp_path / "cfg.json", cipher=_identity_cipher)
+    cfg.save("https://llm.example/v1", "test-model", "sk-test")
+    store = AiStore(tmp_path / "convs")
+    prompts = []
+    searches = []
+
+    async def search(keyword, platforms, cancel):
+        searches.append(keyword)
+        return {"results": [
+            _sample_result("zhihu", "z1", "知乎独有标题"),
+            _sample_result("xhs", "x1", "笔记标题"),
+        ]}
+
+    async def collect(selected, on_item, cancel):
+        for item in selected:
+            await on_item(item, {"body": {"text": f"第{len(searches)}版{item['title']}"}})
+
+    async def plan(creds, msgs):
+        prompts.append(msgs)
+        return {"need_search": True, "queries": ["检索词"]}
+
+    async def answer(creds, msgs, on_delta, cancel):
+        prompts.append(msgs)
+        return "首答只讨论知乎 [S1]" if len(searches) == 1 else "更新 [S3]"
+
+    svc = AiModeService(config=cfg, store=store, search_fn=search, collect_fn=collect,
+                        llm_json_fn=plan, llm_stream_fn=answer)
+    first = await svc.start_ask("初次提问", ["zhihu", "xhs"])
+    await _collect_events(svc.subscribe(first["run_id"]))
+    second = await svc.start_ask("更新一下", ["xhs"], conversation_id=first["conversation_id"])
+    events = await _collect_events(svc.subscribe(second["run_id"]))
+    assert events[-1]["type"] == "done"
+    assert [s["ref"] for s in events[-1]["run"]["sources"]] == ["S3"]
+    assert "context_text" not in events[-1]["run"]["sources"][0]
+    for messages in prompts[2:]:
+        assert "知乎独有标题" not in str(messages) and "首答只讨论知乎" not in str(messages)
+    assert "第2版笔记标题" in prompts[-1][-1]["content"]
+    conv = store.get_conversation(first["conversation_id"])
+    assert [t["source_refs"] for t in conv["turns"]] == [["S1", "S2"], ["S3"]]
+    assert "第1版笔记标题" in conv["sources"][1]["context_text"]
+
+
+def test_turn_budget_omits_duplicates_unread_and_unselected_platforms():
+    rows = [{"platform": "xhs", "content_id": i, "ref": f"S{i}", "context_text": "文" * 4600,
+             "title": "标题" * 1000} for i in range(20)]
+    selected = _turn_sources([
+        {**rows[0], "context_text": "【读取说明】受限"},
+        {**rows[1], "platform": "zhihu"}, rows[2], rows[2], *rows,
+    ], ["xhs"])
+    assert [s["ref"] for s in selected] == ["S2", "S0", "S1", "S3", "S4", "S5", "S6", "S7", "S8", "S9"]
 
 
 @pytest.mark.asyncio
