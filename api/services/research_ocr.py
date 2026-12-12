@@ -1,7 +1,9 @@
 """Bounded local OCR for the image pages of selected Xiaohongshu and Douyin posts."""
 
 import asyncio
+import base64
 import hashlib
+import io
 import json
 import os
 import subprocess
@@ -21,6 +23,7 @@ from .worker_process import terminate_worker, windows_process_job, worker_enviro
 MAX_IMAGES = 60
 MAX_IMAGE_BYTES = 8 * 1024 * 1024
 MAX_IMAGE_TEXT = 24000
+MAX_THUMBNAIL_BYTES = 300_000
 OCR_SECONDS = 90
 CACHE_SECONDS = 30 * 86400
 REASONS = {
@@ -135,7 +138,7 @@ async def run_native_ocr(path=None, probe=False):
         await terminate_worker(proc)
 
 
-async def recognize_image(path):
+async def recognize_image(path, mode='ocr'):
     """Decode existing Pillow formats in the isolated worker, then call Windows OCR."""
     from PIL import Image, ImageOps
     converted = Path(path).with_name(Path(path).name + '.ocr.png')
@@ -151,16 +154,29 @@ async def recognize_image(path):
                 rgba = image.convert('RGBA')
                 background = Image.new('RGB', rgba.size, 'white')
                 background.paste(rgba, mask=rgba.getchannel('A'))
-                background.save(converted)
+                image = background
             else:
-                image.convert('RGB').save(converted)
+                image = image.convert('RGB')
+            image.info.clear()
+            if mode != 'thumbnail':
+                image.save(converted)
+            thumbnail = None
+            if mode in {'thumbnail', 'ocr_thumbnail'}:
+                image.thumbnail((1024, 1024))
+                buffer = io.BytesIO()
+                image.save(buffer, format='JPEG', quality=78)
+                if buffer.tell() <= MAX_THUMBNAIL_BYTES:
+                    thumbnail = base64.b64encode(buffer.getvalue()).decode('ascii')
     except Exception:
         return {'state': 'failed', 'code': 'decode'}
-    return await run_native_ocr(converted)
+    result = await run_native_ocr(converted) if mode != 'thumbnail' else {'state': 'failed', 'code': 'engine'}
+    if thumbnail:
+        result['thumbnail'] = thumbnail
+    return result
 
 
-async def run_ocr(path=None, probe=False):
-    if probe or os.name != 'nt':
+async def run_ocr(path=None, probe=False, *, mode='ocr'):
+    if probe or (os.name != 'nt' and mode == 'ocr'):
         return await run_native_ocr(probe=True)
     command = ([sys.executable, '--ocr-worker'] if getattr(sys, 'frozen', False) else
                [sys.executable, '-m', 'api.services.research_ocr'])
@@ -168,11 +184,11 @@ async def run_ocr(path=None, probe=False):
     try:
         proc = await asyncio.create_subprocess_exec(*command, cwd=application_root(), env=ocr_environment(),
             stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
-            creationflags=subprocess.CREATE_NO_WINDOW)
+            creationflags=subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0)
         handle = windows_process_job(proc)
         async with asyncio.timeout(25):
-            output, _ = await proc.communicate((json.dumps({'mode': 'ocr', 'path': str(Path(path).resolve())}) + '\n').encode())
-        if len(output) > 256000:
+            output, _ = await proc.communicate((json.dumps({'mode': mode, 'path': str(Path(path).resolve())}) + '\n').encode())
+        if len(output) > 256000 + MAX_THUMBNAIL_BYTES * 4 // 3:
             raise ValueError('worker size')
         event = json.loads(output)
         if proc.returncode or event.get('type') != 'done' or not isinstance(event.get('result'), dict):
@@ -194,6 +210,7 @@ class OcrService:
         self.temporary_root = Path(temporary_root) if temporary_root else self.root
         self.max_images = max(1, min(int(max_images or MAX_IMAGES), MAX_IMAGES))
         self.concurrency = max(1, min(concurrency, 2))
+        self.thumbnails = None
         self.status = None
 
     def cached(self, identity):
@@ -262,16 +279,17 @@ class OcrService:
                 urlsplit(url)._replace(query='', fragment='').geturl() if url else '', index]).encode()).hexdigest()
             saved = retained.get(identity) or self.cached(identity)
             row = {'id': identity, 'image': index, 'text': '', 'state': 'failed'}
+            preview = self.thumbnails is not None and index <= 2
             if saved is not None:
                 row.update(text=saved['text'], state='ok' if saved['text'].strip() else 'empty')
                 cached_count += 1
                 rows.append(row)
-            elif url:
-                pending.append((row, url))
-            else:
+            if url and (saved is None or preview):
+                pending.append((row, url, preview))
+            elif saved is None:
                 rows.append({**row, 'reason': '原帖未返回可读取的图片地址'})
 
-        async def recognize(row, url):
+        async def recognize(row, url, preview):
             with tempfile.TemporaryDirectory(prefix='ocr-', dir=self.temporary_root) as temp:
                 path = Path(temp) / 'image.bin'
                 publish(snapshot(), f"正在识别原帖第 {row['image']}/{len(images)} 张图片文字")
@@ -280,7 +298,15 @@ class OcrService:
                 except Exception:
                     result = {'state': 'failed', 'code': 'download'}
                 else:
-                    result = await run_ocr(path)
+                    if preview:
+                        mode = 'thumbnail' if row['state'] != 'failed' or self.status['state'] != 'ok' else 'ocr_thumbnail'
+                        result = await run_ocr(path, mode=mode)
+                        if result.get('thumbnail'):
+                            self.thumbnails[row['image']] = result.pop('thumbnail')
+                    else:
+                        result = await run_ocr(path)
+            if row['state'] != 'failed':
+                return
             if result['state'] == 'ok':
                 row.update(text=result['text'], state='ok' if result['text'].strip() else 'empty')
                 self.save(row['id'], result)
@@ -298,13 +324,15 @@ class OcrService:
                 if rows:
                     publish(snapshot(), f'已处理 {len(rows)}/{len(images)} 张图片文字')
                 if pending:
-                    if self.status is None:
+                    if self.status is None and any(row['state'] == 'failed' for row, _, _ in pending):
                         self.status = await run_ocr(probe=True)
-                    if self.status['state'] != 'ok':
+                    if self.status and self.status['state'] != 'ok':
                         reason = REASONS.get(self.status.get('code'), REASONS['engine'])
-                        rows.append({**pending[0][0], 'reason': reason})
-                        publish(snapshot(reason), '本地图片文字识别不可用')
-                        return snapshot(reason)
+                        if self.thumbnails is None:
+                            rows.append({**pending[0][0], 'reason': reason})
+                            publish(snapshot(reason), '本地图片文字识别不可用')
+                            return snapshot(reason)
+                        pending = [item for item in pending if item[2]]
                     self.temporary_root.mkdir(parents=True, exist_ok=True)
                     workers = [asyncio.create_task(read_pending()) for _ in range(min(self.concurrency, len(pending)))]
                     try:
@@ -337,9 +365,9 @@ def ocr_worker_main():
 
     try:
         payload = json.loads(sys.stdin.buffer.readline(1024 * 1024))
-        if payload.get("mode") != "ocr" or not isinstance(payload.get("path"), str):
+        if payload.get("mode") not in {"ocr", "ocr_thumbnail", "thumbnail"} or not isinstance(payload.get("path"), str):
             raise ValueError("invalid ocr payload")
-        result = asyncio.run(recognize_image(payload["path"]))
+        result = asyncio.run(recognize_image(payload["path"], payload["mode"]))
         emit({"type": "done", "result": result})
         return 0
     except Exception:

@@ -1,7 +1,9 @@
 """OCR uses temporary images and fake CDN responses, never platform accounts."""
 
 import asyncio
+import base64
 import copy
+import io
 import json
 import os
 from pathlib import Path
@@ -103,6 +105,51 @@ async def test_douyin_image_post_uses_bounded_parallel_ocr_in_order(monkeypatch,
     assert (await collector.ocr.collect(post, {**data, 'aweme_id': '43'}))['state'] == 'failed'
     assert not list(tmp_path.glob('ocr-*'))
     await collector.close()
+
+
+@pytest.mark.asyncio
+async def test_isolated_thumbnail_has_bounded_size_and_no_metadata(tmp_path):
+    from PIL import Image
+    path = tmp_path / 'test.jpg'
+    exif = Image.Exif()
+    exif[270] = 'private-description'
+    Image.new('RGB', (2048, 1024), 'blue').save(path, exif=exif)
+    result = await module.run_ocr(path, mode='thumbnail')
+    raw = base64.b64decode(result['thumbnail'], validate=True)
+    assert len(raw) <= module.MAX_THUMBNAIL_BYTES and b'private-description' not in raw
+    with Image.open(io.BytesIO(raw)) as image:
+        assert image.size == (1024, 512) and image.format == 'JPEG' and not image.getexif()
+
+
+@pytest.mark.asyncio
+async def test_thumbnails_are_opt_in_separate_from_cached_ocr_and_work_without_engine(tmp_path, monkeypatch):
+    service = module.OcrService(tmp_path)
+    modes = []
+
+    async def recognize(path=None, probe=False, *, mode='ocr'):
+        if probe:
+            return {'state': 'ok'}
+        modes.append(mode)
+        return {'state': 'ok', 'text': '识别文字', 'thumbnail': 'jpeg-private'}
+
+    monkeypatch.setattr(module, 'run_ocr', recognize)
+    monkeypatch.setattr(module, 'download_image', lambda *_: asyncio.sleep(0))
+    service.thumbnails = {}
+    result = await service.collect(source(), detail())
+    assert modes == ['ocr_thumbnail', 'ocr_thumbnail', 'ocr']
+    assert service.thumbnails == {1: 'jpeg-private', 2: 'jpeg-private'}
+    assert 'jpeg-private' not in str(result)
+    assert all('jpeg-private' not in f.read_text(encoding='utf-8') for f in tmp_path.glob('*.json'))
+    service = module.OcrService(tmp_path)
+    service.thumbnails = {}
+    cached = await service.collect(source(), detail())
+    assert modes[-2:] == ['thumbnail', 'thumbnail'] and service.status is None
+    assert cached['metadata']['cached_images'] == 3 and len(cached['entries']) == 3
+    service = module.OcrService(tmp_path / 'empty')
+    service.status = {'state': 'failed', 'code': 'language'}
+    service.thumbnails = {}
+    await service.collect(source(), detail())
+    assert modes[-2:] == ['thumbnail', 'thumbnail'] and len(service.thumbnails) == 2
 
 
 @pytest.mark.asyncio
