@@ -802,6 +802,97 @@ def test_ai_config_multi_profile_routes(tmp_path, monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_ai_search_enlarges_candidate_pool_without_background_hydration(tmp_path, monkeypatch):
+    from api.services import search_job_manager as sjm
+
+    manager = sjm.SearchJobManager()
+    monkeypatch.setattr(sjm, "search_job_manager", manager)
+    calls = []
+
+    async def run_platform(job, platform):
+        calls.append((job.limit_for(platform), job.bypass_cache, job.hydration_cancel_event.is_set()))
+        job.set_platform_status(platform, "empty")
+
+    monkeypatch.setattr(manager, "_run_platform", run_platform)
+    svc = AiModeService(store=AiStore(tmp_path / "store"))
+    await svc._default_search("咖啡机", ["xhs"], asyncio.Event(), refresh=True)
+    assert calls == [(20, True, True)]
+
+
+@pytest.mark.asyncio
+async def test_platform_read_is_parallel_and_timeout_keeps_partial_evidence(tmp_path, monkeypatch):
+    from api.services import accounts, ai_mode, platform_materials, search_job_manager as sjm
+
+    ready = asyncio.Event()
+    closed, results = [], {}
+
+    async def snapshot(platform, **kwargs):
+        if platform == "xhs":
+            await ready.wait()
+        return {"platform": platform}
+
+    class Collector:
+        def __init__(self, sessions, **kwargs):
+            self.platform = next(iter(sessions))
+
+        async def collect(self, item, previous):
+            if self.platform == "bilibili":
+                ready.set()
+                return {"body": {"text": "先完成"}}
+            self.emit({"type": "material", "material": {"body": {"text": "已取得"}}})
+            await asyncio.Event().wait()
+
+        async def close(self):
+            closed.append(self.platform)
+
+    async def record(item, result):
+        results[item["content_id"]] = result
+
+    monkeypatch.setattr(sjm.search_job_manager, "stop_platform_worker", lambda p: asyncio.sleep(0))
+    monkeypatch.setattr(accounts, "ensure_session_snapshot", snapshot)
+    monkeypatch.setattr(platform_materials, "MaterialCollector", Collector)
+    monkeypatch.setattr(ai_mode, "PLATFORM_READ_SECONDS", 0.05)
+    svc = AiModeService(store=AiStore(tmp_path / "store"))
+    rows = [_sample_result("xhs", "1", "一"), _sample_result("xhs", "2", "二"), _sample_result("bilibili", "3", "三")]
+    await asyncio.wait_for(svc._collect_platform_materials(rows, record, asyncio.Event()), 2)
+    assert results["1"] == {"read_timeout": True, "body": {"text": "已取得"}}
+    assert results["2"] == {"read_timeout": True}
+    assert results["3"] == {"body": {"text": "先完成"}}
+    assert sorted(closed) == ["bilibili", "xhs"]
+
+
+@pytest.mark.asyncio
+async def test_second_query_skips_restricted_platforms_and_slow_selector_falls_back(tmp_path, monkeypatch):
+    from api.services import ai_mode
+    cfg = AiConfig(path=tmp_path / "cfg.json", cipher=_identity_cipher)
+    cfg.save("https://llm.example/v1", "model", "sk-test")
+    searches = []
+
+    async def search(keyword, platforms, cancel):
+        searches.append(platforms)
+        return {"platforms": {"xhs": {"status": "rate_limited"}, "douyin": {"status": "login_required"}},
+                "results": [_sample_result("zhihu", str(i), f"咖啡机 {i}") for i in range(20)]}
+
+    async def plan(creds, messages):
+        if "候选列表" in messages[-1]["content"]:
+            await asyncio.Event().wait()
+        return {"queries": ["咖啡机", "咖啡机 清洗"]}
+
+    async def collect(items, publish, cancel):
+        for item in items:
+            await publish(item, {})
+
+    monkeypatch.setattr(ai_mode, "SELECT_TIMEOUT", 0.02)
+    svc = AiModeService(config=cfg, store=AiStore(tmp_path / "store"), search_fn=search,
+                        collect_fn=collect, llm_json_fn=plan, llm_stream_fn=lambda *_: asyncio.sleep(0, result="回答"))
+    platforms = ["zhihu", "douyin", "xhs"]
+    run = await svc.start_ask("咖啡机", platforms)
+    events = await asyncio.wait_for(_collect_events(svc.subscribe(run["run_id"])), 2)
+    assert searches == [platforms, ["zhihu"]]
+    assert events[-1]["type"] == "done" and len(events[-1]["run"]["sources"]) == 10
+
+
+@pytest.mark.asyncio
 async def test_ai_mode_search_handoff_wait_and_conflict_message(tmp_path, monkeypatch):
     from api.services import search_job_manager as sjm_module
 

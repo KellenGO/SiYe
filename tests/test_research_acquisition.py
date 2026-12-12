@@ -128,6 +128,33 @@ async def test_xhs_fallback_once_and_later_failure_keeps_acquired_comments(monke
 
 
 @pytest.mark.asyncio
+async def test_ai_reply_page_limit_preserves_more_root_discussions(monkeypatch):
+    collector = materials.MaterialCollector(comment_limit=35, reply_page_limit=2)
+    calls = []
+
+    async def direct(method, *args, **kwargs):
+        return await method(*args, **kwargs)
+
+    async def roots(client, params):
+        start = int(params["cursor"] or 0)
+        return {"comments": [{"id": str(i), "content": f"使用反馈{i}", "sub_comment_count": "1"}
+                             for i in range(start, start + 20)], "cursor": "20", "has_more": not start}
+
+    async def replies(client, params):
+        calls.append(params["root_comment_id"])
+        return {"comments": [{"id": f"r{len(calls)}", "content": "补充"}]}
+
+    monkeypatch.setattr(collector, "request", direct)
+    monkeypatch.setattr(collector.browser_provider, "xhs_comments", roots)
+    monkeypatch.setattr(collector.browser_provider, "xhs_replies", replies)
+    result = await collector.comments(None, {"platform": "xhs", "content_id": "1", "url": ""}, {})
+    assert calls == ["0", "1"]
+    assert len(result["entries"]) == 35 and result["truncated"]
+    assert result["entries"][-1]["text"] == "使用反馈32"
+    await collector.close()
+
+
+@pytest.mark.asyncio
 async def test_xhs_rejected_browser_fallback_is_not_repeated(monkeypatch):
     calls = []
     provider = ResearchBrowserProvider(AsyncExitStack(), {})

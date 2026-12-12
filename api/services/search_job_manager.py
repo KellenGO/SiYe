@@ -122,7 +122,7 @@ class SearchJobManager:
             await self._stop_hydration_task(self._active_job)
         await self.supervisor.stop_worker(platform, kill=True)
 
-    async def create_job(self, req: SearchJobRequestSchema) -> SearchJobResponse:
+    async def create_job(self, req: SearchJobRequestSchema, *, hydrate: bool = True) -> SearchJobResponse:
         async with self._lock:
             if self.is_search_active():
                 raise JobConflictError("A search job is already running.")
@@ -148,6 +148,9 @@ class SearchJobManager:
                 platform_limits=req.platform_limits,
                 bypass_cache=req.bypass_cache,
             )
+            if not hydrate:
+                # AI deep-reads its own shortlist. Avoid starting a second set of detail requests.
+                job.hydration_cancel_event.set()
             if req.continue_from:
                 previous = self._active_job
                 if (previous is None or previous.job_id != req.continue_from

@@ -31,7 +31,12 @@ PLATFORM_NAMES = {
 
 MAX_QUERIES = 2
 MAX_SELECTED_SOURCES = 10
-MAX_SELECTOR_CANDIDATES = 50
+MAX_SELECTOR_CANDIDATES = 64
+MAX_RESULTS_PER_PLATFORM = 20
+MAX_DISCUSSION_ROWS = 35
+PLAN_TIMEOUT = 12
+SELECT_TIMEOUT = 18
+PLATFORM_READ_SECONDS = 60
 MAX_SOURCE_CONTEXT_CHARS = 4600
 MAX_TOTAL_CONTEXT_CHARS = 48000
 MAX_RECENT_TURNS = 3
@@ -295,7 +300,7 @@ def _discussion_rows(entries: List[Dict[str, Any]], question: str) -> List[Dict[
     """Prefer concrete, relevant threads. Keep replies next to their parent."""
     threads: Dict[str, List[Dict[str, Any]]] = {}
     seen = set()
-    for idx, row in enumerate(entries[:25]):
+    for idx, row in enumerate(entries[:MAX_DISCUSSION_ROWS]):
         text = " ".join(str(row.get("text") or "").split())
         key = re.sub(r"\s+", "", text).casefold()
         if not key or key in seen or not re.search(r"\w", key):
@@ -796,7 +801,7 @@ class AiModeService:
         req = SearchJobRequestSchema(
             keyword=keyword,
             platforms=platforms,  # type: ignore[arg-type]
-            limit_per_platform=15,
+            limit_per_platform=MAX_RESULTS_PER_PLATFORM,
             bypass_cache=refresh,
         )
         job = None
@@ -805,7 +810,7 @@ class AiModeService:
             if cancel_event.is_set():
                 raise asyncio.CancelledError()
             try:
-                job = await search_job_manager.create_job(req)
+                job = await search_job_manager.create_job(req, hydrate=False)
                 break
             except JobConflictError:
                 if time.monotonic() >= create_deadline:
@@ -869,13 +874,10 @@ class AiModeService:
         from .reading import reading_service
         from .search_job_manager import search_job_manager
 
-        platforms = list(dict.fromkeys(str(item.get("platform") or "") for item in selected if item.get("platform")))
-        for platform in platforms:
+        # Start each platform as soon as its own worker has released the profile.
+        async def collect_platform_group(platform: str, items: List[dict]) -> None:
             await search_job_manager.stop_platform_worker(platform)
-
-        sessions: Dict[str, Dict[str, str]] = {}
-        session_errors: Dict[str, Dict[str, Any]] = {}
-        for platform in platforms:
+            sessions, session_errors = {}, {}
             try:
                 snap = await ensure_session_snapshot(platform, raise_on_error=True)
                 if snap:
@@ -883,19 +885,25 @@ class AiModeService:
             except Exception as err:
                 session_errors[platform] = {"code": getattr(err, "safe_code", "session_expired")}
 
-        collector = MaterialCollector(
-            sessions=sessions,
-            session_errors=session_errors,
-            comment_limit=25,
-            max_ocr_images=10,
-        )
+            collector = MaterialCollector(
+                sessions=sessions, session_errors=session_errors,
+                comment_limit=MAX_DISCUSSION_ROWS, reply_page_limit=2, max_ocr_images=10,
+            )
+            try:
+                await read_items(collector, items)
+            finally:
+                await collector.close()
 
-        # Group by platform: different platforms run in parallel, same platform runs serially.
-        grouped: Dict[str, List[Dict[str, Any]]] = {}
-        for item in selected:
-            grouped.setdefault(str(item.get("platform") or ""), []).append(item)
+        async def read_items(collector: MaterialCollector, items: List[dict]) -> None:
+            deadline = time.monotonic() + PLATFORM_READ_SECONDS
+            checkpoint = None
 
-        async def collect_platform_group(items: List[Dict[str, Any]]) -> None:
+            def remember(event: dict) -> None:
+                nonlocal checkpoint
+                if event.get("type") == "material":
+                    checkpoint = event["material"]
+
+            collector.emit = remember
             for item in items:
                 if cancel_event.is_set():
                     raise asyncio.CancelledError()
@@ -912,10 +920,24 @@ class AiModeService:
                             previous["body"] = body_from_reading(cached, "search_cache")
                     except Exception:
                         previous = None
-                collected = await collector.collect({"key": key, "result": item}, previous=previous)
+                checkpoint = previous
+                remaining = deadline - time.monotonic()
+                try:
+                    if remaining <= 0:
+                        raise TimeoutError()
+                    async with asyncio.timeout(remaining):
+                        collected = await collector.collect({"key": key, "result": item}, previous=previous)
+                except TimeoutError:
+                    collected = {**(checkpoint or {}), "read_timeout": True}
+                except Exception as err:
+                    logger.warning("AI material unavailable on %s (%s)", item["platform"], type(err).__name__)
+                    collected = checkpoint or {}
                 await on_item(item, collected)
 
-        tasks = [asyncio.create_task(collect_platform_group(rows)) for rows in grouped.values()]
+        grouped: Dict[str, List[dict]] = {}
+        for item in selected:
+            grouped.setdefault(item["platform"], []).append(item)
+        tasks = [asyncio.create_task(collect_platform_group(p, rows)) for p, rows in grouped.items()]
         try:
             await asyncio.gather(*tasks)
         finally:
@@ -923,7 +945,6 @@ class AiModeService:
                 if not task.done():
                     task.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
-            await collector.close()
 
     def _set_step(self, run: Dict[str, Any], key: str, label: str, status: str, detail: str = "") -> None:
         steps = run["steps"]
@@ -1086,7 +1107,8 @@ class AiModeService:
             plan_res: Dict[str, Any] = {}
             if not _ONLY_HISTORY_RE.search(question):
                 try:
-                    plan_res = await self._llm_json_fn(creds, plan_msgs)
+                    async with asyncio.timeout(PLAN_TIMEOUT):
+                        plan_res = await self._llm_json_fn(creds, plan_msgs)
                 except Exception as err:
                     logger.warning("AI Mode plan fallback due to error: %s", type(err).__name__)
 
@@ -1129,6 +1151,12 @@ class AiModeService:
                     for q_idx, q_word in enumerate(queries, 1):
                         if cancel_event.is_set():
                             raise asyncio.CancelledError()
+                        active_platforms = [
+                            p for p in turn["platforms"]
+                            if platform_status_summary.get(p) not in {"login_required", "rate_limited"}
+                        ]
+                        if not active_platforms:
+                            break
                         step_detail = (
                             f"第 {q_idx}/{len(queries)} 轮：「{q_word}」"
                             if len(queries) > 1
@@ -1137,9 +1165,9 @@ class AiModeService:
                         self._set_step(run, "search", "搜索勾选的平台", "running", step_detail)
                         try:
                             if self._search_fn:
-                                res = await self._search_fn(q_word, turn["platforms"], cancel_event)
+                                res = await self._search_fn(q_word, active_platforms, cancel_event)
                             else:
-                                res = await self._default_search(q_word, turn["platforms"], cancel_event, refresh=refresh)
+                                res = await self._default_search(q_word, active_platforms, cancel_event, refresh=refresh)
                         except asyncio.CancelledError:
                             raise
                         except Exception as err:
@@ -1160,7 +1188,7 @@ class AiModeService:
                         for row in res.get("results") or []:
                             p = str(row.get("platform") or "")
                             cid = str(row.get("content_id") or "")
-                            if p not in turn["platforms"] or not cid:
+                            if p not in active_platforms or not cid:
                                 continue
                             key = (p, cid)
                             previous = candidates_map.get(key)
@@ -1216,10 +1244,11 @@ class AiModeService:
                     sel_indices: List[int] = []
                     candidate_pool = all_candidates[:MAX_SELECTOR_CANDIDATES]
                     try:
-                        sel_res = await self._llm_json_fn(
-                            creds,
-                            _build_select_messages(question, candidate_pool, MAX_SELECTED_SOURCES, queries),
-                        )
+                        async with asyncio.timeout(SELECT_TIMEOUT):
+                            sel_res = await self._llm_json_fn(
+                                creds,
+                                _build_select_messages(question, candidate_pool, MAX_SELECTED_SOURCES, queries),
+                            )
                         raw_sel = sel_res.get("selected")
                     except Exception:
                         raw_sel = None
@@ -1246,11 +1275,14 @@ class AiModeService:
                     self._set_step(run, "read", "深读正文、热评与字幕", "running", f"0/{len(selected)}")
                 read_lock = asyncio.Lock()
                 read_done = 0
+                timed_out = 0
 
                 async def on_material_ready(item: Dict[str, Any], collected: Dict[str, Any]) -> None:
-                    nonlocal read_done
+                    nonlocal read_done, timed_out
                     async with read_lock:
                         read_done += 1
+                        if collected.get("read_timeout"):
+                            timed_out += 1
                         evidence = _format_material_context(item, collected, turn["question"], queries)
                         existing = next((
                             s for s in history
@@ -1290,6 +1322,10 @@ class AiModeService:
                 if history and not any(s not in history for s in current_sources):
                     detail = "没有新增可用资料，仅参考已有资料"
                     platform_notes.append(detail)
+                if timed_out:
+                    note = f"{timed_out} 条深读超时，仅保留已取得的内容"
+                    detail += "；" + note
+                    platform_notes.append(note)
                 self._set_step(run, "read", "深读正文、热评与字幕", "completed", detail)
 
             conv["sources"] = list(existing_sources)

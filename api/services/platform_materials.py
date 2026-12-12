@@ -221,7 +221,7 @@ def douyin_caption_urls(detail):
 
 class MaterialCollector(ResultHydrator):
     def __init__(self, sessions=None, emit=lambda _: None, workdir=None, session_errors=None,
-                 comment_limit=50, max_ocr_images=60):
+                 comment_limit=50, max_ocr_images=60, reply_page_limit=None):
         super().__init__()
         self.sessions = sessions or {}
         self.session_errors = session_errors or {}
@@ -237,6 +237,7 @@ class MaterialCollector(ResultHydrator):
         self.zhihu_bodies = {}
         self.emit = emit
         self.comment_limit = max(1, min(int(comment_limit or 50), 50))
+        self.reply_page_limit = reply_page_limit
         self.ocr = OcrService(temporary_root=workdir, max_images=max_ocr_images)
 
     async def request(self, method, *args, **kwargs):
@@ -450,6 +451,7 @@ class MaterialCollector(ResultHydrator):
                         **diagnostic(platform, "body", result["body"].get("diagnostics", {}).get("stage", "detail_page"),
                             provider=result["body"].get("diagnostics", {}).get("provider", "browser"), fallback_attempted=True,
                             fallback_outcome="succeeded" if result["body"]["state"] == "ok" else "failed")}
+        self.emit({"type": "material", "material": result})
         previous_components = {name: result[name] for name in ("comments", "subtitles")}
         if result["comments"]["state"] != "ok":
             try:
@@ -524,6 +526,7 @@ class MaterialCollector(ResultHydrator):
         entries, seen = [], set()
         cursor, has_more, replies_incomplete = "", True, False
         reply_access_restricted = False
+        reply_pages = 0
         sort = "热门" if platform in {"bilibili", "zhihu"} else "平台默认"
         for _ in range(5):
             try:
@@ -574,7 +577,11 @@ class MaterialCollector(ResultHydrator):
                     root = str(row.get("id") or row.get("cid") or row.get("rpid") or "")
                     children = row.get("sub_comments") or row.get("reply_comment") or row.get("replies") or row.get("child_comments")
                     count = row.get("sub_comment_count") or row.get("reply_comment_total") or row.get("rcount") or row.get("child_comment_count") or 0
-                    if not children and count and root and not reply_access_restricted:
+                    if not children and count and count != "0" and root and not reply_access_restricted:
+                        if self.reply_page_limit is not None and reply_pages >= self.reply_page_limit:
+                            replies_incomplete = True
+                            break
+                        reply_pages += 1
                         try:
                             if platform == "xhs":
                                 reply = await self.request(self.browser_provider.xhs_replies, client, {"note_id": identity,
