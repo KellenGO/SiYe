@@ -45,7 +45,7 @@ MAX_CONCURRENT_RUNS = 4
 
 _FOLLOWUP_RE = re.compile(r"<!--\s*FOLLOWUPS\s*:\s*(\[.*?\])\s*-->\s*$", re.S)
 _REF_RE = re.compile(r"(?<![A-Za-z0-9])S\d+(?![A-Za-z0-9])")
-_REFRESH_RE = re.compile(r"最新|最近|现价|现在|目前|实时|更新一下|(?:再|重新|补充|继续|另外|多)(?:帮我)?(?:搜|查|找|检索)|核实|核对一下|查证|换一批")
+_REFRESH_RE = re.compile(r"最新|最近|现价|现在|目前|实时|更新一下|(?:再|重新|补充|继续|另外|多)(?:帮我)?(?:搜|查|找|检索|读|看)|核实|核对|查证|换一批")
 _ONLY_HISTORY_RE = re.compile(r"(?:不要|不用|无需|别)(?:再|重新|额外)?(?:搜|查|找|检索)|只(?:用|看|根据|基于|依据)\s*(?:已有|上面|之前|前面|这些|刚才|原有)")
 _ONLY_REFS_RE = re.compile(r"(?:仅(?:限|用|看|根据)|只(?:用|看|参考|根据|基于|依据))\s*(?:来源\s*)?\[?S\d+(?![a-zA-Z0-9])")
 _NEW_TOPIC_RE = re.compile(r"^(?:换(?:一?个)?话题|另一个话题|新话题|不聊这个了)[\s，。,:：]*")
@@ -577,13 +577,12 @@ def _turn_sources(sources: List[Dict[str, Any]], platforms: List[str]) -> List[D
 def _history_sources(turns: List[dict], sources: List[dict], platforms: List[str], question: str) -> List[dict]:
     by_ref = {s["ref"]: s for s in sources if s["platform"] in platforms}
     requested = _REF_RE.findall(question)
-    refs = [ref for t in reversed(turns) for ref in t.get("source_refs") or []]
+    refs = {ref for t in turns for ref in t.get("source_refs") or []}
     cited = set(_REF_RE.findall(turns[-1].get("answer") or "")) if turns else set()
     # Do not bring back a stale snapshot just because it matches more keywords.
     latest = {}
-    for ref in refs:
-        if ref in by_ref:
-            src = by_ref[ref]
+    for src in reversed(sources):
+        if src["ref"] in refs and src["ref"] in by_ref:
             latest.setdefault((src["platform"], src["content_id"]), src)
 
     def rank(src: dict) -> tuple:
@@ -595,8 +594,8 @@ def _history_sources(turns: List[dict], sources: List[dict], platforms: List[str
 
 
 def _combine_sources(current: List[dict], history: List[dict], platforms: List[str], requested: List[str]) -> List[dict]:
-    pinned = [s for s in history if s["ref"] in requested]
-    refreshed = {(s["platform"], s["content_id"]) for s in current}
+    refreshed = {(s["platform"], s["content_id"]): s for s in current}
+    pinned = [refreshed.get((s["platform"], s["content_id"]), s) for s in history if s["ref"] in requested]
     older = [s for s in history if (s["platform"], s["content_id"]) not in refreshed and s not in pinned]
     # Explicit references take priority. Reserve two slots in total for continuity.
     keep = max(0, 2 - len(pinned))
@@ -1242,7 +1241,9 @@ class AiModeService:
             if isinstance(reuse, list):
                 history.sort(key=lambda src: (src["ref"] not in requested, src["ref"] not in reuse))
             need_search = _needs_search(question, turn["platforms"], prior_turns, history, plan_res)
-            queries = _followup_queries(question, prior_turns, plan_res) if need_search else []
+            target_refs = {s["ref"] for s in history if s["ref"] in requested}
+            search_question = _REF_RE.sub(lambda match: " " if match[0] in target_refs else match[0], question)
+            queries = _followup_queries(search_question, prior_turns, plan_res) if need_search else []
             refresh = bool(_REFRESH_RE.search(question))
 
             run["queries"] = list(queries)
@@ -1325,8 +1326,19 @@ class AiModeService:
                     elif st in {"failed", "timed_out"}:
                         platform_notes.append(f"{p_name}检索暂时失败")
 
+                # A requested post may have gained replies or media since the saved snapshot.
+                recheck = {}
+                for src in history:
+                    if src["ref"] not in target_refs:
+                        continue
+                    key = src["platform"], str(src["content_id"])
+                    hit = candidates_map.get(key)
+                    if hit is None and refresh and platform_status_summary.get(key[0]) not in {"rate_limited", "login_required"}:
+                        hit = src.get("result")
+                    if hit and (hit.get("platform"), str(hit.get("content_id"))) == key:
+                        recheck[key] = hit
                 fresh_candidates = [item for key, item in candidates_map.items() if key not in seen_existing]
-                all_candidates = fresh_candidates or list(candidates_map.values())
+                all_candidates = fresh_candidates if fresh_candidates or recheck else list(candidates_map.values())
                 per_platform_counts: List[str] = []
                 for p in turn["platforms"]:
                     c_cnt = sum(1 for item in candidates_map.values() if item.get("platform") == p)
@@ -1334,12 +1346,12 @@ class AiModeService:
                         per_platform_counts.append(f"{PLATFORM_NAMES.get(p, p)} {c_cnt}")
                 count_summary = f"（{' · '.join(per_platform_counts)}）" if per_platform_counts else ""
 
-                if not all_candidates and not history:
+                if not candidates_map and not history:
                     note_suffix = f"（{'；'.join(platform_notes)}）" if platform_notes else ""
                     empty_msg = f"勾选的平台没有搜到可用内容{note_suffix}，建议检查平台登录状态或换个问法"
                     self._set_step(run, "search", "搜索勾选的平台", "failed", empty_msg)
                     raise ValueError(empty_msg)
-                if not all_candidates:
+                if not candidates_map and not recheck:
                     platform_notes.append("补搜无结果，无法确认新增条件或最新情况")
 
                 self._set_step(
@@ -1357,10 +1369,8 @@ class AiModeService:
                 )
                 all_candidates = _distinct_candidates(all_candidates)
                 # 3. Select high-value posts
-                limit = MAX_SELECTED_SOURCES
-                if fresh_candidates and history:
-                    reserved = max(min(2, len(history)), sum(s["ref"] in requested for s in history))
-                    limit = max(0, limit - reserved)
+                reserved = max(min(2, len(history)), len(target_refs)) if fresh_candidates else len(recheck)
+                limit = max(0, MAX_SELECTED_SOURCES - reserved)
                 if not limit:
                     selected = []
                 elif len(all_candidates) <= limit:
@@ -1393,8 +1403,9 @@ class AiModeService:
                             candidate_pool, limit, turn["question"], queries
                         )
                     selected = [candidate_pool[i] for i in sel_indices]
-                    self._set_step(run, "select", "按相关性精选内容", "completed", f"已精选 {len(selected)} 条")
+                    self._set_step(run, "select", "按相关性精选内容", "completed", f"已精选 {len(selected) + len(recheck)} 条")
 
+                selected = [*recheck.values(), *selected]
                 # 4. Deep-read正文/热评/字幕/OCR (serialized across concurrent sessions on platform I/O)
                 if self._platform_io_lock.locked():
                     self._set_step(run, "read", "深读正文、热评与字幕", "running", "排队等待平台深读通道…")
@@ -1411,7 +1422,7 @@ class AiModeService:
                         s for s in history
                         if s["platform"] == item["platform"] and str(s["content_id"]) == str(item["content_id"])
                     ), None)
-                    if existing and (not evidence["context_text"] or (
+                    if existing and (not evidence["context_text"] or (existing.get("read_sections") and not evidence["read_sections"]) or (
                         existing["context_text"] == evidence["context_text"]
                         and existing.get("excerpt") == evidence["excerpt"]
                     )):
@@ -1433,6 +1444,8 @@ class AiModeService:
                         }
                         existing_sources.append(source_record)
                         current_sources.append(source_record)
+                        if existing and existing["ref"] in target_refs:
+                            platform_notes.append(f"指定的 {existing['ref']} 已重读，请使用本轮编号 {source_record['ref']}")
                     publish_sources(current_sources)
 
                 async def on_material_ready(item: dict, collected: dict) -> None:

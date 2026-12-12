@@ -516,6 +516,47 @@ async def test_incremental_search_keeps_original_constraints_and_resets_on_topic
 
 
 @pytest.mark.asyncio
+async def test_refresh_of_named_post_checks_new_version_even_with_other_hits(tmp_path):
+    cfg = AiConfig(path=tmp_path / "cfg.json", cipher=_identity_cipher)
+    cfg.save("https://llm.example/v1", "model", "sk-test")
+    searches, reads, prompts = [], [], []
+    post = _sample_result("xhs", "original", "咖啡机")
+
+    async def search(keyword, platforms, cancel):
+        searches.append(keyword)
+        if len(searches) == 1:
+            return {"results": [post]}
+        if len(searches) == 2:
+            return {"results": [_sample_result("xhs", "other", "咖啡机"), post]}
+        return {"results": []}
+
+    async def collect(items, publish, cancel):
+        reads.append([item["content_id"] for item in items])
+        for item in items:
+            await publish(item, {"body": {"text": f"价格记录{len(reads)}"}} if len(reads) < 3 else {})
+
+    async def answer(creds, messages, on_delta, cancel):
+        prompts.append(messages[-1]["content"])
+        return "回答"
+
+    svc = AiModeService(config=cfg, store=AiStore(tmp_path / "store"), search_fn=search,
+                        collect_fn=collect, llm_json_fn=lambda *_: asyncio.sleep(0, result={}), llm_stream_fn=answer)
+    conv_id = None
+    for question in ("咖啡机", "请核实 S1 最新价格", "重新读取 S2"):
+        run = await svc.start_ask(question, ["xhs"], conversation_id=conv_id)
+        conv_id = run["conversation_id"]
+        events = await _collect_events(svc.subscribe(run["run_id"]))
+        assert events[-1]["type"] == "done"
+    assert reads == [["original"], ["original", "other"], ["original"]]
+    assert "S1" not in searches[1] and "S2" not in searches[2]
+    assert "S1 已重读" in prompts[1] and "价格记录2" in prompts[1] and "价格记录1" not in prompts[1]
+    assert "没有新增可用资料" in prompts[2] and "价格记录2" in prompts[2]
+    conv = svc.store.get_conversation(conv_id)
+    assert conv["turns"][0]["source_refs"] == ["S1"] and conv["turns"][1]["source_refs"] == ["S2", "S3"]
+    assert "价格记录1" in conv["sources"][0]["context_text"]
+
+
+@pytest.mark.asyncio
 async def test_followup_limits_evidence_to_current_platform_and_keeps_old_snapshots(tmp_path):
     cfg = AiConfig(path=tmp_path / "cfg.json", cipher=_identity_cipher)
     cfg.save("https://llm.example/v1", "test-model", "sk-test")
