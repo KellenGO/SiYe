@@ -291,6 +291,8 @@
     "currentProject": "当前项目 GitHub"
   },
   "action": {
+    "cancel": "取消",
+    "confirm": "确定",
     "loading": "加载中...",
     "skip": "跳过检测",
     "retry": "重新扫描",

@@ -21,7 +21,7 @@
 | 结果卡操作、收藏条目分组与归属编辑 | `webui/src/components/search/ResultTabs.tsx`、`webui/src/components/search/ResultTools.tsx`、`webui/src/index.css` |
 | 一批条目的归属勾选三态（聚合卡片用） | `webui/src/lib/libraryApi.ts`（`collectionMembership`） |
 | 备份导出 / 导入 | `webui/src/components/search/BookmarkBackup.tsx` |
-| 屏幕正中的确认框（删除等破坏性操作） | `webui/src/components/ui/confirm-dialog.tsx` |
+| 屏幕正中的确认框（删除等破坏性操作） | `webui/src/components/ui/confirm-dialog.tsx` 的 `ConfirmDialog`，默认聚焦「取消」，Tab 和 Shift+Tab 在可用的勾选框和按钮间循环。输入法组字时按 Esc 不关闭确认框。 |
 
 数据文件：Windows 默认为 `%LOCALAPPDATA%\SiYe\data\library.db`。测试和开发工具可用 `SIYE_DATA_DIR` 显式隔离；程序所在目录、源码目录或解压目录不再决定收藏库位置。
 

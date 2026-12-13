@@ -291,6 +291,8 @@
     "currentProject": "Current project GitHub"
   },
   "action": {
+    "cancel": "Cancel",
+    "confirm": "Confirm",
     "loading": "Loading...",
     "skip": "SKIP_CHECK",
     "retry": "RETRY_SCAN",
