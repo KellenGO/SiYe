@@ -29,7 +29,7 @@ function formatTime(iso: string): string {
 }
 
 /**
- * 最近搜索紧跟输入框，不遮挡平台和快捷入口。
+ * 最近搜索与输入框连成浮层，展开不改变页面排版。
  * - 点击历史项只填入关键词；
  * - 关闭规则由 lib/searchPopover 的 reducer 驱动（focus_left / search_started / picked）。
  */

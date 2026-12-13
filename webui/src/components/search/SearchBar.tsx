@@ -147,6 +147,7 @@ export function SearchBar({
       if (!trimmed) return;
       // 零勾选：不禁用按钮，而是给出"先勾选至少一个平台"的提示，等待用户选择。
       if (selectedPlatforms.size === 0) {
+        dispatchPopover({ type: "outside_pointer" });
         setPlatformPrompt(true);
         return;
       }
@@ -225,8 +226,15 @@ export function SearchBar({
       onSubmit={handleSubmit}
       className="search-area search-panel relative rounded-[22px] border-0 bg-transparent p-0 shadow-none"
     >
-      {!home && destinations}
-      <div className="search-box search-row flex items-stretch gap-2.5">
+      {destinations}
+      <div
+        className={`search-box search-row flex items-stretch gap-2.5${showPopover ? " has-popover" : ""}`}
+        onBlur={(event) => {
+          if (event.relatedTarget instanceof Node && !event.currentTarget.contains(event.relatedTarget)) {
+            dispatchPopover({ type: "outside_pointer" });
+          }
+        }}
+      >
         <div className="search-leading" aria-hidden="true">
           <Search aria-hidden="true" />
         </div>
@@ -293,8 +301,8 @@ export function SearchBar({
             <ArrowRight aria-hidden="true" />
           </button>
         )}
+        {suggestions}
       </div>
-      {suggestions}
 
       {/* 平台选择：浅色胶囊。每颗胶囊右边的 ⟳ 是"单独获取这个平台"，
           用于只补/只更新某一个平台的结果，不重跑其它平台（见 SearchPage.handleRetry）。 */}
@@ -340,7 +348,6 @@ export function SearchBar({
           {t("onboarding.emptyPlatformPrompt")}
         </p>
       )}
-      {home && destinations}
     </form>
   );
 }

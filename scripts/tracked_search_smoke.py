@@ -92,12 +92,14 @@ def main():
         ]))""")
         page.reload()
         primary = page.locator(".search-shell .search-box input")
+        scope = page.locator(".search-shell .search-scope")
+        before_scope = scope.bounding_box()
         primary.click()
         suggestions = page.locator(".search-shell .search-popover-card")
         expect(suggestions).to_be_visible()
         popup = suggestions.bounding_box()
-        scope = page.locator(".search-shell .search-scope").bounding_box()
-        assert popup["y"] + popup["height"] <= scope["y"]
+        assert scope.bounding_box() == before_scope
+        assert popup["y"] + popup["height"] > before_scope["y"]
         expect(page.get_by_role("button", name="搜本机", exact=True)).to_be_visible()
         primary.press("Escape")
         expect(suggestions).to_have_count(0)

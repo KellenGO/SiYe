@@ -183,14 +183,21 @@ def main() -> None:
             box = page.locator(".home .search-box")
             expect(page.locator(".home .search-box .search-destinations")).to_have_count(0)
             expect(quick.get_by_role("button", name="AI 模式")).to_be_visible()
-            primary.click()
-            expect(suggestions).to_be_visible()
+            panels = page.locator(".home-panels")
             for width, height in ((1366, 900), (390, 844), (320, 680)):
                 page.set_viewport_size({"width": width, "height": height})
-                source, popup, platforms = (element.bounding_box() for element in (box, suggestions, scope))
+                primary.press("Escape")
+                expect(suggestions).to_have_count(0)
+                before = [element.bounding_box() for element in (box, quick, scope, panels)]
+                primary.click()
+                expect(suggestions).to_be_visible()
+                source, shortcuts, platforms, _ = (element.bounding_box() for element in (box, quick, scope, panels))
+                popup = suggestions.bounding_box()
+                assert before == [element.bounding_box() for element in (box, quick, scope, panels)]
                 assert abs(popup["x"] - source["x"]) <= 1 and abs(popup["width"] - source["width"]) <= 1
-                assert 0 <= popup["y"] - (source["y"] + source["height"]) <= 10
-                assert popup["y"] + popup["height"] <= platforms["y"]
+                assert abs(popup["y"] - (source["y"] + source["height"])) <= 1
+                assert shortcuts["y"] + shortcuts["height"] <= source["y"]
+                assert popup["y"] + popup["height"] > platforms["y"]
                 assert suggestions.locator("ul").evaluate("el => el.scrollHeight > el.clientHeight")
                 expect(quick.get_by_role("button", name="AI 模式")).to_be_in_viewport()
                 assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1")
