@@ -7,6 +7,8 @@
 
 `webui/src/components/search/SearchBar.tsx` 的 `SearchBar` 在首页的平台选项下方提供「搜本机」「AI 模式」和可用时的「查看上次搜索」。最近搜索从输入框下缘展开，与输入框连成一块，展开时覆盖下方内容，不移动平台选项。首页只在空输入时显示，键入后收起。结果页「搜本机」与「返回首页」同排。两处「搜本机」均复用当前输入，跳转到[本机搜索](local-search.md)。回车和箭头继续执行跨平台搜索。
 
+在首页和结果页按 `/` 聚焦搜索框并选中原词。按 `↑` 或 `↓` 在最近搜索与输入框之间移动，首尾再走一步回到输入框。在历史项上按回车只填词，保留当前勾选的平台，回到输入框后再按回车才提交。按 `Esc` 收起列表，符合显示条件时可用方向键重新打开。输入法组字、编辑其他内容、打开对话框、搜索执行期间以及离开搜索页后，`/` 不会抢焦点。入口在 `webui/src/components/search/SearchBar.tsx` 的 `focusSearch` 和 `navigateHistory`，提示和相对时间由 `webui/src/components/search/SearchPopover.tsx` 的 `SearchPopover` 按界面语言显示。
+
 ## 代码入口
 
 平台客户端共用 `base/search_context.py` 的请求上下文与重试边界；`aggregate_search/pagination.py` 保留兼容导出。抖音响应分类在 `media_platform/douyin/response.py`，分页无需加载 crawler。

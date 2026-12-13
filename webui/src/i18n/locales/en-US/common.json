@@ -256,6 +256,8 @@
     "noResults": "No results on this platform",
     "retrying": "Retrying",
     "placeholderHome": "Search topics, products or authors",
+    "recentKeys": "↑↓ to choose, Enter to fill",
+    "justNow": "Just now",
     "clearKeyword": "Clear keyword",
     "backToHome": "Back to home",
     "viewLastSearch": "View last search ({{count}})",

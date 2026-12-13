@@ -826,6 +826,28 @@ html.dark .pd { box-shadow: 0 0 0 1px rgb(255 255 255 / 0.22); }
 .search-box:focus-within { border-color: var(--siye-brand); box-shadow: 0 0 0 3px var(--siye-brand-soft), var(--siye-shadow-sm); }
 @media (prefers-reduced-motion: reduce) { .search-box, .btn, .search-ai-mode, .home .platform-choice { transition: none; } }
 .search-input-wrap { position: relative; min-width: 0; flex: 1; }
+.search-focus-key, .search-recent-keys { display: none; }
+@media (min-width: 768px) and (hover: hover) {
+  .search-box:not(:focus-within) .search-focus-key {
+    position: absolute;
+    right: 2px;
+    top: 50%;
+    transform: translateY(-50%);
+    display: grid;
+    place-items: center;
+    width: 22px;
+    height: 22px;
+    border: 1px solid var(--siye-line-strong);
+    border-radius: 6px;
+    background: var(--siye-soft);
+    color: var(--siye-secondary);
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 1;
+    pointer-events: none;
+  }
+  .search-recent-keys { display: inline; margin-left: 12px; font-weight: 400; }
+}
 .search-leading { width: 20px; height: 20px; display: grid; place-items: center; flex: 0 0 20px; color: var(--siye-muted); }
 .search-leading > svg { width: 18px; height: 18px; pointer-events: none; }
 .search-clear {
@@ -1083,6 +1105,12 @@ html.dark .search-popover-card { box-shadow: 0 14px 28px -10px rgb(0 0 0 / 0.52)
 .search-popover-row:hover {
   background: var(--siye-soft);
 }
+.search-popover-row:has(.search-popover-item:focus-visible) {
+  background: var(--siye-brand-soft);
+  outline: 2px solid var(--siye-brand);
+  outline-offset: -2px;
+}
+.search-popover-item:focus-visible { outline: none; }
 .search-popover-item {
   flex: 1;
   min-width: 0;

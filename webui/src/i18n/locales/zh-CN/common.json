@@ -256,6 +256,8 @@
     "noResults": "该平台暂无结果",
     "retrying": "正在重试",
     "placeholderHome": "搜索话题、产品或作者",
+    "recentKeys": "↑↓ 选择，回车填入",
+    "justNow": "刚刚",
     "clearKeyword": "清空关键词",
     "backToHome": "返回首页",
     "viewLastSearch": "查看上次搜索（{{count}} 条）",

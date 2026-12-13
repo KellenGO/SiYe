@@ -1,4 +1,4 @@
-import { type ReactNode, useCallback, useEffect, useReducer, useRef, useState, FormEvent, Dispatch, SetStateAction } from "react";
+import { type KeyboardEvent as ReactKeyboardEvent, type ReactNode, useCallback, useEffect, useId, useReducer, useRef, useState, FormEvent, Dispatch, SetStateAction } from "react";
 import { ArrowRight, HardDrive, Search, Loader2, X, RotateCcw, Sparkles } from "lucide-react";
 import type { PlatformSlug } from "@/types/search";
 import { PLATFORM_LABELS } from "@/types/search";
@@ -81,8 +81,27 @@ export function SearchBar({
   // 整个搜索面板（form）的 ref：判断点击目标是否位于面板内部。
   const searchPanelRef = useRef<HTMLFormElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const historyHintId = useId();
   const suppressPopoverOnFocusRef = useRef(false);
   const previousKeywordPickRequestRef = useRef(keywordPickRequest);
+
+  useEffect(() => {
+    const focusSearch = (event: KeyboardEvent) => {
+      if (event.key !== "/" || event.defaultPrevented || event.repeat || event.isComposing
+        || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+      const target = event.target;
+      if (target instanceof HTMLElement && (target.isContentEditable || target.closest("input, textarea, select, [role=textbox]"))) return;
+      const input = searchInputRef.current;
+      // 切到其他页面时搜索页仍会挂载。隐藏的页面和对话框背后的输入框不能抢焦点。
+      if (!input || input.disabled || !input.getClientRects().length || input.closest("[inert], [hidden]")
+        || document.querySelector('[aria-modal="true"], dialog[open]')) return;
+      event.preventDefault();
+      input.focus();
+      input.select();
+    };
+    document.addEventListener("keydown", focusSearch);
+    return () => document.removeEventListener("keydown", focusSearch);
+  }, []);
 
   // 历史记录和推荐词只负责填词。父组件递增请求后，在关键词已经渲染进
   // 输入框的这一帧关闭浮层并交还焦点；程序化 focus 不应再次打开浮层。
@@ -111,7 +130,7 @@ export function SearchBar({
       dispatchPopover({ type: "outside_pointer" });
     };
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
+      if (event.key === "Escape" && !event.isComposing && !event.defaultPrevented) {
         if (event.target instanceof HTMLElement && event.target.closest(".search-popover-card")) {
           searchInputRef.current?.focus({ preventScroll: true });
         }
@@ -186,9 +205,38 @@ export function SearchBar({
     onAskAi?.(trimmed, Array.from(selectedPlatforms) as PlatformSlug[]);
   }, [keyword, selectedPlatforms, onAskAi, onOpenAiMode]);
 
-  const showPopover = popoverOpen === "open" && !isSearching && history.length > 0 && (!home || !keyword.trim());
+  const canShowHistory = !isSearching && history.length > 0 && (!home || !keyword.trim());
+  const showPopover = popoverOpen === "open" && canShowHistory;
+  const navigateHistory = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (!canShowHistory || event.defaultPrevented || event.nativeEvent.isComposing
+      || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey
+      || (event.key !== "ArrowDown" && event.key !== "ArrowUp")) return;
+    const input = searchInputRef.current;
+    const target = event.target;
+    if (!input || !(target instanceof HTMLElement) || (target !== input && !target.matches(".search-popover-item"))) return;
+    event.preventDefault();
+    const down = event.key === "ArrowDown";
+    const box = event.currentTarget;
+    const move = () => {
+      if (document.activeElement !== target) return;
+      const items = Array.from(box.querySelectorAll<HTMLElement>(".search-popover-item"));
+      const index = target === input
+        ? (down ? 0 : items.length - 1)
+        : items.indexOf(target) + (down ? 1 : -1);
+      const next = items[index] ?? input;
+      next.focus({ preventScroll: true });
+      next.scrollIntoView({ block: "nearest" });
+    };
+    if (showPopover) {
+      move();
+    } else {
+      // Escape 收起后，第一次按方向键就选中首项或末项。
+      dispatchPopover({ type: "focus_within" });
+      requestAnimationFrame(move);
+    }
+  };
   const suggestions = showPopover && (
-    <SearchPopover history={history} disabled={isSearching} onItemClick={handleHistoryItemClick}
+    <SearchPopover history={history} hintId={historyHintId} disabled={isSearching} onItemClick={handleHistoryItemClick}
       onRemove={onHistoryRemove} onClear={onHistoryClear} />
   );
   const destinations = (
@@ -229,6 +277,7 @@ export function SearchBar({
       {!home && destinations}
       <div
         className={`search-box search-row flex items-stretch gap-2.5${showPopover ? " has-popover" : ""}`}
+        onKeyDown={navigateHistory}
         onBlur={(event) => {
           if (event.relatedTarget instanceof Node && !event.currentTarget.contains(event.relatedTarget)) {
             dispatchPopover({ type: "outside_pointer" });
@@ -248,6 +297,9 @@ export function SearchBar({
               dispatchPopover({ type: e.target.value.trim() ? "outside_pointer" : "focus_within" });
             }}
             placeholder={home ? t("search.placeholderHome") : t("search.placeholder")}
+            aria-label={home ? t("search.placeholderHome") : t("search.placeholder")}
+            aria-keyshortcuts="/"
+            aria-describedby={showPopover ? historyHintId : undefined}
             maxLength={200}
             disabled={isSearching}
             // 只有输入框聚焦打开浮层；关闭由 document pointerdown
@@ -262,6 +314,7 @@ export function SearchBar({
             // 光标停在最左边（圆角收缩区）会被裁成"上下窄中间宽"的一段弧线。
             className="w-full h-[58px] rounded-none border-0 bg-transparent text-[16px] text-cyber-text-primary placeholder:text-cyber-text-muted focus:outline-none disabled:opacity-50"
           />
+          {!keyword && !isSearching && <kbd className="search-focus-key" aria-hidden="true">/</kbd>}
         </div>
 
         {keyword && !isSearching && (
