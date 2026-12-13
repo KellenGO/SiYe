@@ -226,7 +226,7 @@ export function SearchBar({
       onSubmit={handleSubmit}
       className="search-area search-panel relative rounded-[22px] border-0 bg-transparent p-0 shadow-none"
     >
-      {destinations}
+      {!home && destinations}
       <div
         className={`search-box search-row flex items-stretch gap-2.5${showPopover ? " has-popover" : ""}`}
         onBlur={(event) => {
@@ -348,6 +348,7 @@ export function SearchBar({
           {t("onboarding.emptyPlatformPrompt")}
         </p>
       )}
+      {home && destinations}
     </form>
   );
 }

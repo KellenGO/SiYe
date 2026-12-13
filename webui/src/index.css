@@ -799,7 +799,7 @@ html.dark .pd { box-shadow: 0 0 0 1px rgb(255 255 255 / 0.22); }
 .search-zone > .search-area { margin-top: 0; }
 .search-zone .home-back { min-height: 32px; }
 .home-title {
-  margin: 0 0 18px;
+  margin: 0 0 40px;
   color: var(--siye-ink);
   font: 700 clamp(54px, 7vw, 80px)/1.12 "Noto Serif SC", "Source Han Serif SC", "Songti SC", SimSun, serif;
   letter-spacing: .12em;
@@ -847,7 +847,7 @@ html.dark .pd { box-shadow: 0 0 0 1px rgb(255 255 255 / 0.22); }
 }
 .search-clear svg { width: 16px; height: 16px; }
 .search-destinations { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.home .search-destinations { justify-content: center; margin-bottom: 8px; }
+.home .search-destinations { justify-content: center; margin-top: 10px; }
 .search-shell .search-destinations { justify-content: space-between; margin-bottom: 8px; }
 .search-destinations :is(.search-local-entry, .search-ai-mode, .home-last-search) {
   display: inline-flex;
@@ -1918,7 +1918,7 @@ footer > div { width: 100% !important; max-width: none !important; padding: 0 !i
   .home.minimal { min-height: calc(100vh - 200px); padding-top: 0; padding-bottom: 10vh; }
   /* 首页搜索框为两侧固定的空间入口留出边距。 */
   .home .search-box { min-height: 54px; margin-inline: 16px; padding: 5px 7px 5px 15px; }
-  .home-title { margin-bottom: 15px; font-size: 50px; }
+  .home-title { margin-bottom: 28px; font-size: 50px; }
   .home .search-input-wrap { position: static; }
   .home .search-input-wrap > .absolute { inset-inline: 0; padding: 12px; }
   .search-box { min-height: 56px; padding-left: 18px; gap: 10px; }
@@ -5185,7 +5185,7 @@ html.dark .ai-composer-send {
   .ai-answer-prose { font-size: 15px; }
 }
 @media (max-width: 580px) {
-  .home .search-destinations { gap: 3px; margin-bottom: 6px; }
+  .home .search-destinations { gap: 3px; margin-top: 6px; }
   .home .search-destinations button { padding-inline: 6px; font-size: 12px; }
   .home .scope { gap: 6px; margin-top: 16px; }
   .home .platform-choice { padding-inline: 7px !important; }

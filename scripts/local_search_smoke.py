@@ -196,7 +196,7 @@ def main() -> None:
                 assert before == [element.bounding_box() for element in (box, quick, scope, panels)]
                 assert abs(popup["x"] - source["x"]) <= 1 and abs(popup["width"] - source["width"]) <= 1
                 assert abs(popup["y"] - (source["y"] + source["height"])) <= 1
-                assert shortcuts["y"] + shortcuts["height"] <= source["y"]
+                assert platforms["y"] + platforms["height"] <= shortcuts["y"]
                 assert popup["y"] + popup["height"] > platforms["y"]
                 assert suggestions.locator("ul").evaluate("el => el.scrollHeight > el.clientHeight")
                 expect(quick.get_by_role("button", name="AI 模式")).to_be_in_viewport()

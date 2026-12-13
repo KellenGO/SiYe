@@ -113,6 +113,11 @@ def main():
         page.reload()
         button("返回首页").click()
         expect(page.locator(".track-row")).to_contain_text("通勤")
+        shortcuts = page.locator(".home .search-destinations")
+        for selector in (".search-local-entry", ".search-ai-mode", ".home-last-search"):
+            expect(shortcuts.locator(selector)).to_be_visible()
+        bounds = page.locator(".home .search-scope").bounding_box()
+        assert shortcuts.bounding_box()["y"] >= bounds["y"] + bounds["height"]
         assert requests == []
         button("检查更新").click()
         expect(page.locator(".track-delta")).to_contain_text("新发现 1 个来源")
