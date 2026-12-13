@@ -53,7 +53,7 @@ def main():
         app.include_router(search_router)
         app.include_router(library_router)
         app.dependency_overrides[get_library_store] = lambda: library
-        client = TestClient(app)
+        client = TestClient(app, base_url="http://127.0.0.1:5173")
         server = ThreadingHTTPServer(("127.0.0.1", 0), partial(QuietHandler, directory=str(ROOT / "webui/dist")))
         threading.Thread(target=server.serve_forever, daemon=True).start()
         origin = f"http://127.0.0.1:{server.server_port}"
@@ -134,7 +134,7 @@ def main():
                 expect(page.locator(".local-content-card")).to_have_count(100)
                 page.get_by_role("textbox", name="结果内关键词").fill("同步条目 99")
                 expect(page.locator(".local-content-card")).to_have_count(1)
-                page.get_by_role("button", name="导出 / 复制", exact=True).click()
+                page.get_by_role("button", name="收藏与导出", exact=True).click()
                 page.get_by_role("checkbox", name="选择当前全部结果").check()
                 page.get_by_role("button", name="列表", exact=True).click()
                 expect(page.get_by_role("textbox", name="结果内关键词")).to_have_value("同步条目 99")
@@ -198,13 +198,13 @@ def main():
                 expect(advanced.get_by_role("link")).to_have_count(0)
                 reset = page.get_by_role("button", name="重置同步", exact=True)
                 before_reset = len(sync_requests)
-                dialogs = []
-                page.once("dialog", lambda dialog: (dialogs.append(dialog.message), dialog.dismiss()))
                 reset.click()
-                assert "覆盖所选平台" in dialogs[0]
+                dialog = page.get_by_role("dialog", name="重置 小红书 的同步？")
+                expect(dialog).to_contain_text("会覆盖这些平台对应的本地跨平台收藏")
+                dialog.get_by_role("button", name="取消", exact=True).click()
                 assert len(sync_requests) == before_reset
-                page.once("dialog", lambda dialog: dialog.accept())
                 reset.click()
+                dialog.get_by_role("button", name="重置并重新同步").click()
                 page.wait_for_timeout(400)
                 assert sync_requests[-1]["sync_mode"] == "reset", sync_requests[-1]
                 assert sync_requests[-1]["platforms"] == ["xhs"]

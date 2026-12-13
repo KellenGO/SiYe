@@ -1,4 +1,5 @@
 import { useState, type ComponentType } from "react";
+import { useTranslation } from "react-i18next";
 import { Eye, FileText, ImageOff, MessageCircle, Play, Share2, Star, ThumbsUp } from "lucide-react";
 import { BilibiliCoinIcon } from "@/components/icons/BilibiliCoinIcon";
 import type { UnifiedSearchResult } from "@/types/search";
@@ -78,8 +79,13 @@ export function LocalContentCover({ result, showMetric = false }: { result: Unif
   </span>;
 }
 
-export function LocalContentCard({ result, onOpen, highlightQuery = "" }: { result: UnifiedSearchResult; onOpen: () => void; highlightQuery?: string }) {
-  return <button type="button" className="local-content-open" aria-label={`查看内容信息：${result.title || "无标题内容"}`} onClick={onOpen}>
+export function LocalContentCard({ result, onOpen, highlightQuery = "", picking }: {
+  result: UnifiedSearchResult; onOpen: () => void; highlightQuery?: string; picking?: boolean;
+}) {
+  const { t } = useTranslation();
+  return <button type="button" className="local-content-open" aria-pressed={picking}
+    aria-label={picking === undefined ? `查看内容信息：${result.title || "无标题内容"}` : t("search.pickPost", { title: result.title })}
+    onClick={onOpen}>
     <LocalContentCover result={result} showMetric />
     <span className="local-content-title">{highlightSegments(result.title || "无标题内容", highlightQuery).map((segment, index) => segment.matched ? <mark key={index} className="result-highlight">{segment.text}</mark> : segment.text)}</span>
   </button>;

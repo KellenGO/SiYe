@@ -117,7 +117,7 @@ def main() -> None:
             app = FastAPI()
             app.include_router(library_router)
             app.dependency_overrides[get_library_store] = lambda: store
-            client = TestClient(app)
+            client = TestClient(app, base_url="http://127.0.0.1:5173")
             browser = p.chromium.launch(**({} if args.channel == "chromium" else {"channel": args.channel}))
             context = browser.new_context(viewport={"width": 1280, "height": 900},
                                           permissions=["clipboard-read", "clipboard-write"], has_touch=True)
@@ -220,7 +220,7 @@ def main() -> None:
                 page.screenshot(path=str(ROOT / "build/content-list-search-desktop.png"), full_page=True)
             expect(page.get_by_role("button", name="导出 CSV", exact=True)).to_have_count(0)
             expect(page.get_by_role("checkbox", name="选择当前全部结果", exact=True)).to_have_count(0)
-            page.get_by_role("button", name="导出 / 复制", exact=True).click()
+            page.get_by_role("button", name="收藏与导出", exact=True).click()
             page.get_by_label("结果内关键词").fill("不存在的内容")
             expect(page.get_by_role("button", name="导出 CSV", exact=True)).to_be_disabled()
             page.get_by_label("结果内关键词").fill("视频")
@@ -268,14 +268,14 @@ def main() -> None:
             page.keyboard.press("Escape")
             assert page.locator("a button, a input, a textarea").count() == 0
             # Export and clipboard still operate on selected search sources.
-            page.get_by_role("button", name="导出 / 复制", exact=True).click()
+            page.get_by_role("button", name="收藏与导出", exact=True).click()
             page.get_by_label("结果内关键词").fill("视频")
             page.get_by_role("checkbox", name="选择 研究素材视频", exact=True).check()
-            page.get_by_role("combobox", name="排序方式").select_option("latest")
+            page.get_by_role("button", name="最新", exact=True).click()
             page.get_by_role("button", name="网格", exact=True).click()
             expect(page.get_by_role("checkbox", name="选择 研究素材视频", exact=True)).to_be_checked()
             expect(page.get_by_label("结果内关键词")).to_have_value("视频")
-            expect(page.get_by_role("combobox", name="排序方式")).to_have_value("latest")
+            expect(page.get_by_role("button", name="最新", exact=True)).to_have_attribute("aria-pressed", "true")
             expect(page.locator(".local-content-card")).to_have_count(1)
             page.get_by_role("button", name="列表", exact=True).click()
             expect(page.locator(".result-row")).to_have_count(1)
@@ -412,7 +412,7 @@ def main() -> None:
                         page.wait_for_function("[...document.images].some(img => img.naturalWidth === 180 && img.naturalHeight === 240)")
                         shape = portrait.evaluate("el => ({w: el.clientWidth, h: el.clientHeight, fit: getComputedStyle(el).objectFit})")
                         if view == "列表":
-                            assert abs(shape["h"] - (128 if width <= 700 else 144)) <= 1, shape
+                            assert abs(shape["h"] - (128 if width <= 700 else 108)) <= 1, shape
                             assert abs(shape["w"] / shape["h"] - 16 / 9) < .03, shape
                         else:
                             assert abs(shape["w"] / shape["h"] - 16 / 9) < .03, shape
@@ -429,8 +429,9 @@ def main() -> None:
                             assert rich_row.locator("h2").evaluate("el => el.scrollHeight <= el.clientHeight + 1")
                             rich_row.get_by_role("button", name="收起完整内容", exact=True).click()
                             buttons = rich_row.locator(".row-actions > button, .row-actions > .relative > button")
-                            positions = buttons.evaluate_all("els => els.map(el => el.getBoundingClientRect().y)")
-                            assert all(b > a for a, b in zip(positions, positions[1:])), positions
+                            positions = buttons.evaluate_all("els => els.map(el => el.getBoundingClientRect().toJSON())")
+                            for a, b in zip(positions, positions[1:]):
+                                assert b["top"] >= a["bottom"] or (width > 1000 and b["left"] >= a["right"]), positions
                             minimum = 44 if width <= 700 or page.evaluate("matchMedia('(pointer: coarse)').matches") else 40
                             for box in buttons.evaluate_all("els => els.map(el => { const r = el.getBoundingClientRect(); return {x:r.x, right:r.right, width:r.width, height:r.height}; })"):
                                 assert box["width"] >= minimum and box["height"] >= minimum

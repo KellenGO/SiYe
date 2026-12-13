@@ -116,9 +116,27 @@ def check(root):
             if origin == "favorites/local":
                 page.locator('[data-local-folder="all"]').click()
             block = page.locator(".results-block:visible")
-            block.get_by_role("button", name="选中提问", exact=True).click()
+            expect(block.locator(".result-ai-entry")).to_be_visible()
+            page.screenshot(path=OUTPUT / f"entry-{width}.png")
+            block.get_by_role("button", name="AI 提问与对比", exact=True).click()
             compare = block.get_by_role("button", name="AI 对比", exact=True)
             expect(compare).to_be_disabled()
+            if origin == "search":
+                cards = block.locator(".local-content-card .local-content-open")
+                cards.first.click()
+                expect(cards.first).to_have_attribute("aria-pressed", "true")
+                expect(compare).to_be_disabled()
+                cards.nth(1).click()
+                expect(compare).to_be_enabled()
+                block.get_by_role("button", name="收藏与导出", exact=True).click()
+                expect(block.locator(".is-selected")).to_have_count(2)
+                block.get_by_role("button", name="AI 提问与对比", exact=True).click()
+                expect(compare).to_be_enabled()
+                block.get_by_role("button", name="清空选择").click()
+                expect(compare).to_be_disabled()
+                block.get_by_role("button", name="退出多选").click()
+                expect(block.locator(".result-selection-bar")).to_have_count(0)
+                block.get_by_role("button", name="AI 提问与对比", exact=True).click()
             block.get_by_role("checkbox", name="选择当前全部结果").check()
             block.get_by_label("结果内关键词").fill("维修费用")
             expect(block.locator(".selection-actions")).to_contain_text("向 AI 提问")
@@ -181,6 +199,33 @@ def check(root):
                 assert "补搜新发现" not in prompts[-1] and len(searches) == count
             assert not errors, errors
             context.close()
+        # A long list must keep selection controls reachable without scrolling back.
+        job["results"] = [
+            {**rows[0], "content_id": str(i), "url": f"https://www.douyin.com/video/{i}", "title": f"维修记录 {i}"}
+            for i in range(11, 52)
+        ]
+        context = browser.new_context(viewport={"width": 1280, "height": 760}, reduced_motion="reduce")
+        context.route("**/*", respond)
+        context.add_init_script(
+            "localStorage.setItem('mediacrawler_license_accepted','true');"
+            "localStorage.setItem('siye_onboarding_preference_v1','completed');"
+            "sessionStorage.setItem('aggregate_search_job_id','original');"
+        )
+        page = context.new_page()
+        page.set_default_timeout(6000)
+        page.goto(f"{ORIGIN}/#/search")
+        page.get_by_role("button", name="AI 提问与对比").click()
+        for width in (1280, 390, 320):
+            page.set_viewport_size({"width": width, "height": 740})
+            cards = page.locator(".local-content-card .local-content-open")
+            cards.first.click()
+            cards.nth(25).click()
+            bar = page.locator(".result-selection-bar")
+            expect(bar).to_be_in_viewport(ratio=0.99)
+            expect(bar.get_by_role("button", name="AI 对比")).to_be_enabled()
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            page.screenshot(path=OUTPUT / f"selection-scroll-{width}.png")
+            bar.get_by_role("button", name="清空选择").click()
         browser.close()
 
 

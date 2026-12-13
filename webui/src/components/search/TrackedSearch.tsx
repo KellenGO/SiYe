@@ -38,8 +38,8 @@ export function TrackAction({ tracking, job, sort, filters, platform, disabled }
   const match = tracking.tracks.find(item => trackKey(item) === key);
   const canSave = platforms.some(p => ["succeeded", "empty"].includes(job.platforms[p].status));
   return (
-    <button className="text-link track-action" type="button" aria-pressed={!!match}
-      title={t(match ? "tracking.remove" : "tracking.hint")} disabled={disabled || !canSave}
+    <button className="btn small track-action" type="button" aria-pressed={!!match}
+      title={t(disabled ? "search.trackWait" : match ? "tracking.remove" : "tracking.hint")} disabled={disabled || !canSave}
       onClick={() => tracking.toggle(scope, match)}>
       {match ? <Check aria-hidden="true" /> : <ScanSearch aria-hidden="true" />}
       {t(match ? "tracking.tracked" : "tracking.track")}

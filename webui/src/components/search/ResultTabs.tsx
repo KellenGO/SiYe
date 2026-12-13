@@ -6,7 +6,7 @@ import {
   resolveActiveTab,
   sortResults,
 } from "@/lib/searchExperience";
-import { ArrowUpRight, Grid2X2, List, SlidersHorizontal, Sparkles, Trash2 } from "lucide-react";
+import { ArrowUpRight, Grid2X2, Info, List, ListChecks, SlidersHorizontal, Sparkles, Trash2, X } from "lucide-react";
 import { SelectionContext } from "@/components/ai/SelectionContext";
 import { MAX_AI_SELECTION, selectionPosts } from "@/lib/aiSelection";
 import { useTranslation } from "react-i18next";
@@ -149,6 +149,16 @@ export function ResultTabs({
   useEffect(() => setExpanded(new Set()), [jobId, viewScope]);
   const [bulkMode, setBulkMode] = useState<"ai" | "export" | null>(null);
   const exportOpen = bulkMode !== null;
+  const exitSelection = () => {
+    setBulkMode(null);
+    setSelected(new Set());
+  };
+  const togglePost = (key: string) => setSelected(previous => {
+    const next = new Set(previous);
+    if (next.has(key)) next.delete(key);
+    else next.add(key);
+    return next;
+  });
   // 收藏成功后的一次性提示：让用户当场改归属，不用跑到收藏页去找。
   const [membershipPrompt, setMembershipPrompt] = useState<{ group: string; keys: string[] } | null>(null);
   const closeMembershipPrompt = useCallback(() => setMembershipPrompt(null), []);
@@ -286,25 +296,33 @@ export function ResultTabs({
   const allSelected = selectableResults.length > 0 && selectableResults.every(result => selected.has(groupKey(result)));
 
   return (
-    <div className="results-block" ref={resultBlock} tabIndex={-1}>
-      <div className="tabs" role="tablist" aria-label="结果平台" ref={tabsRef}>
-          {tabIndicator && <span className="tabs-indicator" aria-hidden="true" style={{ width: tabIndicator.width + 8, transform: `translateX(${tabIndicator.left - 4}px)` }} />}
-          {visibleTabs.map((tab) => {
-            const count = counts[tab.key] || 0;
-            const active = effectiveTab === tab.key;
-            return (
-              <button
-                key={tab.key}
-                role="tab"
-                aria-selected={active}
-                onClick={() => setActiveTab(tab.key)}
-                className={`tab ${active ? "active" : ""}`}
-              >
-                <span className="tab-label" data-indicator-active={active}>{tab.label}</span>
-                <span className="tab-count">{count}</span>
-              </button>
-            );
-          })}
+    <div className="results-block" ref={resultBlock} tabIndex={-1} onKeyDown={event => {
+      if (exportOpen && event.key === "Escape" && !event.defaultPrevented && !detailResult && !membershipPrompt
+          && !(event.target as Element).closest("input:not([type=checkbox]), textarea, [role=dialog], [role=group]")) {
+        exitSelection();
+      }
+    }}>
+      <div className="result-platform-row">
+        <div className="tabs" role="tablist" aria-label="结果平台" ref={tabsRef}>
+            {tabIndicator && <span className="tabs-indicator" aria-hidden="true" style={{ width: tabIndicator.width + 8, transform: `translateX(${tabIndicator.left - 4}px)` }} />}
+            {visibleTabs.map((tab) => {
+              const count = counts[tab.key] || 0;
+              const active = effectiveTab === tab.key;
+              return (
+                <button
+                  key={tab.key}
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => setActiveTab(tab.key)}
+                  className={`tab ${active ? "active" : ""}`}
+                >
+                  <span className="tab-label" data-indicator-active={active}>{tab.label}</span>
+                  <span className="tab-count">{count}</span>
+                </button>
+              );
+            })}
+        </div>
+        {renderTrackAction?.(filters, effectiveTab)}
       </div>
 
       <div className="toolbar">
@@ -338,21 +356,22 @@ export function ResultTabs({
           </button>
           {(filters.query || filterCount > 0) && <button type="button" className="text-link"
             onClick={() => setFilters({ ...DEFAULT_FILTERS })}>{t("search.filter.clear")}</button>}
-          {renderTrackAction?.(filters, effectiveTab)}
         </div>
         <div className="content-toolbar-actions">
           <div className="content-view-switch" data-view={contentView} role="group" aria-label="内容浏览方式">
             <button type="button" aria-pressed={!gridView} onClick={() => setContentView("list")}><List aria-hidden="true" />列表</button>
             <button type="button" aria-pressed={gridView} onClick={() => setContentView("grid")}><Grid2X2 aria-hidden="true" />网格</button>
           </div>
-          {askSelection && showExportTools && !exportOpen && (
-            <button type="button" className="text-link inline-flex items-center gap-1" onClick={() => setBulkMode("ai")}>
+          {askSelection && showExportTools && (
+            <button type="button" className="btn small result-ai-entry" aria-pressed={bulkMode === "ai"}
+              onClick={() => bulkMode === "ai" ? exitSelection() : setBulkMode("ai")}>
               <Sparkles size={14} aria-hidden="true" />{t("ai.selectPosts")}
             </button>
           )}
-          {showExportTools && <button type="button" className="text-link" aria-expanded={exportOpen}
-            onClick={() => { setBulkMode(exportOpen ? null : "export"); setSelected(new Set()); }}>
-            {exportOpen ? (bulkMode === "ai" || selectionToolLabel ? t("ai.closeSelection") : "收起导出") : (selectionToolLabel ?? "导出 / 复制")}
+          {showExportTools && <button type="button" className="btn small result-batch-entry" aria-expanded={bulkMode === "export"}
+            onClick={() => bulkMode === "export" ? exitSelection() : setBulkMode("export")}>
+            <ListChecks aria-hidden="true" />
+            {bulkMode === "export" ? (selectionToolLabel ? t("ai.closeSelection") : "收起导出") : (selectionToolLabel ?? (library && !savedView ? t("search.batchSave") : "导出 / 复制"))}
           </button>}
         </div>
       </div>
@@ -392,29 +411,40 @@ export function ResultTabs({
         </div>
       )}
 
+      {!filtersOpen && filters.exclude?.trim() && <button type="button" className="applied-exclusion"
+        title={t("search.removeExcluded")} onClick={() => setFilters({ ...filters, exclude: "" })}>
+        <span>{t("tracking.exclude", { words: filters.exclude })}</span><X size={13} aria-hidden="true" />
+      </button>}
+
       {/* 结果卡片 */}
-      {exportOpen && <div className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-cyber-border-subtle bg-cyber-bg-secondary p-3">
-        <div className="flex flex-wrap items-center gap-3 text-xs text-cyber-text-muted">
-          <label className="flex items-center gap-1.5"><input type="checkbox" aria-label="选择当前全部结果" checked={allSelected}
-            disabled={!selectableResults.length} onChange={() => setSelected(previous => {
-              const next = new Set(previous); for (const result of selectableResults) {
-                if (allSelected) next.delete(groupKey(result)); else next.add(groupKey(result));
-              } return next;
-            })} />{hasQuestions ? "全选普通结果（问题回答请单独选择）" : "全选当前结果"}</label>
-          {bulkMode === "ai" ? <span role="status">{t("ai.selectionCount", { count: selectedPosts.length })}</span> :
-            <span>{selectedResults.length ? `已选 ${selectedResults.length} 条` : "未勾选时导出当前全部结果"} · 导出 {rows.length} 个来源</span>}
+      {exportOpen && <div className="result-batch-panel" data-mode={bulkMode}>
+        <div className="result-selection-bar">
+          <div className="result-selection-info">
+            <label className="flex items-center gap-1.5"><input type="checkbox" aria-label="选择当前全部结果" checked={allSelected}
+              disabled={!selectableResults.length} onChange={() => setSelected(previous => {
+                const next = new Set(previous); for (const result of selectableResults) {
+                  if (allSelected) next.delete(groupKey(result)); else next.add(groupKey(result));
+                } return next;
+              })} />{hasQuestions ? "全选普通结果（问题回答请单独选择）" : "全选当前结果"}</label>
+            <span role="status">{selectedPosts.length
+              ? t("ai.selectionCount", { count: selectedPosts.length }) : t(bulkMode === "ai" ? "ai.chooseHint" : "search.batchHint")}</span>
+            {selected.size > 0 && <button className="text-link" type="button" onClick={() => setSelected(new Set())}>{t("search.clearSelected")}</button>}
+          </div>
+          {askSelection && <div className="selection-actions">
+            {bulkMode === "ai" && <>
+              {tooMany && <span role="status">{t("ai.selectionLimit", { count: MAX_AI_SELECTION })}</span>}
+              <button type="button" className="btn small" disabled={tooMany || !selectedPosts.length}
+                onClick={() => askSelection({ posts: selectedPosts, question: "" })}>{t("ai.askSelected")}</button>
+              <button type="button" className="btn small compare-action" disabled={tooMany || selectedPosts.length < 2}
+                onClick={() => askSelection({ posts: selectedPosts, question: t("ai.comparePrompt") })}>
+                <Sparkles aria-hidden="true" />{t("ai.compareSelected")}
+              </button>
+            </>}
+            {library && !savedView && <SaveSelection results={selectedResults} library={library} fetchedAt={fetchedAt} />}
+          </div>}
+          {bulkMode === "export" && <ExportActions rows={rows} keyword={savedView ? "本地收藏" : keyword} />}
+          <button type="button" className="selection-exit" aria-label={t("ai.exitSelection")} title={t("ai.exitSelection")} onClick={exitSelection}><X aria-hidden="true" /></button>
         </div>
-        {askSelection && <div className="selection-actions">
-          {tooMany && <span role="status">{t("ai.selectionLimit", { count: MAX_AI_SELECTION })}</span>}
-          <button type="button" className="btn small" disabled={tooMany || !selectedPosts.length}
-            onClick={() => askSelection({ posts: selectedPosts, question: "" })}>{t("ai.askSelected")}</button>
-          <button type="button" className="btn small" disabled={tooMany || selectedPosts.length < 2}
-            onClick={() => askSelection({ posts: selectedPosts, question: t("ai.comparePrompt") })}>
-            {t("ai.compareSelected")}
-          </button>
-          {library && !savedView && <SaveSelection results={selectedResults} library={library} fetchedAt={fetchedAt} />}
-        </div>}
-        {(bulkMode !== "ai" || selectedPosts.length > 0) && <ExportActions rows={rows} keyword={savedView ? "本地收藏" : keyword} />}
       </div>}
       <div className={gridView ? "local-content-grid" : "result-list flex flex-col"}>
         {renderedResults.map((result, index) => {
@@ -427,34 +457,36 @@ export function ResultTabs({
             ? library?.items.find((item) => membershipPrompt.keys.includes(item.key))
             : undefined;
           return (
-            <div key={key} className={`${gridView ? "local-content-card" : "result-list-item"} ${selected.has(key) ? "is-selected" : ""}`}>
-              {exportOpen && <div className="mb-1.5 flex items-center gap-2 px-1">
+            <div key={key} className={`${gridView ? "local-content-card" : "result-list-item"} ${(result.question_answers?.some(answer => selected.has(groupKey(answer))) ?? selected.has(key)) ? "is-selected" : ""}`}>
+              {exportOpen && <div className="result-picker">
                 {result.question_answers ? <details className="zhihu-answer-selection"><summary>选择回答（不默认全选）</summary>
-                  {result.question_answers.map(answer => <label key={resultKey(answer)}><input type="checkbox" aria-label={`选择 ${answer.author || "作者未提供"} 的回答`} checked={selected.has(groupKey(answer))} onChange={() => setSelected(previous => {
-                    const next = new Set(previous); const answerKey = groupKey(answer); if (next.has(answerKey)) next.delete(answerKey); else next.add(answerKey); return next;
-                  })} />{answer.author || "作者未提供"} · {answer.metrics.like_count ?? "未知"} 赞</label>)}
+                  {result.question_answers.map(answer => <label key={resultKey(answer)}><input type="checkbox" aria-label={`选择 ${answer.author || "作者未提供"} 的回答`} checked={selected.has(groupKey(answer))} onChange={() => togglePost(groupKey(answer))} />{answer.author || "作者未提供"} · {answer.metrics.like_count ?? "未知"} 赞</label>)}
                 </details> : <label className="flex min-w-0 items-center gap-1.5 text-xs text-cyber-text-muted">
-                  <input type="checkbox" aria-label={`选择 ${result.title}`} checked={selected.has(key)} onChange={() => setSelected((previous) => {
-                    const next = new Set(previous); if (next.has(key)) next.delete(key); else next.add(key); return next;
-                  })} />选择
+                  <input type="checkbox" aria-label={`选择 ${result.title}`} checked={selected.has(key)} onChange={() => togglePost(key)} />
+                  {t(selected.has(key) ? "search.picked" : "search.pick")}
                 </label>}
               </div>}
               {result.question_answers ? <ZhihuQuestionCard result={result} grid={gridView} query={filters.query || keyword}
                 onOpen={() => setDetailResult(result)} canSave={!!library} canAdd={!!renderExtraActions} /> : gridView ? <>
-                <LocalContentCard result={result} highlightQuery={filters.query || keyword} onOpen={() => setDetailResult(result)} />
+                <LocalContentCard result={result} highlightQuery={filters.query || keyword}
+                  picking={exportOpen ? selected.has(key) : undefined}
+                  onOpen={() => exportOpen ? togglePost(key) : setDetailResult(result)} />
                 <div className="content-card-actions">
                   <span className="content-card-platform" title={resultSources(result).map((source) => PLATFORM_LABELS[source.platform]).join(" / ")}>
                     {Array.from(new Set(resultSources(result).map((source) => source.platform))).map((platform) => <i key={platform} className="pd" style={{ backgroundColor: PLATFORM_COLORS[platform] }} aria-hidden="true" />)}
                     {resultSources(result).length > 1 ? `${resultSources(result).length} 个平台版本` : PLATFORM_LABELS[result.platform]}
                   </span>
-                  {url && <a href={url} target="_blank" rel="noreferrer" aria-label={`在原平台打开：${result.title || "无标题内容"}`} onClick={() => { void recordView(result); }}><ArrowUpRight aria-hidden="true" />原文</a>}
-                  {library && <>
-                    <BookmarkControl result={result} library={library} fetchedAt={fetchedAt}
-                      onToggled={(added, keys) => setMembershipPrompt(added ? { group: key, keys } : null)} />
-                    <WatchLaterControl result={result} library={library} fetchedAt={fetchedAt} />
+                  {exportOpen ? <button type="button" className="selection-inspect" aria-label={t("search.inspect", { title: result.title })}
+                    onClick={() => setDetailResult(result)}><Info aria-hidden="true" />{t("search.details")}</button> : <>
+                    {url && <a href={url} target="_blank" rel="noreferrer" aria-label={`在原平台打开：${result.title || "无标题内容"}`} onClick={() => { void recordView(result); }}><ArrowUpRight aria-hidden="true" />原文</a>}
+                    {library && <>
+                      <BookmarkControl result={result} library={library} fetchedAt={fetchedAt}
+                        onToggled={(added, keys) => setMembershipPrompt(added ? { group: key, keys } : null)} />
+                      <WatchLaterControl result={result} library={library} fetchedAt={fetchedAt} />
+                    </>}
+                    {onDeleteItem && <button type="button" aria-label="从历史中移除" title="从历史中移除" onClick={() => onDeleteItem(result)}><Trash2 aria-hidden="true" /></button>}
+                    {renderExtraActions?.(result)}
                   </>}
-                  {onDeleteItem && <button type="button" aria-label="从历史中移除" title="从历史中移除" onClick={() => onDeleteItem(result)}><Trash2 aria-hidden="true" /></button>}
-                  {renderExtraActions?.(result)}
                 </div>
               </> : <ResultCard result={result} index={index} highlightQuery={filters.query || keyword}
                 detailsExpanded={expanded.has(key)}
