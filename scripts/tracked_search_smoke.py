@@ -70,6 +70,13 @@ def main():
         page.set_default_timeout(6000)
         page.on("pageerror", lambda error: errors.append(str(error)))
 
+        def report_render_error(message):
+            if message.text.startswith("SiYe UI render failed"):
+                errors.append(message.text)
+                print(message.text, flush=True)
+
+        page.on("console", report_render_error)
+
         def button(name):
             return page.get_by_role("button", name=name, exact=True)
 
@@ -96,6 +103,14 @@ def main():
             expect(button("AI 对比两次发现")).to_be_visible()
             page.screenshot(path=OUTPUT / f"updates-{width}.png")
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), width
+            expect(page.locator(".local-content-card").first).to_be_in_viewport()
+            platform_row_count = page.locator(".search-scope .platform-choice-group").evaluate_all(
+                "groups => new Set(groups.map(group => group.getBoundingClientRect().top)).size"
+            )
+            assert platform_row_count == (2 if width == 320 else 1), width
+            assert page.locator(".result-platform-row .tabs").evaluate(
+                "el => el.scrollWidth <= el.clientWidth + 1"
+            ), width
         assert len(requests) == 1 and requests[0]["bypass_cache"] and requests[0]["platforms"] == ["douyin"]
         expect(page.get_by_label("结果内关键词")).to_have_value("骑行")
         expect(button("最新")).to_have_attribute("aria-pressed", "true")

@@ -354,6 +354,10 @@ export function ResultTabs({
             data-active={filterCount > 0} onClick={() => setFiltersOpen(!filtersOpen)}>
             <SlidersHorizontal aria-hidden="true" />{t("search.filter.toggle")}{filterCount > 0 && ` · ${filterCount}`}
           </button>
+          {!filtersOpen && filters.exclude?.trim() && <button type="button" className="applied-exclusion"
+            title={t("search.removeExcluded")} onClick={() => setFilters({ ...filters, exclude: "" })}>
+            <span>{t("tracking.exclude", { words: filters.exclude })}</span><X size={13} aria-hidden="true" />
+          </button>}
           {(filters.query || filterCount > 0) && <button type="button" className="text-link"
             onClick={() => setFilters({ ...DEFAULT_FILTERS })}>{t("search.filter.clear")}</button>}
         </div>
@@ -410,11 +414,6 @@ export function ResultTabs({
           </label>
         </div>
       )}
-
-      {!filtersOpen && filters.exclude?.trim() && <button type="button" className="applied-exclusion"
-        title={t("search.removeExcluded")} onClick={() => setFilters({ ...filters, exclude: "" })}>
-        <span>{t("tracking.exclude", { words: filters.exclude })}</span><X size={13} aria-hidden="true" />
-      </button>}
 
       {/* 结果卡片 */}
       {exportOpen && <div className="result-batch-panel" data-mode={bulkMode}>
