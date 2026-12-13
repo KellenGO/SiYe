@@ -12,7 +12,7 @@
 
 ## 代码入口
 
-- 在更新结果或首页展开追踪，点「AI 对比两次发现」，可预览并修改问题，发送后才开始读取。`webui/src/lib/trackedSearch.ts` 的 `comparisonPosts` 按保存的排序，从上次样本和本次新发现中各选最多 5 篇链接合规的原帖，两组都有资料时才显示入口。原文与评论反映读取时的内容，不代表历史版本。详情见[选中问答](ai-mode.md)。
+- 在更新结果里，或在首页「我的追踪」的「检查更新」旁直接点「AI 对比两次发现」，可预览并修改问题，发送后才开始读取。`webui/src/lib/trackedSearch.ts` 的 `comparisonPosts` 按保存的排序，从上次样本和本次新发现中各选最多 5 篇链接合规的原帖，两组都有资料时才显示入口。原文与评论反映读取时的内容，不代表历史版本。详情见[选中问答](ai-mode.md)。
 
 - `webui/src/lib/trackedSearch.ts` 的 `createTrack`、`refreshTrack`、`freshResults` 和 `readTracks` 管理样本、去重与本地存储格式。
 - `webui/src/hooks/useSearchExperience.ts` 的 `handleFullSearch` 返回已接受的任务编号。`webui/src/hooks/useSearchTracks.ts` 的 `useSearchTracks` 用任务编号与检查前的记录核对结果。

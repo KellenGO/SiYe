@@ -90,6 +90,12 @@ def main():
         assert requests == []
         button("检查更新").click()
         expect(page.locator(".track-delta")).to_contain_text("新发现 1 个来源")
+        for width in (320, 390, 1366):
+            page.set_viewport_size({"width": width, "height": 860})
+            expect(button("只看新发现")).to_be_visible()
+            expect(button("AI 对比两次发现")).to_be_visible()
+            page.screenshot(path=OUTPUT / f"updates-{width}.png")
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), width
         assert len(requests) == 1 and requests[0]["bypass_cache"] and requests[0]["platforms"] == ["douyin"]
         expect(page.get_by_label("结果内关键词")).to_have_value("骑行")
         expect(button("最新")).to_have_attribute("aria-pressed", "true")
@@ -115,6 +121,12 @@ def main():
         expect(button("最新")).to_have_attribute("aria-pressed", "true")
         assert saved() == previous and len(requests) == 1
         button("返回首页").click()
+        expect(page.locator(".track-row summary")).to_contain_text("抖音")
+        expect(button("取消追踪")).to_have_count(0)
+        button("AI 对比两次发现").click()
+        expect(preview.locator("li").last).to_contain_text("本次新发现")
+        assert saved() == previous and len(requests) == 1
+        page.go_back()
         page.locator(".track-row summary").click()
         expect(page.locator(".track-row")).to_contain_text("排除 团购")
         expect(page.locator(".track-row a")).to_have_attribute("href", "https://www.douyin.com/video/3")
@@ -129,6 +141,8 @@ def main():
         button("返回首页").click()
         button("检查更新").click()
         expect(page.locator(".track-delta")).to_contain_text("新发现 0 个来源")
+        expect(button("AI 对比两次发现")).to_have_count(0)
+        expect(button("只看新发现")).to_have_count(0)
         assert len(requests) == 3
         button("返回首页").click()
         page.locator(".track-row summary").click()

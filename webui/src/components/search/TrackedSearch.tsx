@@ -1,5 +1,5 @@
 import { useContext, useState } from "react";
-import { Check, ChevronRight, RefreshCw, ScanSearch, Sparkles, Trash2 } from "lucide-react";
+import { Check, ChevronRight, ListFilter, RefreshCw, ScanSearch, Sparkles, Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { PLATFORM_LABELS, type PlatformSlug, type SearchJobResponse } from "@/types/search";
 import { PLATFORM_SLUGS } from "@/lib/platformMeta";
@@ -16,7 +16,7 @@ function CompareChecks({ track }: { track: SearchTrack }) {
   const posts = comparisonPosts(track);
   if (!askSelection || !posts.length) return null;
   const question = t("tracking.prompt", { keyword: track.keyword });
-  return <button className="text-link" type="button" title={t("tracking.compareHint")}
+  return <button className="btn small track-compare" type="button" title={t("tracking.compareHint")}
     onClick={() => askSelection({ question, posts, comparisonPrompt: question })}>
     <Sparkles aria-hidden="true" />{t("tracking.compare")}
   </button>;
@@ -57,7 +57,7 @@ export function TrackedSearchShelf({ tracking, busy, onRefresh }: {
   return (
     <section className="track-shelf" aria-labelledby="track-heading">
       <header>
-        <h2 id="track-heading"><ScanSearch size={15} aria-hidden="true" />{t("tracking.title")}</h2>
+        <h2 id="track-heading"><ScanSearch size={17} aria-hidden="true" />{t("tracking.title")} <span>{tracking.tracks.length}</span></h2>
         <span>{t("tracking.manual")}</span>
       </header>
       {tracks.map(track => {
@@ -65,8 +65,8 @@ export function TrackedSearchShelf({ tracking, busy, onRefresh }: {
         const date = new Date(track.checkedAt).toLocaleString(i18n.language, {
           year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit",
         });
+        const platforms = track.platforms.map(p => PLATFORM_LABELS[p]).join(" / ");
         const scope = [
-          track.platforms.map(p => PLATFORM_LABELS[p]).join(" / "),
           filters.query.trim() && t("tracking.include", { words: filters.query }),
           filters.exclude?.trim() && t("tracking.exclude", { words: filters.exclude }),
           filters.contentType !== "all" && t(`search.filter.${filters.contentType}`),
@@ -82,7 +82,7 @@ export function TrackedSearchShelf({ tracking, busy, onRefresh }: {
                 <span>
                   <strong>{track.keyword}</strong>
                   {track.fresh.length > 0 && <b>{t("tracking.new", { count: track.fresh.length })}</b>}
-                  <small>{t("tracking.checked", { date })}{track.incomplete && ` · ${t("tracking.partial")}`}</small>
+                  <small>{platforms} · {t("tracking.checked", { date })}{track.incomplete && ` · ${t("tracking.partial")}`}</small>
                 </span>
               </summary>
               <p>{scope}</p>
@@ -95,14 +95,16 @@ export function TrackedSearchShelf({ tracking, busy, onRefresh }: {
                   </li>;
                 })}
               </ul>}
-              <CompareChecks track={track} />
-              <button type="button" className="text-link" onClick={() => tracking.setRemoving(track)}>
+              <button type="button" className="text-link danger-link" onClick={() => tracking.setRemoving(track)}>
                 <Trash2 aria-hidden="true" />{t("tracking.remove")}
               </button>
             </details>
-            <button className="btn small" type="button" disabled={busy} onClick={() => onRefresh(track)}>
-              <RefreshCw aria-hidden="true" />{t("tracking.refresh")}
-            </button>
+            <div className="track-controls">
+              <CompareChecks track={track} />
+              <button className="btn small" type="button" disabled={busy} onClick={() => onRefresh(track)}>
+                <RefreshCw aria-hidden="true" />{t("tracking.refresh")}
+              </button>
+            </div>
           </div>
         );
       })}
@@ -123,8 +125,9 @@ export function TrackDelta({ tracking }: { tracking: Tracking }) {
       <span role="status">{t("tracking.new", { count: track.fresh.length })}
         {track.incomplete && ` · ${t("tracking.partial")}`}</span>
       {track.fresh.length > 0 && (
-        <button type="button" className="text-link" aria-pressed={tracking.newOnly}
+        <button type="button" className="btn small" aria-pressed={tracking.newOnly}
           onClick={() => tracking.setNewOnly(!tracking.newOnly)}>
+          <ListFilter aria-hidden="true" />
           {t(tracking.newOnly ? "tracking.full" : "tracking.onlyNew")}
         </button>
       )}
