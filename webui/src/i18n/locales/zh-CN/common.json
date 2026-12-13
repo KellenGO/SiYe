@@ -138,6 +138,18 @@
     "showAll": "全部 {{count}} 条追踪",
     "storageError": "无法读写本机追踪记录，请检查浏览器存储空间和权限。"
   },
+  "reader": {
+    "browse": "连续浏览",
+    "previous": "上一条",
+    "next": "下一条",
+    "previousHint": "上一条（←）",
+    "nextHint": "下一条（→）",
+    "closeTitle": "放弃未保存的备注并关闭？",
+    "moveTitle": "放弃未保存的备注并切换内容？",
+    "discardHint": "这条备注还没有保存。取消后可以继续编辑。",
+    "discardClose": "放弃并关闭",
+    "discardMove": "放弃并切换"
+  },
   "search": {
     "cancelPick": "取消选择",
     "pickedCount": "已选 {{count}} 条",

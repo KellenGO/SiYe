@@ -184,6 +184,19 @@ def main():
                 assert drawer.evaluate("el => el.contains(document.activeElement)")
                 page.keyboard.press("Escape")
                 expect(trigger).to_be_focused()
+                trigger.press("Enter")
+                expect(drawer.locator(".reader-pager > span")).to_have_text("1 / 60")
+                page.keyboard.press("ArrowLeft")
+                expect(drawer.locator(".reader-pager > span")).to_have_text("1 / 60")
+                drawer.get_by_role("button", name="下一条", exact=True).click()
+                expect(drawer).to_contain_text("测试结果 1")
+                page.keyboard.press("ArrowRight")
+                expect(drawer).to_contain_text("测试结果 2")
+                page.keyboard.press("ArrowLeft")
+                expect(drawer.locator(".reader-pager > span")).to_have_text("2 / 60")
+                page.keyboard.press("Escape")
+                expect(page.locator(".local-content-open:visible").nth(1)).to_be_focused()
+                assert not history_writes, "Switching between info-only cards must not record views"
                 page.screenshot(path=str(ROOT / f"build/content-grid-{route}-desktop.png"))
                 page.evaluate("window.scrollTo(0, 0)")
                 button = page.get_by_role("button", name="返回顶部", include_hidden=True)
@@ -224,6 +237,24 @@ def main():
             confirm = page.get_by_role("dialog", name="清空全部 58 条观看历史？")
             confirm.get_by_role("button", name="清空历史").click()
             expect(page.get_by_role("heading", name="还没有观看历史")).to_be_visible()
+
+            # The drawer can cross a render batch without fetching another platform page.
+            job["results"] = [{**results[0], "title": f"长列表 {i}", "content_id": str(i),
+                               "url": f"https://www.xiaohongshu.com/explore/{i}"} for i in range(101)]
+            job["platforms"]["xhs"]["result_count"] = 101
+            page.goto(f"{origin}/#/search")
+            page.reload()
+            cards = page.locator(".local-content-open:visible")
+            expect(cards).to_have_count(100)
+            cards.last.click()
+            expect(drawer.locator(".reader-pager > span")).to_have_text("100 / 101")
+            drawer.get_by_role("button", name="下一条", exact=True).click()
+            expect(drawer.locator(".reader-pager > span")).to_have_text("101 / 101")
+            expect(drawer.get_by_role("button", name="下一条", exact=True)).to_be_disabled()
+            page.keyboard.press("Escape")
+            expect(cards).to_have_count(101)
+            expect(cards.last).to_be_focused()
+            expect(cards.last).to_be_in_viewport()
             assert not errors, errors
             browser.close()
     finally:

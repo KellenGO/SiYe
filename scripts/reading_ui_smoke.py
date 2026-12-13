@@ -281,7 +281,7 @@ def main():
                 assert controls.bounding_box()["y"] >= drawer.locator(".local-content-drawer-head").bounding_box()["height"]
                 drawer.evaluate("el => el.scrollTop = 500")
             page.evaluate("document.documentElement.classList.add('dark'); document.documentElement.dataset.accent = 'pine'")
-            page.screenshot(path=str(output / "mobile-dark.png"))
+            page.screenshot(path=str(output / "mobile-dark.png"), animations="disabled")
             page.keyboard.press("Escape")
             expect(drawer.get_by_role("button", name="全屏查看", exact=True)).to_be_focused()
             assert drawer.locator(".reader-body").evaluate("el => el === window.readerBody")
@@ -388,6 +388,44 @@ def main():
             expect(drawer.get_by_role("alert")).to_contain_text("视频加载失败")
             expect(drawer.get_by_text("抖音视频正文", exact=True)).to_be_visible()
             assert any(kind == "video" and header for kind, header in media_requests)
+            mode = "ok"
+            video.focus()
+            position = drawer.locator(".reader-pager > span").inner_text()
+            page.keyboard.press("ArrowLeft")
+            expect(drawer.locator(".reader-pager > span")).to_have_text(position)
+            video.evaluate("el => window.previousPlayer = el")
+            step = "下一条" if not position.startswith("5 /") else "上一条"
+            drawer.get_by_role("button", name=step, exact=True).click()
+            page.wait_for_function("window.previousPlayer.paused && !window.previousPlayer.getAttribute('src')")
+            page.keyboard.press("Escape")
+
+            # Stay in the filtered list and preserve reading preferences across items.
+            page.get_by_role("tab", name="知乎").click()
+            expect(page.locator(".result-row")).to_have_count(2)
+            first, second = page.locator(".result-reader-title").all()
+            first.click()
+            expect(drawer.locator(".reader-pager > span")).to_have_text("1 / 2")
+            expect(drawer.get_by_role("button", name="上一条")).to_be_disabled()
+            if first.inner_text() == source["title"]:
+                drawer.locator(".zhihu-answer-toggle").click()
+            expect(drawer.locator(".reader-body")).to_be_visible()
+            drawer.get_by_role("button", name="增大正文字号").click()
+            drawer.get_by_role("button", name="全屏查看").click()
+            drawer.get_by_role("button", name="展开评论").click()
+            expect(drawer.get_by_text("站内评论测试正文", exact=True)).to_be_visible()
+            drawer.evaluate("el => el.scrollTop = 500")
+            page.keyboard.press("ArrowRight")
+            expect(drawer.locator(".reader-pager > span")).to_have_text("2 / 2")
+            assert drawer.evaluate("el => el.scrollTop") == 0
+            expect(drawer.get_by_role("button", name="下一条")).to_be_disabled()
+            expect(drawer.get_by_role("button", name="退出全屏")).to_be_visible()
+            expect(drawer.locator(".reader-comments")).to_have_count(0)
+            if second.inner_text() == source["title"]:
+                drawer.locator(".zhihu-answer-toggle").click()
+            expect(drawer.locator(".reader-body")).to_have_css("font-size", "19px")
+            page.keyboard.press("Escape")
+            page.keyboard.press("Escape")
+            expect(second).to_be_focused()
             assert not errors, errors
             browser.close()
             print(json.dumps({"passed": True, "reading_requests": len(reads), "history_views": len(views), "screenshots": str(output)}, ensure_ascii=False))

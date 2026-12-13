@@ -34,7 +34,10 @@ function ReadingVideo({ detail, onPlay }: { detail: ReadingDetail; onPlay: () =>
   </div>;
 }
 
-export function ReadingBody({ source, header, actions }: { source: UnifiedSearchResult; header?: ReactNode; actions?: ReactNode }) {
+export function ReadingBody({ source, header, actions, fontSize, onFontSize }: {
+  source: UnifiedSearchResult; header?: ReactNode; actions?: ReactNode;
+  fontSize: number; onFontSize: (size: number) => void;
+}) {
   const commentsId = useId();
   const [commentsOpen, setCommentsOpen] = useState(false);
   const [commentsRequested, setCommentsRequested] = useState(false);
@@ -42,7 +45,6 @@ export function ReadingBody({ source, header, actions }: { source: UnifiedSearch
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [revision, setRevision] = useState(0);
-  const [fontSize, setFontSize] = useState(18);
   const viewed = useRef(false);
   const sourceRef = useRef(source);
   sourceRef.current = source;
@@ -76,9 +78,9 @@ export function ReadingBody({ source, header, actions }: { source: UnifiedSearch
   return <div className={`reading-layout ${commentsOpen ? "comments-open" : ""}`}>
     <div className="reader-control-bar" role="group" aria-label="阅读工具">
       <div className="reader-tools">
-        <button type="button" className="btn small" aria-label="减小正文字号" disabled={fontSize <= 16} onClick={() => setFontSize((value) => value - 1)}><Minus aria-hidden="true" /></button>
+        <button type="button" className="btn small" aria-label="减小正文字号" disabled={fontSize <= 16} onClick={() => onFontSize(fontSize - 1)}><Minus aria-hidden="true" /></button>
         <span aria-label={`正文字号 ${fontSize}`}>{fontSize}</span>
-        <button type="button" className="btn small" aria-label="增大正文字号" disabled={fontSize >= 24} onClick={() => setFontSize((value) => value + 1)}><Plus aria-hidden="true" /></button>
+        <button type="button" className="btn small" aria-label="增大正文字号" disabled={fontSize >= 24} onClick={() => onFontSize(fontSize + 1)}><Plus aria-hidden="true" /></button>
         <button type="button" className="btn small" disabled={loading} onClick={() => setRevision((value) => value + 1)} aria-label="重新读取内容"><RotateCw aria-hidden="true" /></button>
       </div>
       <button type="button" className="btn small reader-comment-toggle" aria-expanded={commentsOpen} aria-controls={commentsId}

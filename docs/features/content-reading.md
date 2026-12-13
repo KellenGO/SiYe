@@ -20,9 +20,13 @@
 | 按需评论与少量回复 | `api/services/reading.py` 的 `fetch_comments`、`ReadingService.comments`；`api/routers/reading.py` 的 `read_comments`；`webui/src/components/reading/ReadingComments.tsx` |
 | 支持范围与响应检查 | `webui/src/lib/reading.ts` |
 | 共同详情与列表入口 | `webui/src/components/favorites/LocalContentDrawer.tsx`、`webui/src/components/search/ResultCard.tsx` |
+| 上一条、下一条与跨批次定位 | `webui/src/components/search/ResultTabs.tsx` 的 `moveDetail`、`webui/src/components/favorites/LocalContentDrawer.tsx` 的 `LocalContentDrawer` 和 `DrawerPanel` |
 | 主题与窄屏阅读样式 | `webui/src/index.css` |
 
 ## 关键决定
+
+- 搜索结果、收藏与历史在同一列表有多条内容时，可点详情顶栏的「上一条」「下一条」，或按左右方向键。沿用当前平台、筛选和排序，知乎问题按一条计算，回答在问题内展开。仅浏览已加载的结果，跨过第 100 条会继续展开本地条目，不触发平台翻页。首尾不循环。AI 来源和本机搜索的单条详情不提供翻篇。
+- 翻篇保留全屏和本次阅读字号，收起评论并从新条目的开头显示。只读取实际打开的条目。未保存备注先确认是否放弃，保存中不能翻篇。输入、视频控件、弹层和带修饰键的方向键不触发切换。关闭时，翻过篇就定位到当前条目，否则焦点回到原入口。
 
 - 平台资料、浏览器会话和公开地址检查属于基础程序的共享能力，未安装或关闭 AI 扩展仍可站内阅读。
 - 研究采集可读取同账号本次运行已保留的知乎正文，不额外触发阅读请求或启动第二个浏览器；抖音研究与阅读共用匹配内容的官方页面取数。阅读入口仍按需加载，不因共享能力而自动抓取评论或启动语音识别。

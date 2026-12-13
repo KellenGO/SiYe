@@ -1,12 +1,13 @@
-import { useCallback, useEffect, useId, useRef, useState, type RefObject, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type RefObject, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { useTranslation } from "react-i18next";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
-import { ArrowUpRight, Bookmark, Coins, Heart, Maximize2, MessageCircle, Minimize2, Play, Share2, Trash2, X, type LucideIcon } from "lucide-react";
+import { ArrowUpRight, Bookmark, ChevronLeft, ChevronRight, Coins, Heart, Maximize2, MessageCircle, Minimize2, Play, Share2, Trash2, X, type LucideIcon } from "lucide-react";
 import type { PlatformSlug, UnifiedSearchResult } from "@/types/search";
 import { PLATFORM_LABELS } from "@/types/search";
 import type { BookmarkLibrary } from "@/hooks/useBookmarks";
 import { BookmarkControl, BookmarkNote, MembershipEditor, WatchLaterControl } from "@/components/search/ResultTools";
-import { orderedMetrics, resultKey, resultSources, safeContentUrl } from "@/lib/resultTools";
+import { groupKey, orderedMetrics, resultKey, resultSources, safeContentUrl } from "@/lib/resultTools";
 import { recordView } from "@/lib/historyApi";
 import { LocalContentCover, localContentType } from "./LocalContentCard";
 import { ReadingBody } from "@/components/reading/ReadingBody";
@@ -17,8 +18,9 @@ import { useZhihuAnswers } from "@/hooks/useZhihuAnswers";
 const METRIC_ICONS: Record<string, LucideIcon> = { view_count: Play, like_count: Heart, coin_count: Coins,
   comment_count: MessageCircle, collect_count: Bookmark, share_count: Share2 };
 
-export function LocalContentDrawer({ result, library, onClose, fallbackFocus, savedView = false, fetchedAt = {}, onDelete, renderExtraActions, preview }: {
+interface DrawerProps {
   result: UnifiedSearchResult;
+  navigation?: { index: number; total: number; move: (step: -1 | 1) => void; row: RefObject<HTMLDivElement> };
   preview?: ReactNode;
   library?: BookmarkLibrary;
   savedView?: boolean;
@@ -27,7 +29,58 @@ export function LocalContentDrawer({ result, library, onClose, fallbackFocus, sa
   onClose: () => void;
   renderExtraActions?: (result: UnifiedSearchResult, showLabel?: boolean) => ReactNode;
   fallbackFocus: RefObject<HTMLDivElement>;
+}
+
+export function LocalContentDrawer(props: DrawerProps) {
+  const { fallbackFocus, navigation } = props;
+  const [fullscreen, setFullscreen] = useState(false);
+  const [fontSize, setFontSize] = useState(18);
+  const [direction, setDirection] = useState<-1 | 1 | null>(null);
+  const lastRow = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    if (direction && navigation) lastRow.current = navigation.row.current;
+  }, [direction, navigation]);
+
+  // 整次阅读只锁定一次背景。翻篇后返回当前条目，没翻篇则回到打开详情的控件。
+  useLayoutEffect(() => {
+    const trigger = document.activeElement as HTMLElement | null;
+    const root = document.getElementById("root");
+    const wasInert = root?.inert ?? false;
+    const overflow = document.body.style.overflow;
+    const padding = document.body.style.paddingRight;
+    const scrollbar = window.innerWidth - document.documentElement.clientWidth;
+    const fallback = fallbackFocus.current;
+    if (root) root.inert = true;
+    document.body.style.overflow = "hidden";
+    if (scrollbar > 0) document.body.style.paddingRight = `${scrollbar}px`;
+    return () => {
+      if (root) root.inert = wasInert;
+      document.body.style.overflow = overflow;
+      document.body.style.paddingRight = padding;
+      const row = lastRow.current;
+      const current = row?.querySelector<HTMLElement>(".selection-inspect, .result-reader-title")
+        ?? row?.querySelector<HTMLElement>(".local-content-open, .details-toggle:not([aria-expanded])");
+      if (current?.isConnected && !current.closest("[hidden]")) {
+        row?.scrollIntoView({ block: "nearest" });
+        current.focus({ preventScroll: true });
+      } else {
+        (trigger?.isConnected ? trigger : fallback)?.focus({ preventScroll: true });
+      }
+    };
+  }, [fallbackFocus]);
+
+  // 按条目重建正文、评论、播放器和备注状态，保留阅读偏好。
+  return <DrawerPanel {...props} key={groupKey(props.result)} fullscreen={fullscreen}
+    onToggleFullscreen={() => setFullscreen(value => !value)} fontSize={fontSize} onFontSize={setFontSize}
+    direction={direction} onMove={step => { setDirection(step); navigation?.move(step); }} />;
+}
+
+function DrawerPanel({ result, library, onClose, savedView = false, fetchedAt = {}, onDelete, renderExtraActions,
+  preview, navigation, fullscreen, onToggleFullscreen, fontSize, onFontSize, direction, onMove }: DrawerProps & {
+  fullscreen: boolean; onToggleFullscreen: () => void; fontSize: number; onFontSize: (size: number) => void;
+  direction: -1 | 1 | null; onMove: (step: -1 | 1) => void;
 }) {
+  const { t } = useTranslation();
   const id = useId();
   const panel = useRef<HTMLDivElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
@@ -35,7 +88,6 @@ export function LocalContentDrawer({ result, library, onClose, fallbackFocus, sa
   const dirtyNotes = useRef(new Map<string, boolean>());
   const pointerStartedOutside = useRef(false);
   const escapeRequest = useRef<() => void>(() => {});
-  const [fullscreen, setFullscreen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [noteError, setNoteError] = useState("");
   const [membershipKeys, setMembershipKeys] = useState<string[] | null>(null);
@@ -47,23 +99,25 @@ export function LocalContentDrawer({ result, library, onClose, fallbackFocus, sa
   const keys = sources.map(resultKey);
   const hasReader = isQuestion || sources.some(supportsReading);
   const items = keys.map((key) => library?.items.find((item) => item.key === key)).filter((item) => item !== undefined);
-  const [confirmDiscard, setConfirmDiscard] = useState(false);
-  const requestClose = () => {
+  const [discardAction, setDiscardAction] = useState<"close" | -1 | 1 | null>(null);
+  useLayoutEffect(() => {
+    if (panel.current) panel.current.inert = discardAction !== null;
+  }, [discardAction]);
+  const canMove = (step: -1 | 1) => !!navigation && navigation.index + step >= 0 && navigation.index + step < navigation.total;
+  const requestLeave = (action: "close" | -1 | 1) => {
     if (saving) return;
+    if (action !== "close" && !canMove(action)) return;
     if ([...dirtyNotes.current.values()].some(Boolean)) {
-      // 走项目统一的居中确认框（原生 confirm 的位置与样式都不受控）。
-      setConfirmDiscard(true);
+      setDiscardAction(action);
       return;
     }
-    onClose();
+    if (action === "close") onClose();
+    else onMove(action);
   };
-  const discardAndClose = () => {
-    setConfirmDiscard(false);
-    onClose();
-  };
+  const requestClose = () => requestLeave("close");
   escapeRequest.current = () => {
     if (fullscreen) {
-      setFullscreen(false);
+      onToggleFullscreen();
       fullscreenButton.current?.focus({ preventScroll: true });
     } else requestClose();
   };
@@ -89,44 +143,36 @@ export function LocalContentDrawer({ result, library, onClose, fallbackFocus, sa
   }, []);
 
   useEffect(() => {
-    const trigger = document.activeElement as HTMLElement | null;
-    const root = document.getElementById("root");
-    const wasInert = root?.inert ?? false;
-    const overflow = document.body.style.overflow;
-    const padding = document.body.style.paddingRight;
-    const scrollbar = window.innerWidth - document.documentElement.clientWidth;
-    const fallback = fallbackFocus.current;
-    if (root) root.inert = true;
-    document.body.style.overflow = "hidden";
-    if (scrollbar > 0) document.body.style.paddingRight = `${scrollbar}px`;
-    closeButton.current?.focus({ preventScroll: true });
+    const moved = direction && panel.current?.querySelector<HTMLButtonElement>(`[data-step="${direction}"]`);
+    (moved || closeButton.current)?.focus({ preventScroll: true });
     const escapeOutsidePanel = (event: KeyboardEvent) => {
       if (event.key === "Escape" && !event.defaultPrevented && !panel.current?.contains(event.target as Node)
+        && !(event.target as Element).closest?.(".confirm-card")
         && !panel.current?.querySelector('.confirm-card, .membership-card, [aria-expanded="true"]:not(.reader-comment-toggle):not(.zhihu-answer-toggle)')) escapeRequest.current();
     };
     document.addEventListener("keydown", escapeOutsidePanel);
-    return () => {
-      document.removeEventListener("keydown", escapeOutsidePanel);
-      if (root) root.inert = wasInert;
-      document.body.style.overflow = overflow;
-      document.body.style.paddingRight = padding;
-      const target = trigger?.isConnected ? trigger : fallback;
-      target?.focus({ preventScroll: true });
-    };
-  }, [fallbackFocus]);
+    return () => document.removeEventListener("keydown", escapeOutsidePanel);
+  }, [direction]);
 
   // 取消收藏后记录已不存在；仅移出当前夹时仍允许看完详情、保存备注。
   useEffect(() => { if (savedView && !items.length) onClose(); }, [savedView, items.length, onClose]);
 
   return createPortal(<>
     <ConfirmDialog
-      open={confirmDiscard}
-      title="放弃未保存的备注并关闭？"
-      description="这个条目还有没保存的备注改动，关闭后不会保留。"
-      confirmLabel="放弃并关闭"
+      open={discardAction !== null}
+      title={t(discardAction === "close" ? "reader.closeTitle" : "reader.moveTitle")}
+      description={t("reader.discardHint")}
+      confirmLabel={t(discardAction === "close" ? "reader.discardClose" : "reader.discardMove")}
       danger
-      onConfirm={discardAndClose}
-      onCancel={() => setConfirmDiscard(false)}
+      onConfirm={() => {
+        if (discardAction === "close") onClose();
+        else if (discardAction && canMove(discardAction)) onMove(discardAction);
+        setDiscardAction(null);
+      }}
+      onCancel={() => {
+        setDiscardAction(null);
+        requestAnimationFrame(() => panel.current?.querySelector("textarea")?.focus());
+      }}
     />
   <div className="local-content-overlay"
     onPointerDown={(event) => { pointerStartedOutside.current = event.target === event.currentTarget; }}
@@ -137,6 +183,14 @@ export function LocalContentDrawer({ result, library, onClose, fallbackFocus, sa
     <div className={`local-content-drawer ${hasReader ? "with-reader" : ""} ${fullscreen ? "is-fullscreen" : ""}`} ref={panel} role="dialog" aria-modal="true" aria-labelledby={id}
       onKeyDown={(event) => {
         const confirmation = panel.current?.querySelector<HTMLElement>('.confirm-card, .membership-card[role="dialog"]');
+        if (navigation && !event.defaultPrevented && !event.nativeEvent.isComposing && !event.repeat
+          && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey
+          && (event.key === "ArrowLeft" || event.key === "ArrowRight")
+          && !(event.target as Element).closest("input, textarea, select, video, audio, [contenteditable], [role=slider], .membership-card")
+          && !panel.current?.querySelector('.membership-card, [aria-expanded="true"]:not(.reader-comment-toggle):not(.zhihu-answer-toggle)')) {
+          event.preventDefault();
+          requestLeave(event.key === "ArrowLeft" ? -1 : 1);
+        }
         if (event.key === "Escape") {
           // 嵌套确认和归属选择先处理 Escape，不能连抽屉一起退出。
           if (confirmation || panel.current?.querySelector('.membership-card, [aria-expanded="true"]:not(.reader-comment-toggle):not(.zhihu-answer-toggle)')) return;
@@ -154,11 +208,24 @@ export function LocalContentDrawer({ result, library, onClose, fallbackFocus, sa
         if (event.shiftKey && (document.activeElement === first || !scope?.contains(document.activeElement))) { event.preventDefault(); last.focus(); }
         else if (!event.shiftKey && (document.activeElement === last || !scope?.contains(document.activeElement))) { event.preventDefault(); first.focus(); }
       }}>
-      <div className="local-content-drawer-head"><h2 id={id}>{hasReader ? "内容阅读" : "内容信息"}</h2><div className="local-content-view-actions">
-        <button ref={fullscreenButton} type="button" className="btn small" aria-pressed={fullscreen} onClick={() => setFullscreen((value) => !value)}>
-          {fullscreen ? <Minimize2 aria-hidden="true" /> : <Maximize2 aria-hidden="true" />}{fullscreen ? "退出全屏" : "全屏查看"}
+      <div className="local-content-drawer-head"><h2 id={id}>{hasReader ? "内容阅读" : "内容信息"}</h2>
+      {navigation && <div className="reader-pager" role="group" aria-label={t("reader.browse")}>
+        <button type="button" data-step="-1" aria-label={t("reader.previous")} title={t("reader.previousHint")}
+          aria-keyshortcuts="ArrowLeft" aria-disabled={saving || !canMove(-1)} onClick={() => requestLeave(-1)}>
+          <ChevronLeft aria-hidden="true" /><span>{t("reader.previous")}</span>
         </button>
-        <button ref={closeButton} type="button" className="btn small" aria-label="关闭内容详情" disabled={saving} onClick={requestClose}><X aria-hidden="true" />关闭</button>
+        <span aria-live="polite" aria-atomic="true">{navigation.index + 1} / {navigation.total}</span>
+        <button type="button" data-step="1" aria-label={t("reader.next")} title={t("reader.nextHint")}
+          aria-keyshortcuts="ArrowRight" aria-disabled={saving || !canMove(1)} onClick={() => requestLeave(1)}>
+          <span>{t("reader.next")}</span><ChevronRight aria-hidden="true" />
+        </button>
+      </div>}
+      <div className="local-content-view-actions">
+        <button ref={fullscreenButton} type="button" className="btn small" aria-pressed={fullscreen} onClick={onToggleFullscreen}
+          aria-label={fullscreen ? "退出全屏" : "全屏查看"}>
+          {fullscreen ? <Minimize2 aria-hidden="true" /> : <Maximize2 aria-hidden="true" />}<span>{fullscreen ? "退出全屏" : "全屏查看"}</span>
+        </button>
+        <button ref={closeButton} type="button" className="btn small" aria-label="关闭内容详情" disabled={saving} onClick={requestClose}><X aria-hidden="true" /><span>关闭</span></button>
       </div></div>
       <div className="local-content-drawer-body">
         {preview}
@@ -228,7 +295,7 @@ export function LocalContentDrawer({ result, library, onClose, fallbackFocus, sa
               const next = new Set(previous); if (next.has(source.content_id)) next.delete(source.content_id); else next.add(source.content_id); return next;
             })}>{expandedAnswers.has(source.content_id) ? "收起回答" : `阅读 ${source.author || "此作者"} 的回答`}</button>}
             {isQuestion && !expandedAnswers.has(source.content_id) ? <>{header}<p className="local-content-snippet">{source.snippet || "暂无摘要"}</p>{actions}</>
-              : supportsReading(source) ? <ReadingBody key={`${source.platform}:${source.content_type}:${source.content_id}:${source.url}`} source={source} header={header} actions={actions} />
+              : supportsReading(source) ? <ReadingBody key={`${source.platform}:${source.content_type}:${source.content_id}:${source.url}`} source={source} header={header} actions={actions} fontSize={fontSize} onFontSize={onFontSize} />
               : <>{header}<h4>简介</h4><p className="local-content-snippet">{source.snippet || "暂无简介"}</p>{actions}</>}
           </section>;
         })}

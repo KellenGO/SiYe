@@ -138,6 +138,18 @@
     "showAll": "All {{count}} tracked searches",
     "storageError": "Can't read or save tracked searches. Check browser permissions and storage space."
   },
+  "reader": {
+    "browse": "Browse results",
+    "previous": "Previous item",
+    "next": "Next item",
+    "previousHint": "Previous item (←)",
+    "nextHint": "Next item (→)",
+    "closeTitle": "Discard unsaved notes and close?",
+    "moveTitle": "Discard unsaved notes and switch items?",
+    "discardHint": "Cancel to keep editing your notes.",
+    "discardClose": "Discard and close",
+    "discardMove": "Discard and switch"
+  },
   "search": {
     "cancelPick": "Cancel selection",
     "pickedCount": "{{count}} selected",

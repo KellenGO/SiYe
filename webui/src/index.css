@@ -1567,6 +1567,29 @@ html.dark .home .search-submit { color: var(--siye-bg); }
 .local-content-drawer-head h2 { margin: 0; font-size: 16px; font-weight: 650; }
 .local-content-drawer-head .btn { min-height: 44px; }
 .local-content-view-actions { display: flex; flex-shrink: 0; gap: 8px; }
+.reader-pager { display: inline-flex; align-items: center; gap: 3px; }
+.reader-pager button { min-width: 42px; height: 44px; display: inline-flex; justify-content: center; align-items: center; gap: 4px; color: var(--siye-ink); border-radius: 9px; font-size: 13px; }
+.reader-pager button span { display: none; }
+.reader-pager button[aria-disabled="true"] { opacity: .32; cursor: default; }
+.reader-pager button[aria-disabled="false"]:hover { color: var(--siye-brand-ink); background: var(--siye-brand-soft); }
+.reader-pager svg { width: 18px; height: 18px; }
+.reader-pager > span { min-width: 5ch; text-align: center; font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--siye-secondary); }
+@media (min-width: 740px) {
+  .local-content-drawer:is(.with-reader, .is-fullscreen) .local-content-drawer-head:has(.reader-pager) { display: grid; grid-template-columns: 1fr auto 1fr; }
+  .local-content-drawer:is(.with-reader, .is-fullscreen) .local-content-view-actions { justify-self: end; }
+  .local-content-drawer:is(.with-reader, .is-fullscreen) .reader-pager button { padding-inline: 10px; }
+  .local-content-drawer:is(.with-reader, .is-fullscreen) .reader-pager button span { display: inline; white-space: nowrap; }
+}
+@media (max-width: 580px) {
+  .local-content-drawer-head:has(.reader-pager) { gap: 4px; padding-inline: 10px; }
+  .local-content-drawer-head:has(.reader-pager) .btn { width: 42px; padding: 0; }
+  .local-content-drawer-head:has(.reader-pager) .btn span { display: none; }
+  .local-content-drawer-head:has(.reader-pager) .local-content-view-actions { gap: 4px; }
+  .local-content-drawer-head:has(.reader-pager) h2 { font-size: 14px; }
+}
+@media (max-width: 379px) {
+  .local-content-drawer-head:has(.reader-pager) h2 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}
 .local-content-drawer-body { padding: 24px; padding-bottom: max(24px, env(safe-area-inset-bottom)); }
 .local-content-detail + .local-content-detail { margin-top: 28px; padding-top: 28px; border-top: 1px solid var(--siye-line); }
 .local-content-detail h3 { margin: 10px 0; font-size: 20px; line-height: 1.5; font-weight: 650; overflow-wrap: anywhere; }

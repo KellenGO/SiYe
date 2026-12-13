@@ -289,6 +289,18 @@ export function ResultTabs({
   }, [pageSize, jobId, effectiveTab, filters, keyword, selectionResetKey]);
   const renderedResults = pageSize ? filteredResults.slice(0, Math.max(shown, pageSize)) : filteredResults;
   const hiddenCount = pageSize ? filteredResults.length - renderedResults.length : 0;
+  const detailIndex = useMemo(() => {
+    if (!detailResult) return -1;
+    const key = groupKey(detailResult);
+    return filteredResults.findIndex(item => groupKey(item) === key);
+  }, [detailResult, filteredResults]);
+  const detailRow = useRef<HTMLDivElement>(null);
+  const moveDetail = (step: -1 | 1) => {
+    const next = detailIndex + step;
+    if (detailIndex < 0 || !filteredResults[next]) return;
+    if (pageSize && next >= renderedResults.length) setShown(renderedResults.length + pageSize);
+    setDetailResult(filteredResults[next]);
+  };
 
   const selectedResults = useMemo(() => selected.size
     ? filteredResults.flatMap(result => result.question_answers ?? [result]).filter(result => selected.has(groupKey(result)))
@@ -477,7 +489,7 @@ export function ResultTabs({
             ? library?.items.find((item) => membershipPrompt.keys.includes(item.key))
             : undefined;
           return (
-            <div key={key} className={`${gridView ? "local-content-card" : "result-list-item"} ${(result.question_answers?.some(answer => selected.has(groupKey(answer))) ?? selected.has(key)) ? "is-selected" : ""}`}>
+            <div key={key} ref={index === detailIndex ? detailRow : undefined} className={`${gridView ? "local-content-card" : "result-list-item"} ${(result.question_answers?.some(answer => selected.has(groupKey(answer))) ?? selected.has(key)) ? "is-selected" : ""}`}>
               {selecting && (gridView || result.question_answers) && <div className="result-picker">
                 {result.question_answers ? <details className="zhihu-answer-selection"><summary>选择回答（不默认全选）</summary>
                   {result.question_answers.map(answer => <label key={resultKey(answer)}><input type="checkbox" aria-label={`选择 ${answer.author || "作者未提供"} 的回答`} checked={selected.has(groupKey(answer))} onChange={() => togglePost(groupKey(answer))} />{answer.author || "作者未提供"} · {answer.metrics.like_count ?? "未知"} 赞</label>)}
@@ -540,6 +552,8 @@ export function ResultTabs({
 
       {active && currentDetail && <LocalContentDrawer
         result={currentDetail}
+        navigation={detailIndex >= 0 && filteredResults.length > 1
+          ? { index: detailIndex, total: filteredResults.length, move: moveDetail, row: detailRow } : undefined}
         library={library} savedView={savedView} fetchedAt={fetchedAt}
         renderExtraActions={renderExtraActions}
         onDelete={onDeleteItem ? () => { onDeleteItem(currentDetail); setDetailResult(null); } : undefined}
