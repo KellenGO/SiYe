@@ -778,9 +778,10 @@ async def test_cancel_queued_platform_run_leaves_lock_available(tmp_path):
     async with svc._platform_io_lock:
         queued = await svc.start_ask("排队后取消", ["xhs"])
         await asyncio.wait_for(planned.wait(), 2)
+        # Keep the search queued until cancellation completes, regardless of task scheduling.
+        assert await asyncio.wait_for(svc.cancel_run(queued["run_id"]), 2)
         assert searches == []
 
-    await asyncio.wait_for(svc.cancel_run(queued["run_id"]), 2)
     assert svc.get_run(queued["run_id"])["status"] == "cancelled"
     assert not svc._platform_io_lock.locked()
     next_run = await svc.start_ask("后续检索", ["xhs"])
