@@ -6,7 +6,8 @@ import {
   resolveActiveTab,
   sortResults,
 } from "@/lib/searchExperience";
-import { ArrowUpRight, Grid2X2, Info, List, ListChecks, SlidersHorizontal, Sparkles, Trash2, X } from "lucide-react";
+import { ArrowUpRight, Grid2X2, Info, List, ListChecks, SearchX, SlidersHorizontal, Sparkles, Trash2, X } from "lucide-react";
+import { activeFilterKeys, suggestFilterChanges, withoutFilter } from "@/lib/filterRecovery";
 import { SelectionContext } from "@/components/ai/SelectionContext";
 import { MAX_AI_SELECTION, selectionPosts } from "@/lib/aiSelection";
 import { useTranslation } from "react-i18next";
@@ -128,8 +129,20 @@ export function ResultTabs({
   const [activeTab, setActiveTab] = useState<TabKey>("all");
   const [filters, setFilters] = useState<ResultFilters>({ ...DEFAULT_FILTERS });
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const filterCount = [filters.days, filters.contentType !== "all", filters.discussion,
-    filters.annotated, filters.revisited, filters.exclude?.trim()].filter(Boolean).length;
+  const filterInput = useRef<HTMLInputElement>(null);
+  const filterToggle = useRef<HTMLButtonElement>(null);
+  const chips = activeFilterKeys(filters).filter(key => key !== "query");
+  const showChips = !filtersOpen && chips.length > 0;
+  const clearFilters = <button type="button" className="text-link"
+    onClick={() => { setFilters({ ...DEFAULT_FILTERS }); filterInput.current?.focus(); }}>{t("search.filter.clear")}</button>;
+  const chipLabels = {
+    exclude: t("tracking.exclude", { words: filters.exclude }),
+    days: t("search.filter.days", { count: filters.days }),
+    contentType: t(`search.filter.${filters.contentType}`),
+    discussion: t("search.filter.comments"),
+    annotated: t("search.filter.notes"),
+    revisited: t("search.filter.again"),
+  };
   const previousKeyword = useRef(keyword);
   useEffect(() => {
     if (viewScope === "search" && previousKeyword.current !== keyword) {
@@ -263,6 +276,10 @@ export function ResultTabs({
     [viewScope, rankedResults]);
 
   const counts = filtered.counts;
+  const suggestions = useMemo(() => {
+    if (!active || filteredResults.length || !results.length || overall === "running") return [];
+    return suggestFilterChanges(results, filters, effectiveTab, nowMs, filterMetadata, viewScope === "search", counts.all);
+  }, [active, filteredResults.length, results, overall, filters, effectiveTab, nowMs, filterMetadata, viewScope, counts.all]);
 
   // 一次只渲染前 N 条：收藏攒到几百上千条时，一次性铺完会卡。其余点「显示更多」逐步展开，
   // 勾选/导出仍然作用于筛选后的全部结果（不只是已渲染的那些）。
@@ -349,19 +366,14 @@ export function ResultTabs({
               ))}
             </div>
           )}
-          <input aria-label={t("search.filter.keyword")} className="field filter-input" maxLength={200}
+          <input ref={filterInput} aria-label={t("search.filter.keyword")} className="field filter-input" maxLength={200}
             placeholder={t(savedView ? "search.filter.saved" : history ? "search.filter.history" : "search.filter.results")}
             value={filters.query} onChange={(event) => setFilters({ ...filters, query: event.target.value })} />
-          <button type="button" className="btn small result-filter-toggle" aria-expanded={filtersOpen}
-            data-active={filterCount > 0} onClick={() => setFiltersOpen(!filtersOpen)}>
-            <SlidersHorizontal aria-hidden="true" />{t("search.filter.toggle")}{filterCount > 0 && ` · ${filterCount}`}
+          <button ref={filterToggle} type="button" className="btn small result-filter-toggle" aria-expanded={filtersOpen}
+            data-active={chips.length > 0} onClick={() => setFiltersOpen(!filtersOpen)}>
+            <SlidersHorizontal aria-hidden="true" />{t("search.filter.toggle")}{chips.length > 0 && ` · ${chips.length}`}
           </button>
-          {!filtersOpen && filters.exclude?.trim() && <button type="button" className="applied-exclusion"
-            title={t("search.removeExcluded")} onClick={() => setFilters({ ...filters, exclude: "" })}>
-            <span>{t("tracking.exclude", { words: filters.exclude })}</span><X size={13} aria-hidden="true" />
-          </button>}
-          {(filters.query || filterCount > 0) && <button type="button" className="text-link"
-            onClick={() => setFilters({ ...DEFAULT_FILTERS })}>{t("search.filter.clear")}</button>}
+          {!showChips && (filters.query || chips.length > 0) && clearFilters}
         </div>
         <div className="content-toolbar-actions">
           <div className="content-view-switch" data-view={contentView} role="group" aria-label="内容浏览方式">
@@ -376,6 +388,18 @@ export function ResultTabs({
         </div>
       </div>
 
+      {showChips && (
+        <div className="applied-filters" role="group" aria-label={t("search.filter.applied")}>
+          {chips.map(key => (
+            <button type="button" key={key} className="filter-chip" title={key === "exclude" ? t("search.removeExcluded") : chipLabels[key]}
+              aria-label={t("search.filter.remove", { label: chipLabels[key] })}
+              onClick={() => { setFilters(withoutFilter(filters, key)); filterToggle.current?.focus({ preventScroll: true }); }}>
+              <span>{chipLabels[key]}</span><X size={13} aria-hidden="true" />
+            </button>
+          ))}
+          {clearFilters}
+        </div>
+      )}
       {filtersOpen && (
         <div className="result-filters">
           <div role="group" aria-label={t("search.filter.kind")}>
@@ -528,9 +552,26 @@ export function ResultTabs({
         </div>
       )}
 
-      {filteredResults.length === 0 && (
+      {suggestions.length > 0 ? (
+        <div className="result-recovery">
+          <SearchX aria-hidden="true" />
+          <h3 role="status">{t(effectiveTab === "all" ? "search.filter.noMatch" : "search.filter.noMatchHere",
+            { platform: effectiveTab === "all" ? "" : PLATFORM_LABELS[effectiveTab] })}</h3>
+          <div className="button-row">
+            {suggestions.map(option => <button className="btn" key={option.key} type="button"
+              onClick={() => {
+                setActiveTab(option.tab);
+                setFilters(option.filters);
+                filterInput.current?.focus();
+              }}>
+              {t(`search.filter.relax.${option.key}`)}
+              <span>{t("search.filter.hits", { count: option.count })}</span>
+            </button>)}
+          </div>
+        </div>
+      ) : filteredResults.length === 0 && (
         <p className="text-center py-10 text-sm text-cyber-text-muted">
-          {overall === "running" && !savedView ? "正在搜索中…" : savedView && !results.length ? emptyMessage ?? "还没有收藏。在搜索结果上点击“收藏”，就能在这里查看。" : "没有符合条件的结果，可清除筛选或切换平台。"}
+          {overall === "running" && !savedView ? t("search.searching") : savedView && !results.length ? emptyMessage ?? t("search.filter.emptySaved") : t("search.filter.empty")}
         </p>
       )}
     </div>

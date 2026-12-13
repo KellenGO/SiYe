@@ -23,6 +23,7 @@
 | 跨平台收藏同步（分页导入、轻量更新） | [features/remote-favorites-sync.md](features/remote-favorites-sync.md) | `api/services/remote_favorites_store.py`、`api/services/favorites_job_manager.py`、`aggregate_search/favorites_sync.py` |
 | 搜索体验（排序 / 去重 / 渐进展示 / 冷却） | [features/search-experience.md](features/search-experience.md) | `webui/src/lib/searchExperience.ts`、`webui/src/lib/platformMeta.ts`、`api/services/result_cache.py` |
 | 搜索、收藏和历史筛选的排除词 | [features/search-experience.md](features/search-experience.md) | `webui/src/lib/resultTools.ts`、`webui/src/components/search/ResultTabs.tsx` |
+| 逐项撤销筛选、按可找回条数放宽条件 | [features/search-experience.md](features/search-experience.md) | `webui/src/lib/filterRecovery.ts`、`webui/src/components/search/ResultTabs.tsx` |
 | 保存搜索条件、手动检查与查看新发现 | [features/tracked-search.md](features/tracked-search.md) | `webui/src/lib/trackedSearch.ts`、`webui/src/hooks/useSearchTracks.ts`、`webui/src/components/search/TrackedSearch.tsx` |
 | 搜索、收藏与历史的本地筛选（类型、时间、讨论、备注与重复浏览） | [features/search-experience.md](features/search-experience.md)、[收藏](features/favorites-library.md)、[历史](features/watch-history.md) | `webui/src/components/search/ResultTabs.tsx`、`webui/src/lib/resultTools.ts` |
 | 环境自检（`/api/health` 与 Platform Doctor） | [features/environment-health.md](features/environment-health.md) | `api/services/environment_health.py`、`webui/src/components/search/PlatformStatus.tsx` |

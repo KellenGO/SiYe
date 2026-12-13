@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import { DEFAULT_FILTERS, filterResultGroups } from "../src/lib/resultTools.js";
+import { suggestFilterChanges } from "../src/lib/filterRecovery.js";
 import type { UnifiedSearchResult } from "../src/types/search.js";
 
 function result(platform: UnifiedSearchResult["platform"], contentId: string): UnifiedSearchResult {
@@ -32,6 +33,40 @@ test("result tabs keep duplicate remote identities out of every platform view", 
     filterResultGroups(rows, filters, Date.now(), "xhs").map((item) => `${item.platform}|${item.content_id}`),
     ["xhs|note-1"]
   );
+});
+
+test("empty platform suggests keeping the query and filters across all platforms", () => {
+  const filters = { ...DEFAULT_FILTERS, query: "徒步", exclude: "广告" };
+  const rows = [result("bilibili", "徒步")];
+  assert.deepEqual(suggestFilterChanges(rows, filters, "xhs", 0, undefined, true, 1),
+    [{ key: "platform", count: 1, filters, tab: "all" }]);
+});
+
+test("empty list offers only working single-filter changes and counts grouped questions once", () => {
+  const answers = ["21", "22"].map(id => ({ ...result("zhihu", id), title: "徒步", content_type: "answer",
+    url: `https://www.zhihu.com/question/42/answer/${id}` }));
+  const filters = { ...DEFAULT_FILTERS, query: "徒步", exclude: "徒步" };
+  const choices = suggestFilterChanges(answers, filters, "zhihu", 0, undefined, true, 0);
+  assert.deepEqual(choices.map(({ key, count }) => [key, count]), [["exclude", 1]]);
+  assert.equal(choices[0].filters.query, "徒步");
+  assert.equal(choices[0].tab, "zhihu");
+  assert.equal(suggestFilterChanges(answers, filters, "all", 0, undefined, false, 0)[0].count, 2);
+});
+
+test("filter suggestions respect saved notes, revisit counts and platform fallback", () => {
+  const rows = [result("xhs", "one"), result("bilibili", "two")];
+  const meta = new Map([["xhs|one", { note: "徒步", viewCount: 3 }]]);
+  const filters = { ...DEFAULT_FILTERS, query: "徒步", annotated: true, discussion: true };
+  const [match] = suggestFilterChanges(rows, filters, "xhs", 0, meta, false, 0);
+  assert.equal(match.key, "discussion");
+  assert.equal(match.count, 1);
+  assert.equal(match.filters.annotated, true);
+  const revisit = { ...DEFAULT_FILTERS, query: "two", revisited: true };
+  const choices = suggestFilterChanges(rows, revisit, "all", 0, meta, false, 0);
+  assert.deepEqual(choices.map(choice => choice.key), ["revisited", "query"]);
+  assert.equal(suggestFilterChanges(rows, filters, "bilibili", 0, meta, false, 0)[0].key, "reset");
+  assert.equal(suggestFilterChanges(rows, filters, "douyin", 0, meta, false, 0)[0].key, "resetAll");
+  assert.deepEqual(suggestFilterChanges([], filters, "all", 0, meta, false, 0), []);
 });
 
 test("exclude any word on the same version, alone or with all positive words", () => {
