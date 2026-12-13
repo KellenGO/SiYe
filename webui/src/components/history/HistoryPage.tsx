@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { ResultTabs } from "@/components/search/ResultTabs";
 import { useHistory } from "@/hooks/useHistory";
+import { useBookmarks } from "@/hooks/useBookmarks";
 import { PLATFORM_SLUGS } from "@/lib/platformMeta";
 import { resultKey } from "@/lib/resultTools";
 
@@ -11,6 +12,7 @@ const PLATFORMS = PLATFORM_SLUGS;
 
 export function HistoryPage() {
   const history = useHistory();
+  const library = useBookmarks();
   const [busy, setBusy] = useState(false);
 
   const results = history.views.map((view) => view.result);
@@ -92,6 +94,7 @@ export function HistoryPage() {
       ) : results.length ? (
         <ResultTabs
           viewScope="history"
+          selectionLibrary={library}
           historyViews={history.views}
           results={results}
           overall="completed"

@@ -42,7 +42,6 @@ def main():
         app = FastAPI()
         app.include_router(library_router)
         app.dependency_overrides[get_library_store] = lambda: store
-        client = TestClient(app)
         results = [
             {"platform": "xhs", "content_id": "a", "title": "图文收藏测试", "url": "https://www.xiaohongshu.com/explore/a", "cover_url": "https://covers.siye.invalid/a.svg"},
             {"platform": "bilibili", "content_id": "b", "title": "视频收藏测试", "url": "https://www.bilibili.com/video/BVtest", "content_type": "video"},
@@ -52,6 +51,7 @@ def main():
         server = ThreadingHTTPServer(("127.0.0.1", 0), partial(QuietHandler, directory=str(args.web_root.resolve())))
         threading.Thread(target=server.serve_forever, daemon=True).start()
         origin = f"http://127.0.0.1:{server.server_port}"
+        client = TestClient(app, base_url=origin)
         errors = []
         writes = []
         failures = {"note": False, "sync": True, "cancel": True, "verified": False}
@@ -123,6 +123,7 @@ def main():
                 page.on("pageerror", lambda error: errors.append(str(error)))
                 page.goto(origin + "/#/favorites/local")
                 page.get_by_role("button", name="迁移到本机收藏库", exact=True).click()
+                expect(page.get_by_role("button", name="迁移到本机收藏库", exact=True)).to_have_count(0)
                 assert store.stats()["total"] == 2
                 expect(page.locator(".library-side")).to_have_count(0)
                 expect(page.get_by_role("button", name="列表", exact=True)).to_have_count(0)
@@ -139,11 +140,13 @@ def main():
                 page.get_by_role("button", name="创建", exact=True).click()
                 expect(page.locator(".local-folder-open").filter(has_text="跨平台学习")).to_be_visible()
                 page.locator('[data-local-folder="all"]').click()
-                page.get_by_role("button", name="批量管理", exact=True).click()
+                page.get_by_role("button", name="选择", exact=True).click()
                 page.get_by_role("checkbox", name="选择当前全部结果").check()
+                page.get_by_role("button", name="整理", exact=True).click()
                 page.get_by_label("加入收藏夹", exact=True).select_option(label="跨平台学习")
                 expect(page.get_by_role("checkbox", name="选择当前全部结果")).not_to_be_checked()
                 assert store.list_collections()[0]["item_count"] == 2
+                page.get_by_role("button", name="取消选择", exact=True).click()
                 page.get_by_role("button", name="查看内容信息：图文收藏测试", exact=True).click()
                 drawer = page.get_by_role("dialog", name="内容信息", exact=True)
                 drawer.get_by_role("button", name="编辑备注 图文收藏测试", exact=True).click()
@@ -217,13 +220,13 @@ def main():
                 drawer.get_by_role("button", name="编辑备注 图文收藏测试", exact=True).click()
                 note_field = drawer.get_by_role("textbox", name="备注 图文收藏测试", exact=True)
                 note_field.fill("抽屉未保存的备注")
-                page.once("dialog", lambda dialog: dialog.dismiss())
                 page.mouse.click(30, 300)
+                page.get_by_role("dialog", name="放弃未保存的备注并关闭？").get_by_role("button", name="取消", exact=True).click()
                 expect(drawer).to_be_visible()
                 expect(note_field).to_have_value("抽屉未保存的备注")
                 failures["note"] = True
                 drawer.get_by_role("button", name="保存备注", exact=True).click()
-                expect(drawer.get_by_role("alert")).to_contain_text("备注未保存，请重试")
+                expect(drawer.get_by_role("alert")).to_contain_text("相关数据已暂存，稍后会自动重试。")
                 expect(note_field).to_have_value("抽屉未保存的备注")
                 failures["note"] = False
                 note_field.fill("新的学习备注")
@@ -274,11 +277,13 @@ def main():
                 page.get_by_role("textbox", name="结果内关键词").fill("视频")
                 expect(page.locator(".local-content-card")).to_have_count(1)
                 page.get_by_role("textbox", name="结果内关键词").fill("")
-                page.get_by_role("button", name="批量管理", exact=True).click()
+                page.get_by_role("button", name="选择", exact=True).click()
                 page.get_by_role("checkbox", name="选择当前全部结果").check()
+                page.get_by_role("button", name="导出", exact=True).click()
                 expect(page.get_by_role("button", name="导出 CSV", exact=True)).to_be_enabled()
+                page.get_by_role("button", name="整理", exact=True).click()
                 expect(page.get_by_label("加入收藏夹", exact=True)).to_be_visible()
-                page.get_by_role("button", name="收起", exact=True).click()
+                page.get_by_role("button", name="取消选择", exact=True).click()
                 page.screenshot(path=str(ROOT / "build" / "review-local-content-grid.png"), full_page=True)
                 more = page.get_by_role("button", name="更多操作：跨平台学习")
                 expect(more).to_be_visible()
@@ -489,17 +494,18 @@ def main():
                 expect(page.locator(".library-batch-bar")).to_contain_text("已显示 200 / 500 条")
                 expect(page.locator(".library-side")).to_have_count(0)
                 page.screenshot(path=str(ROOT / "build/content-list-local-desktop.png"))
-                page.get_by_role("button", name="批量管理", exact=True).click()
+                page.get_by_role("button", name="选择", exact=True).click()
                 page.get_by_role("checkbox", name="选择当前全部结果", exact=True).check()
                 page.get_by_role("button", name="网格", exact=True).click()
                 expect(page.get_by_role("checkbox", name="选择当前全部结果", exact=True)).to_be_checked()
                 expect(page.locator(".local-content-card")).to_have_count(200)
                 page.get_by_role("button", name="列表", exact=True).click()
                 with page.expect_download() as exported:
+                    page.get_by_role("button", name="导出", exact=True).click()
                     page.get_by_role("button", name="导出 CSV", exact=True).click()
                 csv_text = Path(exported.value.path()).read_text(encoding="utf-8-sig")
                 assert all(f"边界收藏 {index:03d}" in csv_text for index in range(500)), "grid export omitted undisplayed results"
-                page.get_by_role("button", name="收起", exact=True).click()
+                page.get_by_role("button", name="取消选择", exact=True).click()
                 page.get_by_role("button", name="网格", exact=True).click()
                 page.get_by_role("textbox", name="结果内关键词").fill("边界收藏 00")
                 recovered_cover = page.get_by_role("button", name="查看内容信息：边界收藏 000", exact=True).locator("img")

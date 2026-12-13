@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { Bookmark as BookmarkIcon, Check, Clock3, Copy, Download, FolderCog } from "lucide-react";
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { Bookmark as BookmarkIcon, Check, ChevronDown, Clock3, Copy, Download, FolderCog } from "lucide-react";
 import { toast } from "sonner";
 import { useTranslation } from "react-i18next";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -44,7 +44,40 @@ export function SaveSelection({ results, library, fetchedAt }: {
   </button>;
 }
 
+export function SelectionMenu({ label, disabled, children }: {
+  label: ReactNode;
+  disabled: boolean;
+  children: ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const close = () => {
+    setOpen(false);
+    trigger.current?.focus({ preventScroll: true });
+  };
+  return (
+    <div className="selection-menu"
+      onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false); }}
+      onKeyDown={event => {
+        if (open && event.key === "Escape") {
+          event.preventDefault();
+          close();
+        }
+      }}>
+      <button ref={trigger} type="button" className="btn small" disabled={disabled}
+        aria-expanded={open && !disabled} onClick={() => setOpen(!open)}>
+        {label}<ChevronDown aria-hidden="true" />
+      </button>
+      {open && !disabled && <div className="selection-menu-options"
+        onChange={close} onClick={event => { if ((event.target as Element).closest("button")) close(); }}>
+        {children}
+      </div>}
+    </div>
+  );
+}
+
 export function ExportActions({ rows, keyword }: { rows: ExportRow[]; keyword: string }) {
+  const { t } = useTranslation();
   const download = (format: "csv" | "md") => {
     try {
       const contents = format === "csv" ? resultsCsv(rows) : resultsMarkdown(rows);
@@ -71,11 +104,11 @@ export function ExportActions({ rows, keyword }: { rows: ExportRow[]; keyword: s
     } catch { toast.error("复制失败，请允许浏览器访问剪贴板，或使用导出功能。"); }
   };
   return (
-    <div className="flex flex-wrap items-center gap-2">
-      <button type="button" className={TOOL_BUTTON} disabled={!rows.length} onClick={() => download("csv")}><Download className="w-3.5 h-3.5" />导出 CSV</button>
-      <button type="button" className={TOOL_BUTTON} disabled={!rows.length} onClick={() => download("md")}>导出 Markdown</button>
-      <button type="button" className={TOOL_BUTTON} disabled={!rows.length} onClick={() => void copy()}><Copy className="w-3.5 h-3.5" />复制链接</button>
-    </div>
+    <SelectionMenu label={<><Download aria-hidden="true" />{t("search.exportPicked")}</>} disabled={!rows.length}>
+      <button type="button" onClick={() => download("csv")}>{t("search.csv")}</button>
+      <button type="button" onClick={() => download("md")}>{t("search.markdown")}</button>
+      <button type="button" onClick={() => void copy()}><Copy aria-hidden="true" />{t("search.copyLinks")}</button>
+    </SelectionMenu>
   );
 }
 

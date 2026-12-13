@@ -12,6 +12,7 @@ interface ResultCardProps {
   result: UnifiedSearchResult;
   index?: number | string;
   openInDrawer?: boolean;
+  selection?: { checked: boolean; toggle: () => void };
   expandedContent?: ReactNode;
   highlightQuery?: string;
   renderBookmark?: (result: UnifiedSearchResult) => ReactNode;
@@ -48,7 +49,7 @@ function SourceLine({ source, query, onOpen }: { source: GroupedSource; query: s
   return url ? <a href={url} target="_blank" rel="noreferrer" onClick={onOpen}>{row}</a> : row;
 }
 
-function ResultCardView({ result, index = 0, openInDrawer, expandedContent, highlightQuery = "", renderBookmark, onDelete, onOpenDetails, detailsExpanded, onExpandedChange }: ResultCardProps) {
+function ResultCardView({ result, index = 0, openInDrawer, selection, expandedContent, highlightQuery = "", renderBookmark, onDelete, onOpenDetails, detailsExpanded, onExpandedChange }: ResultCardProps) {
   const [contentClipped, setContentClipped] = useState(false);
   const titleRef = useRef<HTMLHeadingElement>(null);
   const descriptionRef = useRef<HTMLParagraphElement>(null);
@@ -80,12 +81,19 @@ function ResultCardView({ result, index = 0, openInDrawer, expandedContent, high
     result.metrics_status, metrics.length]);
 
   return (
-    <article className="result-row">
-      <span className="result-number">{typeof index === "string" ? index : String(index + 1).padStart(2, "0")}</span>
-      <div className="result-cover">{readsHere ? <button type="button" className="result-reader-cover" aria-label={`站内阅读：${result.title}`} onClick={onOpenDetails}><LocalContentCover result={result} /></button> : <LocalContentCover result={result} />}</div>
+    <article className="result-row" onClick={selection ? event => {
+      if ((event.target as Element).closest("a, button, label, input") || window.getSelection()?.toString()) return;
+      selection.toggle();
+    } : undefined}>
+      {selection ? (
+        <label className="result-row-check">
+          <input type="checkbox" aria-label={`选择 ${result.title}`} checked={selection.checked} onChange={selection.toggle} />
+        </label>
+      ) : <span className="result-number">{typeof index === "string" ? index : String(index + 1).padStart(2, "0")}</span>}
+      <div className="result-cover">{readsHere && !selection ? <button type="button" className="result-reader-cover" aria-label={`站内阅读：${result.title}`} onClick={onOpenDetails}><LocalContentCover result={result} /></button> : <LocalContentCover result={result} />}</div>
       <div className="result-content">
         <div className={`result-preview ${detailsExpanded ? "is-expanded" : ""}`}>
-          <h2 ref={titleRef}>{readsHere ? <button type="button" className="result-title result-reader-title" onClick={onOpenDetails}>{title}</button> : url ? <a className="result-title" href={url} target="_blank" rel="noreferrer" onClick={handleOpen}>{title}</a> : <span className="result-title">{title}</span>}</h2>
+          <h2 ref={titleRef}>{selection ? <span className="result-title">{title}</span> : readsHere ? <button type="button" className="result-title result-reader-title" onClick={onOpenDetails}>{title}</button> : url ? <a className="result-title" href={url} target="_blank" rel="noreferrer" onClick={handleOpen}>{title}</a> : <span className="result-title">{title}</span>}</h2>
           {result.snippet && <p ref={descriptionRef} className="result-description"><Highlight text={result.snippet} query={highlightQuery} /></p>}
           <div className="content-card-platform result-platform" title={platforms.map((platform) => PLATFORM_LABELS[platform]).join(" / ")}>
             {platforms.map((platform) => <i key={platform} className="pd" style={{ backgroundColor: PLATFORM_COLORS[platform] }} aria-hidden="true" />)}
@@ -140,7 +148,7 @@ function ResultCardView({ result, index = 0, openInDrawer, expandedContent, high
  * 真正影响画面的字段（标题/摘要/指标/封面/平台）。
  */
 function sameCardProps(prev: ResultCardProps, next: ResultCardProps): boolean {
-  if (prev.index !== next.index) return false;
+  if (prev.index !== next.index || prev.selection !== next.selection) return false;
   if (prev.openInDrawer !== next.openInDrawer || prev.expandedContent !== next.expandedContent) return false;
   if (prev.highlightQuery !== next.highlightQuery) return false;
   if (prev.detailsExpanded !== next.detailsExpanded) return false;

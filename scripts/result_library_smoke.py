@@ -220,14 +220,14 @@ def main() -> None:
                 page.screenshot(path=str(ROOT / "build/content-list-search-desktop.png"), full_page=True)
             expect(page.get_by_role("button", name="导出 CSV", exact=True)).to_have_count(0)
             expect(page.get_by_role("checkbox", name="选择当前全部结果", exact=True)).to_have_count(0)
-            page.get_by_role("button", name="收藏与导出", exact=True).click()
+            page.get_by_role("button", name="选择", exact=True).click()
             page.get_by_label("结果内关键词").fill("不存在的内容")
-            expect(page.get_by_role("button", name="导出 CSV", exact=True)).to_be_disabled()
+            expect(page.get_by_role("button", name="导出", exact=True)).to_be_disabled()
             page.get_by_label("结果内关键词").fill("视频")
             expect(page.get_by_role("checkbox", name="选择 研究素材视频", exact=True)).to_be_visible()
             expect(page.locator("mark")).to_have_text(["视频"])
             page.get_by_role("button", name="清除筛选", exact=True).click()
-            page.get_by_role("button", name="收起导出", exact=True).click()
+            page.get_by_role("button", name="取消选择", exact=True).click()
             expect(page.get_by_role("checkbox", name="选择当前全部结果", exact=True)).to_have_count(0)
             page.get_by_role("button", name="选择收藏平台 研究素材图文", exact=True).click()
             popup = page.get_by_role("group", name="选择收藏来源", exact=True)
@@ -268,7 +268,7 @@ def main() -> None:
             page.keyboard.press("Escape")
             assert page.locator("a button, a input, a textarea").count() == 0
             # Export and clipboard still operate on selected search sources.
-            page.get_by_role("button", name="收藏与导出", exact=True).click()
+            page.get_by_role("button", name="选择", exact=True).click()
             page.get_by_label("结果内关键词").fill("视频")
             page.get_by_role("checkbox", name="选择 研究素材视频", exact=True).check()
             page.get_by_role("button", name="最新", exact=True).click()
@@ -282,6 +282,7 @@ def main() -> None:
             expect(page.get_by_role("checkbox", name="选择 研究素材视频", exact=True)).to_be_checked()
             for label, filename in (("导出 CSV", "selected.csv"), ("导出 Markdown", "selected.md")):
                 with page.expect_download() as download:
+                    page.get_by_role("button", name="导出", exact=True).click()
                     page.get_by_role("button", name=label, exact=True).click()
                 path = Path(temp) / filename
                 download.value.save_as(path)
@@ -290,6 +291,7 @@ def main() -> None:
                 if filename.endswith(".csv"):
                     rows = list(csv.DictReader(io.StringIO(text)))
                     assert len(rows) == 1 and rows[0]["标题"] == video["title"]
+            page.get_by_role("button", name="导出", exact=True).click()
             page.get_by_role("button", name="复制链接", exact=True).click()
             expect(page.get_by_text("原文链接已复制", exact=True)).to_be_visible()
             assert page.evaluate("navigator.clipboard.readText()") == video["url"]

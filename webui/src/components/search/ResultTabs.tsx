@@ -13,7 +13,7 @@ import { useTranslation } from "react-i18next";
 import { ResultCard } from "./ResultCard";
 import { readContentView, writeContentView, type ContentView, type ContentViewScope } from "@/lib/contentView";
 import { recordView, type HistoryView } from "@/lib/historyApi";
-import { BookmarkControl, ExportActions, MembershipEditor, SaveSelection, WatchLaterControl } from "./ResultTools";
+import { BookmarkControl, ExportActions, MembershipEditor, SaveSelection, SelectionMenu, WatchLaterControl } from "./ResultTools";
 import type { BookmarkLibrary } from "@/hooks/useBookmarks";
 import { DEFAULT_FILTERS, exportRows, filterResultGroups, groupKey, resultKey, resultSources, safeContentUrl, type ResultFilters } from "@/lib/resultTools";
 import { LocalContentCard } from "@/components/favorites/LocalContentCard";
@@ -34,6 +34,8 @@ interface ResultTabsProps {
   sortMode?: SearchSortMode;
   onSortModeChange?: (mode: SearchSortMode) => void;
   library?: BookmarkLibrary;
+  selectionLibrary?: BookmarkLibrary;
+  selectionActions?: ReactNode;
   savedView?: boolean;
   historyViews?: HistoryView[];
   fetchedAt?: Partial<Record<PlatformSlug, string | null>>;
@@ -45,8 +47,6 @@ interface ResultTabsProps {
   onDeleteItem?: (result: UnifiedSearchResult) => void;
   /** 勾选状态变化时回调（收藏夹页用同一套勾选做批量加入 / 移出）。 */
   onSelectionChange?: (keys: string[]) => void;
-  /** 勾选工具按钮在收起状态的文案，默认“导出 / 复制”。 */
-  selectionToolLabel?: string;
   selectionResetKey?: number;
   emptyMessage?: string;
   showExportTools?: boolean;
@@ -90,11 +90,12 @@ export function ResultTabs({
   sortMode = "default",
   onSortModeChange,
   library,
+  selectionLibrary = library,
+  selectionActions,
   savedView = false,
   historyViews,
   fetchedAt = {},
   onSelectionChange,
-  selectionToolLabel,
   selectionResetKey,
   disableSort = false,
   pageSize,
@@ -147,10 +148,11 @@ export function ResultTabs({
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   useEffect(() => setExpanded(new Set()), [jobId, viewScope]);
-  const [bulkMode, setBulkMode] = useState<"ai" | "export" | null>(null);
-  const exportOpen = bulkMode !== null;
+  const [selecting, setSelecting] = useState(false);
+  const selectionEntry = useRef<HTMLButtonElement>(null);
   const exitSelection = () => {
-    setBulkMode(null);
+    setSelecting(false);
+    selectionEntry.current?.focus({ preventScroll: true });
     setSelected(new Set());
   };
   const togglePost = (key: string) => setSelected(previous => {
@@ -194,7 +196,7 @@ export function ResultTabs({
   // filters 是每次按键都新建的对象，放进来会让"勾选后打字筛选"把选择清空。
   // 被筛掉但已勾选的项本来就不计入 selectedResults，不会误伤批量操作。
   useEffect(() => setSelected(new Set()), [jobId, effectiveTab, selectionResetKey]);
-  useEffect(() => setBulkMode(null), [jobId]);
+  useEffect(() => setSelecting(false), [jobId]);
 
   // 过滤一次、同时算平台计数：以前 `rankedResults` 与 `counts` 各调一次
   // `filterResultGroups`（每按键两遍全量过滤 + 两遍 groupZhihuQuestions），
@@ -286,7 +288,7 @@ export function ResultTabs({
     lastReported.current = keys;
     onSelectionChange(keys);
   }, [selectedResults, onSelectionChange]);
-  const rows = exportRows(selectedResults.length ? selectedResults : filteredResults, (source) => {
+  const rows = exportRows(selectedResults, (source) => {
     const saved = bookmarks.get(resultKey(source));
     return { fetchedAt: savedView ? saved?.fetchedAt ?? null : fetchedAt[source.platform] ?? null,
       savedAt: saved?.savedAt ?? null, note: saved?.note ?? "" };
@@ -297,7 +299,7 @@ export function ResultTabs({
 
   return (
     <div className="results-block" ref={resultBlock} tabIndex={-1} onKeyDown={event => {
-      if (exportOpen && event.key === "Escape" && !event.defaultPrevented && !detailResult && !membershipPrompt
+      if (selecting && event.key === "Escape" && !event.defaultPrevented && !detailResult && !membershipPrompt
           && !(event.target as Element).closest("input:not([type=checkbox]), textarea, [role=dialog], [role=group]")) {
         exitSelection();
       }
@@ -366,16 +368,10 @@ export function ResultTabs({
             <button type="button" aria-pressed={!gridView} onClick={() => setContentView("list")}><List aria-hidden="true" />列表</button>
             <button type="button" aria-pressed={gridView} onClick={() => setContentView("grid")}><Grid2X2 aria-hidden="true" />网格</button>
           </div>
-          {askSelection && showExportTools && (
-            <button type="button" className="btn small result-ai-entry" aria-pressed={bulkMode === "ai"}
-              onClick={() => bulkMode === "ai" ? exitSelection() : setBulkMode("ai")}>
-              <Sparkles size={14} aria-hidden="true" />{t("ai.selectPosts")}
-            </button>
-          )}
-          {showExportTools && <button type="button" className="btn small result-batch-entry" aria-expanded={bulkMode === "export"}
-            onClick={() => bulkMode === "export" ? exitSelection() : setBulkMode("export")}>
+          {showExportTools && <button ref={selectionEntry} type="button" className="btn small result-batch-entry"
+            aria-expanded={selecting} onClick={() => selecting ? exitSelection() : setSelecting(true)}>
             <ListChecks aria-hidden="true" />
-            {bulkMode === "export" ? (selectionToolLabel ? t("ai.closeSelection") : "收起导出") : (selectionToolLabel ?? (library && !savedView ? t("search.batchSave") : "导出 / 复制"))}
+            {t(selecting ? "search.cancelPick" : "search.pick")}
           </button>}
         </div>
       </div>
@@ -415,8 +411,7 @@ export function ResultTabs({
         </div>
       )}
 
-      {/* 结果卡片 */}
-      {exportOpen && <div className="result-batch-panel" data-mode={bulkMode}>
+      {selecting && <div className="result-batch-panel">
         <div className="result-selection-bar">
           <div className="result-selection-info">
             <label className="flex items-center gap-1.5"><input type="checkbox" aria-label="选择当前全部结果" checked={allSelected}
@@ -425,12 +420,11 @@ export function ResultTabs({
                   if (allSelected) next.delete(groupKey(result)); else next.add(groupKey(result));
                 } return next;
               })} />{hasQuestions ? "全选普通结果（问题回答请单独选择）" : "全选当前结果"}</label>
-            <span role="status">{selectedPosts.length
-              ? t("ai.selectionCount", { count: selectedPosts.length }) : t(bulkMode === "ai" ? "ai.chooseHint" : "search.batchHint")}</span>
+            <span role="status">{t("search.pickedCount", { count: selectedResults.length })}</span>
             {selected.size > 0 && <button className="text-link" type="button" onClick={() => setSelected(new Set())}>{t("search.clearSelected")}</button>}
           </div>
-          {askSelection && <div className="selection-actions">
-            {bulkMode === "ai" && <>
+          <div className="selection-actions">
+            {askSelection && <>
               {tooMany && <span role="status">{t("ai.selectionLimit", { count: MAX_AI_SELECTION })}</span>}
               <button type="button" className="btn small" disabled={tooMany || !selectedPosts.length}
                 onClick={() => askSelection({ posts: selectedPosts, question: "" })}>{t("ai.askSelected")}</button>
@@ -439,13 +433,16 @@ export function ResultTabs({
                 <Sparkles aria-hidden="true" />{t("ai.compareSelected")}
               </button>
             </>}
-            {library && !savedView && <SaveSelection results={selectedResults} library={library} fetchedAt={fetchedAt} />}
-          </div>}
-          {bulkMode === "export" && <ExportActions rows={rows} keyword={savedView ? "本地收藏" : keyword} />}
+            {selectionLibrary && !savedView && <SaveSelection results={selectedResults} library={selectionLibrary} fetchedAt={fetchedAt} />}
+            {selectionActions && <SelectionMenu label={t("search.organize")} disabled={!selectedResults.length}>
+              {selectionActions}
+            </SelectionMenu>}
+            <ExportActions rows={rows} keyword={savedView ? "本地收藏" : keyword} />
+          </div>
           <button type="button" className="selection-exit" aria-label={t("ai.exitSelection")} title={t("ai.exitSelection")} onClick={exitSelection}><X aria-hidden="true" /></button>
         </div>
       </div>}
-      <div className={gridView ? "local-content-grid" : "result-list flex flex-col"}>
+      <div className={gridView ? "local-content-grid" : "result-list flex flex-col"} data-selecting={selecting}>
         {renderedResults.map((result, index) => {
           const key = groupKey(result);
           const url = safeContentUrl(result.url);
@@ -457,7 +454,7 @@ export function ResultTabs({
             : undefined;
           return (
             <div key={key} className={`${gridView ? "local-content-card" : "result-list-item"} ${(result.question_answers?.some(answer => selected.has(groupKey(answer))) ?? selected.has(key)) ? "is-selected" : ""}`}>
-              {exportOpen && <div className="result-picker">
+              {selecting && (gridView || result.question_answers) && <div className="result-picker">
                 {result.question_answers ? <details className="zhihu-answer-selection"><summary>选择回答（不默认全选）</summary>
                   {result.question_answers.map(answer => <label key={resultKey(answer)}><input type="checkbox" aria-label={`选择 ${answer.author || "作者未提供"} 的回答`} checked={selected.has(groupKey(answer))} onChange={() => togglePost(groupKey(answer))} />{answer.author || "作者未提供"} · {answer.metrics.like_count ?? "未知"} 赞</label>)}
                 </details> : <label className="flex min-w-0 items-center gap-1.5 text-xs text-cyber-text-muted">
@@ -468,14 +465,14 @@ export function ResultTabs({
               {result.question_answers ? <ZhihuQuestionCard result={result} grid={gridView} query={filters.query || keyword}
                 onOpen={() => setDetailResult(result)} canSave={!!library} canAdd={!!renderExtraActions} /> : gridView ? <>
                 <LocalContentCard result={result} highlightQuery={filters.query || keyword}
-                  picking={exportOpen ? selected.has(key) : undefined}
-                  onOpen={() => exportOpen ? togglePost(key) : setDetailResult(result)} />
+                  picking={selecting ? selected.has(key) : undefined}
+                  onOpen={() => selecting ? togglePost(key) : setDetailResult(result)} />
                 <div className="content-card-actions">
                   <span className="content-card-platform" title={resultSources(result).map((source) => PLATFORM_LABELS[source.platform]).join(" / ")}>
                     {Array.from(new Set(resultSources(result).map((source) => source.platform))).map((platform) => <i key={platform} className="pd" style={{ backgroundColor: PLATFORM_COLORS[platform] }} aria-hidden="true" />)}
                     {resultSources(result).length > 1 ? `${resultSources(result).length} 个平台版本` : PLATFORM_LABELS[result.platform]}
                   </span>
-                  {exportOpen ? <button type="button" className="selection-inspect" aria-label={t("search.inspect", { title: result.title })}
+                  {selecting ? <button type="button" className="selection-inspect" aria-label={t("search.inspect", { title: result.title })}
                     onClick={() => setDetailResult(result)}><Info aria-hidden="true" />{t("search.details")}</button> : <>
                     {url && <a href={url} target="_blank" rel="noreferrer" aria-label={`在原平台打开：${result.title || "无标题内容"}`} onClick={() => { void recordView(result); }}><ArrowUpRight aria-hidden="true" />原文</a>}
                     {library && <>
@@ -488,18 +485,19 @@ export function ResultTabs({
                   </>}
                 </div>
               </> : <ResultCard result={result} index={index} highlightQuery={filters.query || keyword}
+                selection={selecting ? { checked: selected.has(key), toggle: () => togglePost(key) } : undefined}
                 detailsExpanded={expanded.has(key)}
                 onExpandedChange={(open) => setExpanded((previous) => {
                   const next = new Set(previous); if (open) next.add(key); else next.delete(key); return next;
                 })}
                 onOpenDetails={() => setDetailResult(result)}
-                renderBookmark={library || renderExtraActions ? (source) => <>
+                renderBookmark={!selecting && (library || renderExtraActions) ? (source) => <>
                   {library && <><BookmarkControl result={source} library={library} fetchedAt={fetchedAt}
                     onToggled={(added, keys) => setMembershipPrompt(added ? { group: key, keys } : null)} />
                   <WatchLaterControl result={source} library={library} fetchedAt={fetchedAt} /></>}
                   {renderExtraActions?.(source)}
                 </> : undefined}
-                onDelete={onDeleteItem ? () => onDeleteItem(result) : undefined} />}
+                onDelete={!selecting && onDeleteItem ? () => onDeleteItem(result) : undefined} />}
               {view && lastSeen && Number.isFinite(lastSeen.getTime()) && (
                 <div className="result-viewed-at">
                   <time dateTime={view.lastViewedAt} title={lastSeen.toLocaleString()}>

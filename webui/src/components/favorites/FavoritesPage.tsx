@@ -521,52 +521,6 @@ export function FavoritesPage({ activeTab, onTabChange, onNavigateAccounts }: Fa
               <span className="local-folder-detail-cover">{activeCover && <img src={activeCover} alt="" />}</span>
               <div className="local-folder-detail-title"><span className="eyebrow">LOCAL FOLDER</span><h2 title={customCollectionLabel(activeCollection.name)}>{customCollectionLabel(activeCollection.name)}</h2><p>{activeCollection.item_count} 条内容 · 本地收藏夹</p>{activeCollection.description && <p className="local-folder-detail-description">{activeCollection.description}</p>}</div>
             </div>}
-            {selectedKeys.length > 0 && (
-              <div className="library-batch" role="status">
-                <span>已选 {selectedItemKeys.length} 条</span>
-                <label>
-                  <span className="sr-only">加入收藏夹</span>
-                  <select
-                    className="field select"
-                    aria-label="加入收藏夹"
-                    value=""
-                    disabled={moving}
-                    onChange={(event) => {
-                      const value = event.target.value;
-                      if (value === "system:default") void batchSystem("default", true);
-                      else if (value === "system:watch_later") void batchSystem("watch_later", true);
-                      else if (value.startsWith("custom:")) void batchAdd(Number(value.slice(7)));
-                    }}
-                  >
-                    <option value="">加入收藏夹…</option>
-                    <option value="system:default">默认收藏夹</option>
-                    <option value="system:watch_later">稍后再看</option>
-                    {library.collections.map((collection) => <option key={collection.id} value={`custom:${collection.id}`}>{customCollectionLabel(collection.name)}</option>)}
-                  </select>
-                </label>
-                <label>
-                  <span className="sr-only">移出收藏夹</span>
-                  <select
-                    className="field select"
-                    aria-label="移出收藏夹"
-                    value=""
-                    disabled={moving}
-                    onChange={(event) => {
-                      const value = event.target.value;
-                      if (value === "system:default") void batchSystem("default", false);
-                      else if (value === "system:watch_later") void batchSystem("watch_later", false);
-                      else if (value.startsWith("custom:")) void batchRemove(Number(value.slice(7)));
-                    }}
-                  >
-                    <option value="">移出收藏夹…</option>
-                    <option value="system:default">默认收藏夹</option>
-                    <option value="system:watch_later">稍后再看</option>
-                    {library.collections.map((collection) => <option key={collection.id} value={`custom:${collection.id}`}>{customCollectionLabel(collection.name)}</option>)}
-                  </select>
-                </label>
-                <button type="button" className="btn danger" disabled={moving} onClick={() => setConfirmDeleteCount(selectedItemKeys.length)}>从本机彻底删除</button>
-              </div>
-            )}
 
             {library.loading && !library.items.length ? (
               <div className="empty" role="status"><div className="empty-symbol"><Loader2 className="spinner" /></div><h2>正在读取本机收藏</h2><p>收藏保存在本机，清理浏览器缓存也不会丢。</p></div>
@@ -581,10 +535,54 @@ export function FavoritesPage({ activeTab, onTabChange, onNavigateAccounts }: Fa
                 platforms={PLATFORMS}
                 library={library}
                 savedView
-                emptyMessage={activeCollection ? "这个收藏夹还是空的。可从全部收藏的批量管理中加入内容。" : selection.kind === "watch_later" ? "还没有稍后再看的内容。点击内容上的稍后再看按钮即可加入。" : undefined}
+                emptyMessage={activeCollection ? "这个收藏夹还是空的。可在全部收藏中选择内容，再点「整理」加入。" : selection.kind === "watch_later" ? "还没有稍后再看的内容。点击内容上的稍后再看按钮即可加入。" : undefined}
                 jobId="bookmarks"
                 onSelectionChange={setSelectedKeys}
-                selectionToolLabel="批量管理"
+                selectionActions={
+                  <div className="library-batch" role="status">
+                    <label>
+                      <span className="sr-only">加入收藏夹</span>
+                      <select
+                        className="field select"
+                        aria-label="加入收藏夹"
+                        value=""
+                        disabled={moving}
+                        onChange={(event) => {
+                          const value = event.target.value;
+                          if (value === "system:default") void batchSystem("default", true);
+                          else if (value === "system:watch_later") void batchSystem("watch_later", true);
+                          else if (value.startsWith("custom:")) void batchAdd(Number(value.slice(7)));
+                        }}
+                      >
+                        <option value="">加入收藏夹…</option>
+                        <option value="system:default">默认收藏夹</option>
+                        <option value="system:watch_later">稍后再看</option>
+                        {library.collections.map((collection) => <option key={collection.id} value={`custom:${collection.id}`}>{customCollectionLabel(collection.name)}</option>)}
+                      </select>
+                    </label>
+                    <label>
+                      <span className="sr-only">移出收藏夹</span>
+                      <select
+                        className="field select"
+                        aria-label="移出收藏夹"
+                        value=""
+                        disabled={moving}
+                        onChange={(event) => {
+                          const value = event.target.value;
+                          if (value === "system:default") void batchSystem("default", false);
+                          else if (value === "system:watch_later") void batchSystem("watch_later", false);
+                          else if (value.startsWith("custom:")) void batchRemove(Number(value.slice(7)));
+                        }}
+                      >
+                        <option value="">移出收藏夹…</option>
+                        <option value="system:default">默认收藏夹</option>
+                        <option value="system:watch_later">稍后再看</option>
+                        {library.collections.map((collection) => <option key={collection.id} value={`custom:${collection.id}`}>{customCollectionLabel(collection.name)}</option>)}
+                      </select>
+                    </label>
+                    <button type="button" className="btn danger" disabled={moving} onClick={() => setConfirmDeleteCount(selectedItemKeys.length)}>从本机彻底删除</button>
+                  </div>
+                }
                 selectionResetKey={selectionResetKey}
                 pageSize={100}
               />
