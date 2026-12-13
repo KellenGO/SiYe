@@ -456,7 +456,7 @@ def main():
                 page.screenshot(path=str(ROOT / "build" / "review-account-wording.png"), full_page=True)
                 page.set_viewport_size({"width": 320, "height": 844})
                 assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), "settings navigation overflow at 320px"
-                expect(page.locator(".settings-nav button")).to_have_count(3)
+                expect(page.locator(".settings-nav button")).to_have_text(["搜索设置", "账号与登录", "AI 模型", "外观与首页"])
                 page.screenshot(path=str(ROOT / "build" / "review-settings-mobile-320.png"), full_page=True)
                 page.set_viewport_size({"width": 1440, "height": 1000})
                 page.get_by_role("button", name="扫码登录", exact=True).click()
