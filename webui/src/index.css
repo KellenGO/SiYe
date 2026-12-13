@@ -1915,13 +1915,17 @@ html.dark .home .search-submit { color: var(--siye-bg); }
 .help-section.wide { grid-column: 1 / -1; }
 .steps { padding-left: 0 !important; list-style: none; counter-reset: steps; }
 .steps li { position: relative; padding-left: 34px; counter-increment: steps; }
-.steps li::before { content: "0" counter(steps); position: absolute; left: 0; top: 2px; color: var(--siye-muted); font-size: 11px; }
+.steps li::before { content: counter(steps, decimal-leading-zero); position: absolute; left: 0; top: 2px; color: var(--siye-muted); font-size: 11px; }
 .steps strong { display: block; color: var(--siye-ink); font-weight: 500; }
 .help-section .button-row { margin-top: 18px; }
 .help-extension-details { min-width: 0; }
-.help-extension-details > summary { cursor: pointer; color: var(--siye-ink); font-size: 14px; font-weight: 600; line-height: 1.5; overflow-wrap: anywhere; }
-.help-extension-details > summary:focus-visible { outline: 2px solid var(--siye-brand); outline-offset: 4px; border-radius: 3px; }
-.help-extension-details[open] > summary { margin-bottom: 14px; }
+:is(.help-extension-details, .help-shortcuts) > summary { cursor: pointer; color: var(--siye-ink); font-size: 14px; font-weight: 600; line-height: 1.5; overflow-wrap: anywhere; }
+:is(.help-extension-details, .help-shortcuts) > summary:focus-visible { outline: 2px solid var(--siye-brand); outline-offset: 4px; border-radius: 3px; }
+:is(.help-extension-details, .help-shortcuts)[open] > summary { margin-bottom: 14px; }
+.help-shortcuts { margin-top: 18px; border-top: 1px solid var(--siye-line); padding-top: 14px; }
+.help-shortcuts dl { display: grid; grid-template-columns: auto 1fr; gap: 10px 16px; align-items: baseline; color: var(--siye-secondary); font-size: 13px; line-height: 1.7; }
+.help-shortcuts dt { display: flex; gap: 4px; }
+.help-shortcuts kbd { min-width: 24px; padding: 0 6px; border: 1px solid var(--siye-line-strong); border-radius: 6px; background: var(--siye-soft); color: var(--siye-ink); text-align: center; font-size: 12px; }
 
 footer { width: calc(100% - 80px); margin: 0 auto !important; padding: 22px 0 74px; border-top: 1px solid var(--siye-line) !important; color: var(--siye-muted); font-size: 11px; }
 .home-route footer { margin-top: 36px !important; padding-top: 36px; }

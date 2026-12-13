@@ -23,7 +23,7 @@
 | 将多选原帖批量加入本地收藏 | [features/favorites-library.md](features/favorites-library.md) | `webui/src/components/search/ResultTools.tsx` |
 | 跨平台收藏同步（分页导入、轻量更新） | [features/remote-favorites-sync.md](features/remote-favorites-sync.md) | `api/services/remote_favorites_store.py`、`api/services/favorites_job_manager.py`、`aggregate_search/favorites_sync.py` |
 | 搜索体验（排序 / 去重 / 渐进展示 / 冷却） | [features/search-experience.md](features/search-experience.md) | `webui/src/lib/searchExperience.ts`、`webui/src/lib/platformMeta.ts`、`api/services/result_cache.py` |
-| 搜索框快捷键和最近搜索选词 | [features/search-experience.md](features/search-experience.md) | `webui/src/components/search/SearchBar.tsx`、`webui/src/components/search/SearchPopover.tsx` |
+| 搜索框快捷键、最近搜索选词和帮助页按键速查 | [features/search-experience.md](features/search-experience.md)、[使用帮助](features/getting-started.md) | `webui/src/components/search/SearchBar.tsx`、`webui/src/components/search/SearchPopover.tsx`、`webui/src/components/help/HelpPage.tsx` |
 | 搜索、收藏和历史筛选的排除词 | [features/search-experience.md](features/search-experience.md) | `webui/src/lib/resultTools.ts`、`webui/src/components/search/ResultTabs.tsx` |
 | 逐项撤销筛选、按可找回条数放宽条件 | [features/search-experience.md](features/search-experience.md) | `webui/src/lib/filterRecovery.ts`、`webui/src/components/search/ResultTabs.tsx` |
 | 保存搜索条件、手动检查与查看新发现 | [features/tracked-search.md](features/tracked-search.md) | `webui/src/lib/trackedSearch.ts`、`webui/src/hooks/useSearchTracks.ts`、`webui/src/components/search/TrackedSearch.tsx` |

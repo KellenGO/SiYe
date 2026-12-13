@@ -57,6 +57,16 @@ export function HelpPage({ onShowDisclaimer, onStartGuide }: HelpPageProps) {
             <li><strong>开始聚合搜索</strong>输入关键词、选择平台，已返回的内容可以边搜边看。</li>
             <li><strong>收藏与整理</strong>保存到本地收藏，添加备注，或导出一份备份。</li>
           </ol>
+          <details className="help-shortcuts">
+            <summary>{t("help.shortcuts")}</summary>
+            <dl>
+              <dt><kbd>/</kbd></dt><dd>{t("help.focusSearch")}</dd>
+              <dt><kbd>↑</kbd><kbd>↓</kbd></dt><dd>{t("help.pickRecent")}</dd>
+              <dt><kbd>Enter</kbd></dt><dd>{t("help.fillRecent")}</dd>
+              <dt><kbd>←</kbd><kbd>→</kbd></dt><dd>{t("help.browse")}</dd>
+              <dt><kbd>Esc</kbd></dt><dd>{t("help.escape")}</dd>
+            </dl>
+          </details>
         </section>
 
         <section className="help-section">
@@ -95,10 +105,10 @@ export function HelpPage({ onShowDisclaimer, onStartGuide }: HelpPageProps) {
           <h2>页面与功能一览</h2>
           <p>按页面来查：每个页面能做什么，都在这里。新手引导只带你走一遍，细节以这一节为准。</p>
           <ol className="steps">
-            <li><strong>首页</strong>搜索入口。输入关键词回车可聚合搜索勾选的平台；点击平台选项下方的「AI 模式」，有关键词时按勾选的平台检索并回答，留空点击则进入 AI 对话与历史。下方平台按钮是勾选框，默认由你自己选择。</li>
+            <li><strong>首页</strong>{t("help.home")}</li>
             <li><strong>AI 模式</strong>围绕勾选的小红书、抖音、B站、知乎自动拆词搜索、筛选并深读正文、热门评论、原生字幕与图文文字，输出带可点击来源引用的回答并支持连续追问；对话保存在本机。</li>
-            <li><strong>搜索结果</strong>每个平台一个状态块，失败的会说明原因并可以单独重试；上方可切「综合 / 最新 / 互动最多」排序，排序旁的输入框只在当前结果里按关键词筛选。结果不够时点列表底部的「继续搜索」再多取一批。</li>
-            <li><strong>结果卡片</strong>点标题打开原文；书签收藏到本地；钟表加入「稍后再看」；也可以给单条内容写备注。这些操作都不会改动平台里的原始收藏。</li>
+            <li><strong>搜索结果</strong>{t("help.results")}</li>
+            <li><strong>结果卡片</strong>{t("help.cards")}</li>
             <li><strong>本地收藏</strong>「全部」「默认收藏夹」「稍后再看」和自建收藏夹；可选列表或图标两种浏览方式；支持批量管理、写备注；「备份管理」可导出备份。</li>
             <li><strong>跨平台收藏</strong>查看你在各平台收藏过的内容，也可以挑内容另存到本地。「同步所选平台 / 继续」只新增；高级操作中的「重置同步」覆盖所选且成功读取平台的本机跨平台收藏。两者都不会改动平台里的收藏。</li>
             <li><strong>观看历史</strong>自动记录你点开看过的内容，只保存在这台电脑上，可以随时删除。</li>

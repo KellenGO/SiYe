@@ -15,7 +15,7 @@
     "homeAction": "Open home",
     "homeHint": "Search scope: tap the platforms you want to search here.",
     "searchTitle": "Search and results",
-    "searchBody": "Type a keyword and press Enter or the arrow to search; results arrive progressively. Each platform gets its own status block: successful ones show a count, failed ones explain why (not logged in, timed out, rate limited, nothing found), and a failed platform can be retried on its own without touching the others. Above the results you can sort by relevance, recency, or engagement; the input next to the sort menu filters the results you already have by keyword and does not start a new search. If one round is not enough, use Continue search at the end of the list to fetch more.",
+    "searchBody": "Press Enter or the arrow to search. Results appear as they arrive. Retry a failed platform on its own. Filter this batch in the box beside the sort controls and remove individual filters by clicking their labels. Use 换一批 at the top right to fetch another batch.",
     "searchAction": "Open search",
     "emptyPlatformPrompt": "Select at least one platform before searching — these are checkboxes, not status lights.",
     "saveTitle": "Save and organize",
@@ -26,7 +26,7 @@
     "historyBody": "Anything you open is recorded under History so you can find it again. Records stay on this computer and can be deleted at any time.",
     "historyAction": "Open history",
     "appearanceTitle": "Look and feel",
-    "appearanceBody": "Settings · Appearance offers eight theme colors with separate light and dark choices that apply immediately, plus a home page mode (minimal or full) that controls how many panels the home page shows. How many items each platform fetches per search is set in Search settings (20 by default): larger numbers are slower and more likely to hit platform limits, so use Continue search on the results page when you need more.",
+    "appearanceBody": "Choose colors separately for light and dark mode under Settings · Appearance. Minimal mode hides the home panels. In Search settings, choose how many items to fetch per platform. The default is 20. Larger requests may take longer and reach platform limits.",
     "appearanceAction": "Open appearance",
     "helpTitle": "Help and feedback",
     "helpBody": "Help is the permanent manual. The page-by-page tour walks through every screen again whenever you need it, and from here you can also restart this tutorial, read the full scan-login and browser-extension steps, or copy and download a redacted diagnostic report when reporting a problem. Terms and disclaimer live here too.",
@@ -42,6 +42,17 @@
     "restart": "Restart tutorial",
     "helpIntro": "Seven optional steps through accounts, the home page, search, favorites, history, appearance, and help. Finishing stops automatic reminders.",
     "storageUnavailable": "The browser could not save your preference. The tutorial is closed for now, but may appear next time."
+  },
+  "help": {
+    "shortcuts": "Search and reading shortcuts",
+    "focusSearch": "Focus the search box and select its text on Home or Results.",
+    "pickRecent": "Move through recent searches.",
+    "fillRecent": "Fill in a selected keyword. Press Enter in the search box to search.",
+    "browse": "Read the previous or next item in the filtered list.",
+    "escape": "Dismiss recent searches or close details. Leave full screen first if active.",
+    "home": "Enter a keyword, select platforms and press Enter. AI mode uses the keyword as a question or opens your chats if the box is empty. Returning to the last search restores your position, filters and selection.",
+    "results": "The box beside the sort controls filters this batch. If nothing matches, relax a filter to see the indicated number of items. Use 换一批 at the top right to fetch another batch. Open 更多 to revisit earlier batches.",
+    "cards": "Open a grid card or a supported title to read in the app. List titles marked ↗ open the original post. Use the left and right arrows to browse, then close details to return to the current card. Bookmark a post, save it for later with the clock, or add a note."
   },
   "support": {
     "title": "Need help? Include diagnostics",

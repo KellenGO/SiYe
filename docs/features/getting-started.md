@@ -16,7 +16,7 @@
 | 高亮目标锚点 | `webui/src/components/search/SearchBar.tsx` 的 `data-tour="search-scope"` |
 | 页面导航、跳过与完成 | `webui/src/hooks/useOnboarding.ts` |
 | 浏览器偏好的容错读写、步数边界 | `webui/src/lib/onboarding.ts` |
-| 手动重开入口 + 逐页速查表 | `webui/src/components/help/HelpPage.tsx` |
+| 手动重开入口、搜索与阅读快捷键、逐页速查表 | `webui/src/components/help/HelpPage.tsx` 的 `HelpPage`，快捷键在「使用流程」下按需展开 |
 
 ## 关键决定
 
