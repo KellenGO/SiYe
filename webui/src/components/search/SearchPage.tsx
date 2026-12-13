@@ -22,8 +22,7 @@ import { useTranslation } from "react-i18next";
 interface SearchPageProps {
   active?: boolean;
   homeRequested?: boolean;
-  onViewChange?: (home: boolean) => void;
-  onSearchStarted?: () => void;
+  onSearchStarted?: (recovered?: boolean) => void;
   onNavigateAccounts?: () => void;
   onAskAi?: (question: string, platforms: PlatformSlug[]) => void;
   onOpenAiMode?: () => void;
@@ -62,18 +61,11 @@ function rememberHandledFailure(jobId: string, platform: string): void {
  * 业务状态逻辑原样保留：快照 / 单平台重试合并 / 取消 /
  * 历史 / 任务恢复 —— 本组件只改布局与视觉。
  */
-export function SearchPage({ active = true, homeRequested = false, onViewChange, onSearchStarted, onNavigateAccounts, onAskAi, onOpenAiMode, onSearchLocal }: SearchPageProps) {
+export function SearchPage({ active = true, homeRequested: isHome = false, onSearchStarted, onNavigateAccounts, onAskAi, onOpenAiMode, onSearchLocal }: SearchPageProps) {
   const { t } = useTranslation();
   const library = useBookmarks();
   const homePreferences = useHomePreferencesStore();
-  const scrollPosition = useRef(0);
-  useLayoutEffect(() => {
-    if (!active) return;
-    window.scrollTo({ top: scrollPosition.current, behavior: "instant" });
-    const rememberScroll = () => { scrollPosition.current = window.scrollY; };
-    window.addEventListener("scroll", rememberScroll, { passive: true });
-    return () => window.removeEventListener("scroll", rememberScroll);
-  }, [active]);
+  const scrollPosition = useRef({ home: 0, results: 0 });
   // 每个平台独立搜索数量（展示用；搜索请求由 useSearchExperience 读取）。
   const { limits } = usePlatformLimits();
   const {
@@ -156,6 +148,7 @@ export function SearchPage({ active = true, homeRequested = false, onViewChange,
 
   const handleFullSearchLocal = useCallback(
     (kw: string, platforms: PlatformSlug[]) => {
+      scrollPosition.current.results = 0;
       onSearchStarted?.();
       void handleFullSearch(kw, platforms);
     },
@@ -255,31 +248,27 @@ export function SearchPage({ active = true, homeRequested = false, onViewChange,
 
   const showInitialIdle = !displayJobResponse && !busy && !hasError;
   const showInitialLoading = !displayJobResponse && busy && !hasError;
-  // 首页视图与结果视图是**两页**，可以来回切：
-  // - 「返回首页」只切视图，**不删结果、不动任务**；
-  // - 首页在有结果时会显示一个「查看上次结果」入口切回来；
-  // - 发起点搜索（busy）时自动切到结果视图，否则用户会看着首页等结果；
-  // - 视图只在内存（刷新后：有结果就是结果页，保持原来的"恢复搜索状态"行为）。
-  const [view, setView] = useState<"results" | "home">(
-    latestJobResponse ? "results" : "home"
-  );
-  const prevHomeRequested = useRef(homeRequested);
+  // 显式导航以路由为准。刷新时自动恢复任务只切一次，之后允许在搜索中回首页。
+  const wasBusy = useRef(false);
   useEffect(() => {
-    // 显式进入首页路由时切视图；挂载时保留原有的任务恢复行为。
-    if (homeRequested && !prevHomeRequested.current) setView("home");
-    prevHomeRequested.current = homeRequested;
-  }, [homeRequested]);
-  useEffect(() => {
-    if (busy) setView("results");
-  }, [busy]);
-  const isHome = view === "home";
-  useEffect(() => { onViewChange?.(isHome); }, [isHome, onViewChange]);
-  const goHome = useCallback(() => setView("home"), []);
-  const showLastResults = useCallback(() => setView("results"), []);
+    if (active && busy && !wasBusy.current && isHome) onSearchStarted?.(true);
+    wasBusy.current = busy;
+  }, [active, busy, isHome, onSearchStarted]);
+  useLayoutEffect(() => {
+    if (!active) return;
+    const view = isHome ? "home" : "results";
+    window.scrollTo({ top: scrollPosition.current[view], behavior: "instant" });
+    // 快速切页时最后一次 scroll 可能还没有派发。popstate 在 hashchange 隐藏原页前触发。
+    const rememberScroll = () => { scrollPosition.current[view] = window.scrollY; };
+    window.addEventListener("popstate", rememberScroll);
+    return () => window.removeEventListener("popstate", rememberScroll);
+  }, [active, isHome]);
+  const goHome = useCallback(() => { window.location.hash = "/"; }, []);
+  const showLastResults = useCallback(() => onSearchStarted?.(), [onSearchStarted]);
   async function refreshTrackedSearch(track: SearchTrack) {
     if (busy) return;
+    scrollPosition.current.results = 0;
     onSearchStarted?.();
-    setView("results");
     setKeyword(track.keyword);
     setSelectedPlatforms(new Set(track.platforms));
     setSortMode(track.sort);
@@ -398,7 +387,7 @@ export function SearchPage({ active = true, homeRequested = false, onViewChange,
           </details>
         </div>}
       </div>}
-      {!isHome && <div>
+      <div hidden={isHome}>
       {/* 平台搜索状态（统一浅色状态卡） */}
       <PlatformStatus
         response={displayJobResponse ?? undefined}
@@ -546,7 +535,7 @@ export function SearchPage({ active = true, homeRequested = false, onViewChange,
           )}
           {!previousBatch && !showingStaleSnapshot && <TrackDelta tracking={tracking} />}
           <ResultTabs
-            active={active}
+            active={active && !isHome}
             viewScope="search"
             results={rows}
             filterPreset={tracking.active?.filters}
@@ -568,7 +557,7 @@ export function SearchPage({ active = true, homeRequested = false, onViewChange,
           />
         </div>
       )}
-      </div>}
+      </div>
     </div>
   );
 }

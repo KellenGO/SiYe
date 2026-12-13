@@ -101,13 +101,7 @@ function AppContent() {
   const [selectionDraft, setSelectionDraft] = useState<AiSelectionDraft | null>(null)
   const aiDrafts = useRef(new Map<string | null, string>())
   const pendingAiSeq = useRef(0)
-  const [homeRoute, setHomeRoute] = useState(initialRoute.home)
-  const [searchHome, setSearchHome] = useState(initialRoute.home)
-  const lastSearchHome = useRef(initialRoute.home)
-  const rememberSearchView = useCallback((home: boolean) => {
-    lastSearchHome.current = home
-    setSearchHome(home)
-  }, [])
+  const [homeRoute, setHomeRoute] = useState(initialRoute.view !== 'search' || initialRoute.home)
 
   useEffect(() => {
     const syncRoute = () => {
@@ -120,7 +114,7 @@ function AppContent() {
       setSettingsSection(route.settings)
       setFavoritesSection(route.favorites)
       setAiConvId(route.aiConvId)
-      setHomeRoute(route.home)
+      if (route.view === 'search') setHomeRoute(route.home)
     }
     window.addEventListener('hashchange', syncRoute)
     return () => window.removeEventListener('hashchange', syncRoute)
@@ -143,14 +137,14 @@ function AppContent() {
             ? '/help'
             : mode === 'search' && viewMode === 'search'
               ? '/'
-              : lastSearchHome.current ? '/' : '/search'
+              : homeRoute ? '/' : '/search'
     if (window.location.hash === `#${nextHash}`) {
       const route = routeFromHash()
       setViewMode(route.view)
       setSettingsSection(route.settings)
       setFavoritesSection(route.favorites)
       setAiConvId(route.aiConvId)
-      setHomeRoute(route.home)
+      if (route.view === 'search') setHomeRoute(route.home)
     } else {
       window.location.hash = nextHash
     }
@@ -192,10 +186,12 @@ function AppContent() {
     selectAiConversation(convId)
   }, [selectAiConversation])
 
-  const showSearchResultsRoute = () => {
+  const showSearchResultsRoute = useCallback((recovered = false) => {
     setHomeRoute(false)
-    if (window.location.hash !== '#/search') window.location.hash = '/search'
-  }
+    if (window.location.hash === '#/search') return
+    if (recovered) window.history.replaceState(window.history.state, '', '#/search')
+    else window.location.hash = '/search'
+  }, [])
 
   const changeFavoritesSection = (section: FavoritesSection) => {
     setFavoritesSection(section)
@@ -212,7 +208,7 @@ function AppContent() {
   }
 
   return (
-    <div className={`app-shell min-h-screen flex flex-col relative ${viewMode === 'search' && searchHome ? 'home-route' : ''} ${viewMode === 'ai' ? 'ai-route' : ''} ${onboarding.step !== null ? 'has-onboarding' : ''}`}>
+    <div className={`app-shell min-h-screen flex flex-col relative ${viewMode === 'search' && homeRoute ? 'home-route' : ''} ${viewMode === 'ai' ? 'ai-route' : ''} ${onboarding.step !== null ? 'has-onboarding' : ''}`}>
       {/* License Disclaimer Modal - Shows first or when triggered */}
       {(!licenseAccepted || showDisclaimer) && (
         <LicenseDisclaimer onAccept={handleLicenseAccept} />
@@ -235,7 +231,7 @@ function AppContent() {
             {!onboarding.preferenceSaved && <p role="status" className="guide-storage-warning">{t("onboarding.storageUnavailable")}</p>}
             {/* 引导高亮按实际坐标定位，期间不对搜索容器做位移。 */}
             {(searchVisited || viewMode === 'search') && <div hidden={viewMode !== 'search'} className={onboarding.step === null && animatedView === 'search' && viewMode === 'search' ? 'app-page-enter' : undefined}>
-              <SearchPage active={viewMode === 'search'} homeRequested={homeRoute} onViewChange={rememberSearchView} onSearchStarted={showSearchResultsRoute} onNavigateAccounts={() => navigate('accounts', 'accounts')} onAskAi={askAiFromHome} onOpenAiMode={openAiMode} onSearchLocal={searchLocally} />
+              <SearchPage active={viewMode === 'search'} homeRequested={homeRoute} onSearchStarted={showSearchResultsRoute} onNavigateAccounts={() => navigate('accounts', 'accounts')} onAskAi={askAiFromHome} onOpenAiMode={openAiMode} onSearchLocal={searchLocally} />
             </div>}
             <Suspense fallback={<PageLoading />}>
               {viewMode !== 'accounts' && viewMode !== 'search' && <div key={viewMode} className={[animatedView === viewMode ? 'app-page-enter' : '', viewMode === 'ai' ? 'ai-route-frame' : ''].filter(Boolean).join(' ') || undefined}>
@@ -250,7 +246,7 @@ function AppContent() {
                     pendingPrompt={pendingAiPrompt}
                     onConsumePendingPrompt={() => setPendingAiPrompt(null)}
                     onSelectConversation={selectAiConversation}
-                    onBackHome={() => { lastSearchHome.current = true; navigate('search') }}
+                    onBackHome={() => { window.location.hash = '/' }}
                     onOpenAiSettings={() => navigate('accounts', 'ai')}
                   />
                 ) : viewMode === 'favorites' ? (
@@ -295,7 +291,9 @@ function AppContent() {
       )}
 
       {/* 列表长了要一键回顶：固定在右侧空白处，滚过一屏才出现 */}
-      {licenseAccepted && !showDisclaimer && viewMode !== 'ai' && <ScrollToTopButton />}
+      {licenseAccepted && !showDisclaimer && viewMode !== 'ai' && (
+        <ScrollToTopButton longList={viewMode === 'history' || (viewMode === 'search' && !homeRoute)} />
+      )}
 
       {/* 窄屏的顶部空间留给导航和页面操作；普通通知移到底部，避免挡住按钮。 */}
       <Toaster

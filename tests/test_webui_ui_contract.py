@@ -419,7 +419,8 @@ def test_scroll_to_top_button_is_mounted_and_wired():
     assert "window.scrollTo({ top: 0" in component, "没有接回顶动作"
     assert "is-visible" in component, "缺显隐状态类，按钮会一直可见"
     assert "action.backToTop" in component, "无障碍名称没走 i18n"
-    assert "<ScrollToTopButton />" in _APP, "组件没挂在 App 上"
+    assert "<ScrollToTopButton longList=" in _APP, "组件没有按当前页面设置回顶阈值"
+    assert "querySelectorAll" not in component, "隐藏的搜索页不应影响其他页面的阈值"
 
 
 def test_scroll_to_top_is_positioned_and_has_own_style():
