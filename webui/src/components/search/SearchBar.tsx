@@ -29,7 +29,7 @@ interface SearchBarProps {
   onKeywordPick: (keyword: string) => void;
   keywordPickRequest: number;
   onHistoryRemove: (index: number) => void;
-  onHistoryClear: () => void;
+  onHistoryClear: (returnFocus: HTMLInputElement | null) => void;
   // 每个平台独立搜索数量（仅展示）。
   limits: PlatformLimitMap;
   /**
@@ -237,7 +237,7 @@ export function SearchBar({
   };
   const suggestions = showPopover && (
     <SearchPopover history={history} hintId={historyHintId} disabled={isSearching} onItemClick={handleHistoryItemClick}
-      onRemove={onHistoryRemove} onClear={onHistoryClear} />
+      onRemove={onHistoryRemove} onClear={() => onHistoryClear(searchInputRef.current)} />
   );
   const destinations = (
     <div className="search-destinations">

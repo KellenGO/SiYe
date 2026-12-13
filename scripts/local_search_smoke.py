@@ -229,7 +229,27 @@ def main() -> None:
             expect(primary).to_have_value("/")
             expect(suggestions).to_have_count(0)
             primary.fill("")
+            recent = "JSON.parse(localStorage.getItem('aggregate_search_history'))"
+            before_clear = page.evaluate(recent)
+            page.keyboard.press("Tab")
+            expect(suggestions.locator(".search-popover-clear")).to_be_focused()
+            page.keyboard.press("Enter")
+            clear_dialog = page.get_by_role("dialog", name="清空 10 条最近搜索？")
+            cancel = clear_dialog.get_by_role("button", name="取消", exact=True)
+            expect(cancel).to_be_focused()
+            page.keyboard.press("/")
+            expect(cancel).to_be_focused()
+            page.keyboard.press("Enter")
+            expect(primary).to_be_focused()
+            expect(suggestions).to_be_visible()
+            assert page.evaluate(recent) == before_clear
             page.keyboard.press("Escape")
+            clear_panel = page.locator(".home-history").get_by_role("button", name="清空", exact=True)
+            clear_panel.click()
+            expect(cancel).to_be_focused()
+            page.keyboard.press("Escape")
+            expect(clear_panel).to_be_focused()
+            assert page.evaluate(recent) == before_clear
             douyin.click()
             expect(douyin).to_have_attribute("aria-pressed", "true")
             for width, height in ((1366, 900), (390, 844), (320, 680)):
@@ -314,6 +334,29 @@ def main() -> None:
             expect(page.locator(".local-search-note-card")).to_be_visible()
             page.screenshot(path=str(OUTPUT / "local-search-mobile.png"))
             assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1")
+            page.goto(ORIGIN + "/")
+            page.set_viewport_size({"width": 320, "height": 680})
+            primary.click()
+            suggestions.locator(".search-popover-clear").click()
+            expect(cancel).to_be_focused()
+            expect(clear_dialog).to_contain_text("我的追踪")
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+            page.screenshot(path=str(OUTPUT / "clear-recent-mobile.png"))
+            platform_key = "localStorage.getItem('aggregate_search_platform_pref')"
+            before_platforms = page.evaluate(platform_key)
+            clear_dialog.get_by_role("button", name="清空", exact=True).click()
+            expect(primary).to_be_focused()
+            expect(page.locator(".home-history-empty")).to_be_visible()
+            expect(suggestions).to_have_count(0)
+            page.wait_for_function("() => localStorage.getItem('aggregate_search_history') === '[]'")
+            assert page.evaluate(platform_key) == before_platforms
+            # The init script seeds the fixture again on reload, so test the panel independently.
+            page.reload()
+            clear_panel.click()
+            clear_dialog.get_by_role("button", name="清空", exact=True).click()
+            expect(page.locator("#home-history-heading")).to_be_focused()
+            expect(page.locator(".home-history-empty")).to_be_visible()
+            assert page.evaluate(recent) == []
             assert outbound_actions == [], outbound_actions
 
             assert errors == [], f"Unexpected page errors: {errors}"

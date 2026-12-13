@@ -95,6 +95,17 @@ export function SearchPage({ active = true, homeRequested: isHome = false, onSea
     pollError,
     busy,
   } = useSearchExperience();
+  const [clearHistoryTarget, setClearHistoryTarget] = useState<HTMLElement | null>(null);
+  const historyHeading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => setClearHistoryTarget(null), [active, isHome]);
+  const finishHistoryClear = (confirmed: boolean) => {
+    // 浮层在弹窗聚焦后会收起，首页的清空按钮则会在确认后消失。
+    const target = confirmed && clearHistoryTarget instanceof HTMLButtonElement
+      ? historyHeading.current : clearHistoryTarget;
+    if (confirmed) clearHistory();
+    setClearHistoryTarget(null);
+    requestAnimationFrame(() => target?.focus({ preventScroll: true }));
+  };
   const tracking = useSearchTracks(latestJobResponse, busy || refreshing || showingStaleSnapshot);
   const trackedSort = tracking.active?.sort;
   useEffect(() => {
@@ -295,7 +306,7 @@ export function SearchPage({ active = true, homeRequested: isHome = false, onSea
           onKeywordPick={handleKeywordPick}
           keywordPickRequest={keywordPickRequest}
           onHistoryRemove={removeHistory}
-          onHistoryClear={clearHistory}
+          onHistoryClear={setClearHistoryTarget}
           limits={limits}
           // 单独获取某个平台：只跑这一个平台并把结果并进现有结果（其它平台不动，
           // 平台是否勾选都不影响）。实现见 handleFetchPlatform。
@@ -320,6 +331,10 @@ export function SearchPage({ active = true, homeRequested: isHome = false, onSea
       </div>
 
       {isHome && <TrackedSearchShelf tracking={tracking} busy={busy} onRefresh={refreshTrackedSearch} />}
+      <ConfirmDialog open={active && !!clearHistoryTarget} danger busy={busy}
+        title={t("search.clearRecentTitle", { count: history.length })}
+        description={t("search.clearRecentDescription")} confirmLabel={t("search.clear")}
+        onConfirm={() => finishHistoryClear(true)} onCancel={() => finishHistoryClear(false)} />
       <ConfirmDialog open={!!tracking.removing} danger title={t("tracking.confirm", { keyword: tracking.removing?.keyword })}
         description={t("tracking.removeHint")} confirmLabel={t("tracking.remove")}
         onConfirm={tracking.remove} onCancel={() => tracking.setRemoving(null)} />
@@ -329,8 +344,9 @@ export function SearchPage({ active = true, homeRequested: isHome = false, onSea
           {homePreferences.history && (
             <section className="panel home-history" aria-labelledby="home-history-heading">
               <div className="panel-heading">
-                <h2 id="home-history-heading"><Clock3 aria-hidden="true" />{t("search.recent")}</h2>
-                {history.length > 0 && <button type="button" className="text-link" onClick={clearHistory}>{t("search.clear")}</button>}
+                <h2 id="home-history-heading" ref={historyHeading} tabIndex={-1}><Clock3 aria-hidden="true" />{t("search.recent")}</h2>
+                {history.length > 0 && <button type="button" className="text-link" disabled={busy}
+                  onClick={(event) => setClearHistoryTarget(event.currentTarget)}>{t("search.clear")}</button>}
               </div>
               {history.length > 0 ? (
                 <ul className="home-history-words">
