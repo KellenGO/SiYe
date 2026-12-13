@@ -2,7 +2,7 @@
 
 ## 一句话
 
-保留极简首页搜索框，在其右侧提供 Google 风格的「AI 模式」二合一入口：框内有字时直接基于勾选的四平台内容检索并流式生成带可点击原帖引用的回答（类似小红书“点点”，扩展到小红书 / 抖音 / B站 / 知乎四平台），框内留空时打开 AI 对话与本机历史页；模型配置内建于「设置 · AI 模型」。
+首页的「AI 模式」位于平台选项下方。有关键词时，点击后按勾选的平台检索并生成带原帖引用的回答。搜索框留空时，点击打开 AI 对话与本机历史。模型配置位于「设置 · AI 模型」。
 
 ## 代码入口
 
@@ -17,7 +17,7 @@
 | 多来源核对与相似段落识别 | `api/services/ai_evidence.py` 的 `overlapping_sources`、`comparison_context`，`api/services/ai_mode.py` 的 `_build_answer_messages`，`webui/src/components/ai/AiSources.tsx` 的 `AiSources` |
 | 追踪对比样本与引用 | `api/schemas/ai.py` 的 `AiSelectedPost.discovery_group` 保存发现批次，`api/services/ai_mode.py` 的 `_discovery_context` 按实际可用的编号分组。资料不足时要求说明缺口，不能用抽样差异断言整体变化。 |
 | 前端接口与流式订阅、Markdown 引用解析 | `webui/src/lib/aiApi.ts`、`webui/src/lib/aiMarkdown.ts`、`webui/src/hooks/useAiMode.ts` |
-| 首页搜索框右侧「AI 模式」入口 | `webui/src/components/search/SearchBar.tsx`、`webui/src/components/search/SearchPage.tsx` |
+| 首页平台选项下方「AI 模式」入口 | `webui/src/components/search/SearchBar.tsx`、`webui/src/components/search/SearchPage.tsx` |
 | 全页 AI 对话、按天分组历史栏、过程时间线与输入框 | `webui/src/components/ai/AiModePage.tsx`、`webui/src/components/ai/PlatformGlyph.tsx`、`webui/src/lib/aiHistoryGroups.ts`、`webui/src/components/ai/AiAnswerView.tsx`、`webui/src/components/ai/AiComposerModelMenu.tsx` |
 | 本轮资料、评论节选、引用核对 | `webui/src/components/ai/AiSources.tsx`（`AiSources`、`AiSourcePreview`）、`webui/src/lib/aiMarkdown.ts`（`extractCitedRefs`） |
 | 设置页 AI 模型配置 | `webui/src/components/accounts/AiSettings.tsx`、`webui/src/components/accounts/AccountsPage.tsx` |
@@ -60,7 +60,7 @@
 - `api/services/ai_mode.py` 的 `_format_material_context` 在每条 4600 字符的材料中先为评论保留最多 2000 字符，再按剩余空间分配正文、图片文字和字幕。由 `_discussion_rows` 在本次取回的前 35 条中按问题和检索词匹配、亲历描述、时长与数值细节排列讨论，回复跟随主评论，过滤空白、明显引流、重复及无信息跟帖。简单规则可能误判，不能据此认定账号真实或经历可靠。仅把实际选入的评论与回复文本按顺序放入 `comment_previews`，`comment_reply_indexes` 标出回复位置。`webui/src/components/ai/AiSources.tsx` 的 `SourceExcerpt` 标注内容节选出处，默认显示前两条，可在资料栏或引用详情展开后续讨论。旧快照只显示已保存的节选，不补取评论。搜索摘要单独标明，不能据此判断看过完整原帖。回答提示词要求标注个例、分歧和材料局限，程序不验证发帖人身份。
 
 - **纯四平台边界**：AI 模式只检索与读取用户勾选的小红书、抖音、B站、知乎四个社区平台内容，不混合泛网页搜索。
-- **二合一首页入口与纯净结果页**：仅在首页大搜索框右侧展示 Google 风格的「AI 模式」按钮（去除首页多余箭头提交按钮，普通搜索直接回车触发）；框空点击进入 `#/ai` 对话与历史页，框有字点击直接发起提问。普通搜索结果页保留明确提交按钮，不插入 AI 切换按钮。
+- 首页在平台选项下方展示「AI 模式」。留空点击进入 `#/ai` 对话与历史页，有字点击直接发起提问。首页和结果页都能用回车或箭头提交跨平台搜索。
 - **全屏锁定 AI 工作台与边角模型控制**：`#/ai` 页面锁定视口高度（`100dvh`）并避免整页纵向滚动，保证输入框与对话内容同屏清晰可见；历史会话栏支持平滑收起/展开侧边栏（窄屏下改为抽屉浮层）；底部输入卡片右下角内置两段式向上浮层菜单（`AiComposerModelMenu`），主视图提供 4 档胶囊滑动条直接调节推理强度（默认/低/中/高），点击模型名进入二级列表切换已保存配置、推荐模型或自定义模型，并保留前往完整「设置 · AI 模型」的入口。
 - `api/services/ai_mode.py` 的 `_default_search` 每词每平台取最多 20 条，去重排序后交给模型最多 64 条候选，规划和精选分别等待最多 12 秒和 18 秒，超时走本地规则。首词已限流或未登录的平台跳过下一词。`api/services/search_job_manager.py` 的 `create_job` 仅对 AI 关闭列表后台补全。`_collect_platform_materials` 让各平台独立准备账号并深读，平台内仍串行。每平台准备完成后深读共用 60 秒，超时保留已获得的材料或摘要。每帖至多 35 条讨论，`api/services/platform_materials.py` 的 `MaterialCollector.comments` 为 AI 额外请求至多两页回复，普通阅读不变。回答提供原帖引用及追问建议。
 - **内建配置与多 Key 管理**：移除独立插件和扩展管理页，模型配置移入「设置 · AI 模型」；支持保存多组模型配置与 API Key，并可随时切换当前使用的配置、直接测试已保存配置、编辑备注/模型或单独删除。密钥使用 Windows DPAPI（CurrentUser）加密存放在用户数据目录 `ai-config.json`，首次读取时兼容迁移旧版单配置 `research-ai.json`。

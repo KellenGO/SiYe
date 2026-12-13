@@ -84,6 +84,23 @@ def main():
             return page.evaluate("localStorage.siye_search_tracks_v1")
 
         page.goto(ORIGIN + "/#/search")
+        expect(page.locator(".search-shell .search-destinations .search-local-entry")).to_be_visible()
+        expect(page.locator(".search-shell .search-box .search-local-entry")).to_have_count(0)
+        expect(page.locator(".search-shell .search-ai-mode")).to_have_count(0)
+        page.evaluate("""localStorage.setItem('aggregate_search_history', JSON.stringify([
+          {keyword:'骑行路线', platforms:['douyin'], searchedAt:new Date().toISOString()}
+        ]))""")
+        page.reload()
+        primary = page.locator(".search-shell .search-box input")
+        primary.click()
+        suggestions = page.locator(".search-shell .search-popover-card")
+        expect(suggestions).to_be_visible()
+        popup = suggestions.bounding_box()
+        scope = page.locator(".search-shell .search-scope").bounding_box()
+        assert popup["y"] + popup["height"] <= scope["y"]
+        expect(page.get_by_role("button", name="搜本机", exact=True)).to_be_visible()
+        primary.press("Escape")
+        expect(suggestions).to_have_count(0)
         page.get_by_label("结果内关键词").fill("骑行")
         page.locator(".result-filter-toggle").click()
         page.get_by_label("排除词").fill("团购")

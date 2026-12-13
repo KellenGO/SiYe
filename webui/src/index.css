@@ -797,7 +797,7 @@ html.dark .pd { box-shadow: 0 0 0 1px rgb(255 255 255 / 0.22); }
 .search-zone { position: relative; width: min(100%, 800px); }
 .home > .search-zone { width: min(100%, 660px); margin-inline: auto; }
 .search-zone > .search-area { margin-top: 0; }
-.search-zone .home-back { min-height: 30px; margin-bottom: 8px; }
+.search-zone .home-back { min-height: 32px; }
 .home-title {
   margin: 0 0 40px;
   color: var(--siye-ink);
@@ -824,19 +824,6 @@ html.dark .pd { box-shadow: 0 0 0 1px rgb(255 255 255 / 0.22); }
 }
 .search-box:hover { border-color: color-mix(in srgb, var(--siye-brand) 65%, var(--siye-line-strong)); box-shadow: var(--siye-shadow-sm); }
 .search-box:focus-within { border-color: var(--siye-brand); box-shadow: 0 0 0 3px var(--siye-brand-soft), var(--siye-shadow-sm); }
-.search-box.has-popover {
-  z-index: 30;
-  border-radius: 26px 26px 0 0;
-  border-color: var(--siye-line-strong);
-  border-bottom-color: transparent;
-  box-shadow: 0 12px 32px -8px rgb(15 23 42 / 0.14);
-}
-.search-box.has-popover:hover,
-.search-box.has-popover:focus-within {
-  border-color: var(--siye-line-strong);
-  border-bottom-color: transparent;
-  box-shadow: 0 12px 32px -8px rgb(15 23 42 / 0.16);
-}
 @media (prefers-reduced-motion: reduce) { .search-box, .btn, .search-ai-mode, .home .platform-choice { transition: none; } }
 .search-input-wrap { position: relative; min-width: 0; flex: 1; }
 .search-leading { width: 20px; height: 20px; display: grid; place-items: center; flex: 0 0 20px; color: var(--siye-muted); }
@@ -859,24 +846,26 @@ html.dark .pd { box-shadow: 0 0 0 1px rgb(255 255 255 / 0.22); }
   color: var(--siye-ink);
 }
 .search-clear svg { width: 16px; height: 16px; }
-.search-destinations { display: flex; align-items: center; gap: 5px; }
-.search-local-entry {
+.search-destinations { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.home .search-destinations { justify-content: center; margin-top: 10px; }
+.search-shell .search-destinations { justify-content: space-between; margin-bottom: 8px; }
+.search-destinations :is(.search-local-entry, .search-ai-mode, .home-last-search) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
-  padding: 0 13px;
   min-height: 36px;
+  padding: 0 10px;
+  border-radius: 8px;
   white-space: nowrap;
-  font-weight: 600;
   font-size: 13px;
-  border-radius: 999px;
+  font-weight: 500;
   color: var(--siye-secondary);
-  background: var(--siye-soft);
 }
-.home .search-local-entry { min-height: 40px; }
-.search-local-entry svg { width: 16px; height: 16px; }
-.search-local-entry:hover { color: var(--siye-brand-ink); background: var(--siye-brand-soft); }
+.search-destinations svg { width: 16px; height: 16px; }
+.search-destinations .search-ai-mode { color: var(--siye-brand-ink); }
+.search-destinations button:hover { color: var(--siye-brand-ink); background: var(--siye-soft); }
+.search-destinations button:focus-visible { outline: 2px solid var(--siye-brand-ink); outline-offset: 2px; }
 /* border-radius 显式归零：光标停在文本最左边时，input 自己的圆角会把竖线上下裁掉，
    圆角交给外层 .search-box。这里显式归零以免构建时工具类缺失。 */
 .search-box input { width: 100%; height: 44px; min-width: 0; border: 0; border-radius: 0; outline: none; background: none; color: var(--siye-ink); font-size: 16px; }
@@ -1025,34 +1014,16 @@ html.dark .platform-choice[data-platform="douyin"][aria-pressed="true"] .platfor
   border-color: color-mix(in srgb, var(--siye-brand) 78%, var(--siye-line));
   box-shadow: 0 0 0 4px var(--siye-brand-soft), var(--siye-shadow-lg);
 }
-.home .search-box.has-popover,
-.home .search-box.has-popover:hover,
-.home .search-box.has-popover:focus-within {
-  border-radius: 28px 28px 0 0;
-  border-color: color-mix(in srgb, var(--siye-line-strong) 90%, transparent);
-  border-bottom-color: transparent;
-  box-shadow: 0 14px 36px -8px rgb(15 23 42 / 0.14);
-}
 .search-popover-card {
-  position: absolute;
-  left: -1px;
-  right: -1px;
-  top: 100%;
-  z-index: 30;
-  padding: 0 8px 10px;
-  border: 1px solid var(--siye-line-strong);
-  border-top: 0;
-  border-radius: 0 0 26px 26px;
+  margin-top: 7px;
+  padding: 7px 8px 8px;
+  border: 1px solid var(--siye-line);
+  border-radius: 16px;
   background: var(--siye-surface-elevated);
-  box-shadow: 0 16px 34px -10px rgb(15 23 42 / 0.14);
+  box-shadow: var(--siye-shadow-sm);
 }
-.home .search-popover-card {
-  border-color: color-mix(in srgb, var(--siye-line-strong) 90%, transparent);
-  border-radius: 0 0 28px 28px;
-}
-.search-popover-divider {
-  margin: 0 12px 8px;
-  border-top: 1px solid color-mix(in srgb, var(--siye-line) 80%, transparent);
+@media (max-width: 700px) {
+  .home .search-popover-card { margin-inline: 16px; }
 }
 .search-popover-head {
   display: flex;
@@ -1085,8 +1056,9 @@ html.dark .platform-choice[data-platform="douyin"][aria-pressed="true"] .platfor
   list-style: none;
   margin: 0;
   padding: 0;
-  max-height: 240px;
+  max-height: min(148px, 26dvh);
   overflow-y: auto;
+  overscroll-behavior: contain;
 }
 .search-popover-row {
   display: flex;
@@ -1157,13 +1129,10 @@ html.dark .platform-choice[data-platform="douyin"][aria-pressed="true"] .platfor
   color: var(--siye-red);
   background: color-mix(in srgb, var(--siye-red) 10%, transparent);
 }
-html.dark .search-box.has-popover,
-html.dark .search-popover-card {
-  box-shadow: 0 18px 38px -8px rgb(0 0 0 / 0.48);
-}
 .home .search-submit {
-  height: 40px;
-  padding: 0 15px;
+  width: 42px;
+  height: 42px;
+  padding: 0;
   border-radius: 999px;
   background: var(--siye-brand);
   color: #fff;
@@ -1179,9 +1148,9 @@ html.dark .home .search-submit { color: var(--siye-bg); }
 .search-scope .platform-choice[aria-pressed="true"]:not(:disabled) {
   background: var(--siye-brand-soft) !important;
   color: var(--siye-brand-ink) !important;
-  box-shadow: inset 0 0 0 1px var(--siye-brand);
+  box-shadow: none;
 }
-.home .scope { gap: 8px; margin-top: 22px; }
+.home .scope { gap: 8px; margin-top: 18px; }
 .home .scope-label { color: var(--siye-secondary); }
 .home .platform-choice {
   height: 34px;
@@ -1234,15 +1203,13 @@ html.dark .home .search-submit { color: var(--siye-bg); }
 .search-shell > .search-zone .search-panel { margin-bottom: 0; }
 .search-shell > .search-zone .search-box { min-height: 48px; }
 .search-shell > .search-zone .search-box input { height: 36px; font-size: 15px; }
-.search-shell > .search-zone .search-submit { min-height: 36px; }
+.search-shell > .search-zone .search-submit { width: 36px; height: 36px; min-height: 36px; padding: 0; }
 .search-shell > .search-zone .scope { justify-content: flex-start; gap: 6px; margin-top: 10px; }
 .search-headline { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-bottom: 10px; }
 .search-headline-main { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; min-width: 0; }
 .search-headline h1 { margin: 0; color: var(--siye-ink); font-size: 24px; line-height: 1.35; font-weight: 650; overflow-wrap: anywhere; }
 .search-result-meta { display: flex; flex-wrap: wrap; gap: 4px 10px; color: var(--siye-secondary); font-size: 13px; }
 .search-headline .button-row { flex-shrink: 0; }
-.home-back-row { display: flex; justify-content: center; margin-top: 8px; }
-.home-back-row + .home-panels { margin-top: 16px; }
 .track-shelf { width: min(100%, 660px); margin: 26px auto 0; font-size: 12px; color: var(--siye-secondary); }
 .track-shelf + .home-panels { margin-top: 24px; }
 .track-shelf header, .track-row { display: flex; gap: 10px; justify-content: space-between; }
@@ -1290,10 +1257,6 @@ html.dark .home .search-submit { color: var(--siye-bg); }
   .track-controls .btn, .track-delta .btn { flex: 1; min-height: 40px; padding-inline: 7px; gap: 5px; }
 }
 .track-action:disabled { opacity: .55; cursor: default; }
-.home-last-search { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 6px 0; border: 0; background: none; color: var(--siye-brand-ink); font-size: 13px; font-weight: 600; white-space: nowrap; }
-.home-last-search svg { width: 16px; height: 16px; flex: none; }
-.home-last-search:hover { text-decoration: underline; text-underline-offset: 4px; }
-.home-last-search:focus-visible { outline: 2px solid var(--siye-brand); outline-offset: 3px; border-radius: 3px; }
 .progress-strip { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px; margin-bottom: 10px; }
 .progress-item { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-height: 30px; padding: 2px 8px; border-radius: 6px; background: var(--siye-soft); color: var(--siye-ink); font-size: 12px; }
 .progress-item small { color: var(--siye-secondary); font-size: 11px; }
@@ -1947,7 +1910,6 @@ footer > div { width: 100% !important; max-width: none !important; padding: 0 !i
   .search-box { min-height: 56px; padding-left: 18px; gap: 10px; }
   .search-box input { font-size: 14px; }
   .search-submit { width: 40px; height: 40px; padding: 0; }
-  .search-submit-label { display: none; }
   .home .search-submit { width: 44px; height: 44px; padding: 0; }
   .scope { gap: 0 2px; margin-top: 12px; }
   .scope-label { margin-right: 2px; font-size: 11px; }
@@ -2953,10 +2915,9 @@ footer > div { width: 100% !important; max-width: none !important; padding: 0 !i
   .app-header .main-nav > button { flex: none; }
   .search-shell { margin-top: 10px; }
   .search-shell > .search-zone { margin-bottom: 12px; }
-  .search-shell .home-back { margin-bottom: 4px; }
+  .search-shell .search-destinations { margin-bottom: 4px; }
   .search-shell .results-block { margin-top: 10px; }
   .search-shell .track-delta { gap: 6px; padding: 8px; margin-bottom: 0; }
-  .search-shell .search-scope .platform-tile-dot { display: none; }
   .search-shell .search-scope .platform-choice { gap: 4px; padding-inline: 6px !important; }
   .search-shell .platform-fetch { min-height: 32px; }
   .search-shell .toolbar { margin-bottom: 10px; }
@@ -3187,48 +3148,6 @@ footer > div { width: 100% !important; max-width: none !important; padding: 0 !i
 .extension-loading { position: fixed; right: 0; top: 0; z-index: 80; width: min(360px, 100%); padding: 24px; background: var(--siye-bg); border: 1px solid var(--siye-line); }
 @media (max-width: 600px) { .extension-card { padding: 16px; } .extension-card-heading { flex-wrap: wrap; } .extension-state { margin-left: 0; } }
 
-/* ============================================================
-   Core AI Mode & Home Search-Bar AI Entry
-   ============================================================ */
-.search-ai-mode {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  gap: 6px;
-  height: 40px;
-  padding: 0 16px;
-  border-radius: 999px;
-  border: 0;
-  background: color-mix(in srgb, var(--siye-brand-soft) 72%, var(--siye-surface-elevated));
-  color: var(--siye-brand-ink);
-  font-size: 13px;
-  font-weight: 600;
-  white-space: nowrap;
-  cursor: pointer;
-  box-shadow: none;
-  transition: background-color 0.16s ease, box-shadow 0.16s ease, transform 0.12s ease;
-}
-.search-ai-mode svg {
-  width: 15px;
-  height: 15px;
-  color: var(--siye-brand);
-}
-.search-ai-mode:hover {
-  background: var(--siye-brand-soft);
-  box-shadow: none;
-  transform: translateY(-1px);
-}
-.search-ai-mode[data-has-query="true"] {
-  background: var(--siye-brand-soft);
-  box-shadow: none;
-}
-html.dark .search-ai-mode[data-has-query="true"] {
-  box-shadow: none;
-}
-.search-ai-mode:active {
-  transform: scale(0.98);
-}
 
 /* AI Model Settings */
 .ai-profiles-panel {
@@ -5250,19 +5169,12 @@ html.dark .ai-composer-send {
   }
   .ai-composer-card { padding: 12px 12px 10px; border-radius: 20px; }
   .ai-answer-prose { font-size: 15px; }
-  .search-ai-mode {
-    padding: 0 12px;
-  }
 }
 @media (max-width: 580px) {
-  .home .search-box { flex-wrap: wrap; row-gap: 4px; border-radius: 22px; padding: 5px 10px 10px; }
-  .home .search-destinations { flex: 1 0 100%; }
-  .home .search-destinations button { flex: 1; padding: 0 6px; }
+  .home .search-destinations { gap: 3px; margin-top: 6px; }
+  .home .search-destinations button { padding-inline: 6px; font-size: 12px; }
   .home .scope { gap: 6px; margin-top: 16px; }
   .home .platform-choice { padding-inline: 7px !important; }
-  .home .platform-tile-dot { display: none; }
-  .search-shell .search-local-entry { padding: 0 8px; }
-  .search-shell .search-local-entry svg { display: none; }
 }
 @media (max-width: 380px) {
   .home .scope { gap: 5px; }

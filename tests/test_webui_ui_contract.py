@@ -190,12 +190,13 @@ def test_platform_status_exposes_full_status_text():
 
 # ── 结果页「返回首页」+ 0 结果算失败（2026-09-19）────────────────────────
 
-def test_back_home_button_precedes_the_search_form():
-    """返回入口使用文本按钮，独占一行，不挤压搜索框。"""
+def test_back_home_button_is_passed_to_search_bar_navigation():
+    """结果页用搜索栏的独立导航行，不把返回入口塞进输入框。"""
     zone = _SEARCH_PAGE.index('className="search-zone"')
-    back = _SEARCH_PAGE.index('className="text-link home-back"', zone)
-    assert zone < back < _SEARCH_PAGE.index("<SearchBar", zone)
-
+    bar_start = _SEARCH_PAGE.index("<SearchBar", zone)
+    bar_end = _SEARCH_PAGE.index("/>", _SEARCH_PAGE.index('className="text-link home-back"', bar_start))
+    bar_props = _SEARCH_PAGE[bar_start:bar_end]
+    assert "navigation=" in bar_props and 'className="text-link home-back"' in bar_props
 
 def test_back_home_does_not_clear_results():
     """「返回首页」只切视图：不能顺手清结果/任务。"""
@@ -709,7 +710,7 @@ def test_language_switch_stays_unmounted_while_ui_is_chinese_only():
 
 
 def test_home_search_bar_exposes_ai_mode_only_on_home():
-    """Google 风格「AI 模式」按钮只在首页搜索框右侧显示，普通结果页保持纯净。"""
+    """AI 快捷入口只在首页显示，普通结果页保持纯净。"""
     search_bar = (_ROOT / "components" / "search" / "SearchBar.tsx").read_text(encoding="utf-8")
     assert "home && !isSearching && (onAskAi || onOpenAiMode)" in search_bar
     assert 'className="search-ai-mode"' in search_bar

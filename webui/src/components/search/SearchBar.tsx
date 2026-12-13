@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useReducer, useRef, useState, FormEvent, Dispatch, SetStateAction } from "react";
+import { type ReactNode, useCallback, useEffect, useReducer, useRef, useState, FormEvent, Dispatch, SetStateAction } from "react";
 import { ArrowRight, HardDrive, Search, Loader2, X, RotateCcw, Sparkles } from "lucide-react";
 import type { PlatformSlug } from "@/types/search";
-import { PLATFORM_LABELS, PLATFORM_COLORS } from "@/types/search";
+import { PLATFORM_LABELS } from "@/types/search";
 import type { SearchHistoryItem } from "@/lib/searchExperience";
 import { INITIAL_POPOVER_STATE, searchPopoverReducer } from "@/lib/searchPopover";
 import type { PlatformLimitMap } from "@/lib/platformLimits";
@@ -39,10 +39,11 @@ interface SearchBarProps {
   onPlatformFetch?: (platform: PlatformSlug) => void;
   /** 正在单独获取的平台（显示转圈）。 */
   fetchingPlatform?: PlatformSlug | null;
-  /** 仅首页右侧「AI 模式」按钮回调（框内有字时直接提问，无字时打开 AI 模式页面）。 */
+  /** 仅首页「AI 模式」按钮回调（框内有字时直接提问，无字时打开 AI 模式页面）。 */
   onAskAi?: (question: string, platforms: PlatformSlug[]) => void;
   onOpenAiMode?: () => void;
   onSearchLocal?: (query: string) => void;
+  navigation?: ReactNode;
 }
 
 export function SearchBar({
@@ -67,6 +68,7 @@ export function SearchBar({
   onAskAi,
   onOpenAiMode,
   onSearchLocal,
+  navigation,
 }: SearchBarProps) {
   const { t } = useTranslation();
   // 零勾选提交时的提示：不禁用按钮，仅提示先选平台；用户开始勾选即清除。
@@ -110,6 +112,9 @@ export function SearchBar({
     };
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
+        if (event.target instanceof HTMLElement && event.target.closest(".search-popover-card")) {
+          searchInputRef.current?.focus({ preventScroll: true });
+        }
         dispatchPopover({ type: "escape" });
       }
     };
@@ -180,7 +185,39 @@ export function SearchBar({
     onAskAi?.(trimmed, Array.from(selectedPlatforms) as PlatformSlug[]);
   }, [keyword, selectedPlatforms, onAskAi, onOpenAiMode]);
 
-  const showPopover = popoverOpen === "open" && history.length > 0;
+  const showPopover = popoverOpen === "open" && !isSearching && history.length > 0 && (!home || !keyword.trim());
+  const suggestions = showPopover && (
+    <SearchPopover history={history} disabled={isSearching} onItemClick={handleHistoryItemClick}
+      onRemove={onHistoryRemove} onClear={onHistoryClear} />
+  );
+  const destinations = (
+    <div className="search-destinations">
+      {!home && navigation}
+      {!isSearching && onSearchLocal && <button type="button" className="search-local-entry"
+        title={t("localSearch.shortcutHint")}
+        onClick={() => {
+          dispatchPopover({ type: "outside_pointer" });
+          onSearchLocal(keyword.trim());
+        }}>
+        <HardDrive aria-hidden="true" />
+        {t("localSearch.shortcut")}
+      </button>}
+      {home && !isSearching && (onAskAi || onOpenAiMode) && (
+        <button
+          type="button"
+          onClick={handleAiButtonClick}
+          className="search-ai-mode"
+          data-tour="search-ai-mode"
+          aria-label={t("ai.modeButton")}
+          title={keyword.trim() ? t("ai.askButtonTitle") : t("ai.openButtonTitle")}
+        >
+          <Sparkles aria-hidden="true" />
+          <span>{t("ai.modeButton")}</span>
+        </button>
+      )}
+      {home && navigation}
+    </div>
+  );
 
   return (
     <form
@@ -188,8 +225,8 @@ export function SearchBar({
       onSubmit={handleSubmit}
       className="search-area search-panel relative rounded-[22px] border-0 bg-transparent p-0 shadow-none"
     >
-      {/* 搜索行：输入 + 操作（展开最近搜索时与下方浮层融为一体） */}
-      <div className={`search-box search-row flex items-stretch gap-2.5 ${showPopover ? "has-popover" : ""}`}>
+      {!home && destinations}
+      <div className="search-box search-row flex items-stretch gap-2.5">
         <div className="search-leading" aria-hidden="true">
           <Search aria-hidden="true" />
         </div>
@@ -198,12 +235,16 @@ export function SearchBar({
             ref={searchInputRef}
             type="text"
             value={keyword}
-            onChange={(e) => onKeywordChange(e.target.value)}
+            onChange={(e) => {
+              onKeywordChange(e.target.value);
+              dispatchPopover({ type: e.target.value.trim() ? "outside_pointer" : "focus_within" });
+            }}
             placeholder={home ? t("search.placeholderHome") : t("search.placeholder")}
             maxLength={200}
             disabled={isSearching}
             // 只有输入框聚焦打开浮层；关闭由 document pointerdown
             // 外部点击 / Escape / 提交搜索驱动，不再依赖 blur。
+            onClick={() => dispatchPopover({ type: "focus_within" })}
             onFocus={() => {
               if (!suppressPopoverOnFocusRef.current) {
                 dispatchPopover({ type: "focus_within" });
@@ -222,6 +263,7 @@ export function SearchBar({
             onClick={() => {
               onKeywordChange("");
               searchInputRef.current?.focus();
+              dispatchPopover({ type: "focus_within" });
             }}
             aria-label={t("search.clearKeyword")}
             title={t("search.clearKeyword")}
@@ -240,7 +282,7 @@ export function SearchBar({
             {isCancelling ? <Loader2 className="w-4 h-4 animate-spin" /> : <X className="w-4 h-4" />}
             {t("search.cancel")}
           </button>
-        ) : !home || keyword.trim() ? (
+        ) : (
           <button
             type="submit"
             disabled={!keyword.trim()}
@@ -249,45 +291,10 @@ export function SearchBar({
             title={t("search.submit")}
           >
             <ArrowRight aria-hidden="true" />
-            <span className="search-submit-label" aria-hidden="true">{t("search.submit")}</span>
           </button>
-        ) : null}
-        <div className="search-destinations">
-          {!isSearching && onSearchLocal && <button type="button" className="search-local-entry"
-            title={t("localSearch.shortcutHint")}
-            onClick={() => {
-              dispatchPopover({ type: "outside_pointer" });
-              onSearchLocal(keyword.trim());
-            }}>
-            <HardDrive aria-hidden="true" />
-            {t("localSearch.shortcut")}
-          </button>}
-          {home && !isSearching && (onAskAi || onOpenAiMode) && (
-            <button
-              type="button"
-              onClick={handleAiButtonClick}
-              className="search-ai-mode"
-              data-tour="search-ai-mode"
-              data-has-query={keyword.trim() ? "true" : "false"}
-              aria-label={t("ai.modeButton")}
-              title={keyword.trim() ? t("ai.askButtonTitle") : t("ai.openButtonTitle")}
-            >
-              <Sparkles aria-hidden="true" />
-              <span>{t("ai.modeButton")}</span>
-            </button>
-          )}
-        </div>
-        {/* 聚焦浮层：与外层搜索框同宽、无缝衔接（必须 === "open"，"closed" 也是 truthy 字符串） */}
-        {showPopover && (
-          <SearchPopover
-            history={history}
-            disabled={isSearching}
-            onItemClick={handleHistoryItemClick}
-            onRemove={onHistoryRemove}
-            onClear={onHistoryClear}
-          />
         )}
       </div>
+      {suggestions}
 
       {/* 平台选择：浅色胶囊。每颗胶囊右边的 ⟳ 是"单独获取这个平台"，
           用于只补/只更新某一个平台的结果，不重跑其它平台（见 SearchPage.handleRetry）。 */}
@@ -297,7 +304,6 @@ export function SearchBar({
         <span className="scope-label">{t("search.scope")}</span>
         {ALL_PLATFORMS.map((p) => {
           const isSelected = selectedPlatforms.has(p);
-          const color = PLATFORM_COLORS[p];
           const isFetching = fetchingPlatform === p;
           return (
             <span key={p} className="platform-choice-group">
@@ -309,11 +315,6 @@ export function SearchBar({
                 data-platform={p}
                 aria-pressed={isSelected}
               >
-                <span
-                  className="platform-tile-dot"
-                  style={{ backgroundColor: color }}
-                  aria-hidden="true"
-                />
                 <PlatformGlyph platform={p} size={16} variant="brand" className="platform-tile-glyph" />
                 <span>{PLATFORM_LABELS[p]}</span>
               </button>
@@ -339,6 +340,7 @@ export function SearchBar({
           {t("onboarding.emptyPlatformPrompt")}
         </p>
       )}
+      {home && destinations}
     </form>
   );
 }

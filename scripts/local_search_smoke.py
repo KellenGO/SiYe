@@ -148,6 +148,11 @@ def main() -> None:
             context.add_init_script(
                 "localStorage.setItem('mediacrawler_license_accepted','true');"
                 "localStorage.setItem('siye_onboarding_preference_v1','completed');"
+                "const platforms = ['xhs','douyin','bilibili','zhihu'];"
+                "localStorage.setItem('aggregate_search_platform_pref', JSON.stringify(platforms));"
+                "localStorage.setItem('aggregate_search_history', JSON.stringify(["
+                "{keyword:'咖啡机选购', platforms, searchedAt:new Date().toISOString()},"
+                "...Array.from({length:9}, (_, i) => ({keyword:'测试历史 '+i, platforms, searchedAt:new Date().toISOString()}))]));"
             )
             errors = []
             outbound_actions = []
@@ -171,12 +176,44 @@ def main() -> None:
             expect(page.get_by_label("搜索本机记录")).to_have_value("咖啡机")
 
             page.goto(ORIGIN + "/")
-            page.locator(".home .search-input-wrap input").fill("咖啡机")
+            primary = page.locator(".home .search-input-wrap input")
+            suggestions = page.locator(".home .search-popover-card")
+            quick = page.locator(".home .search-destinations")
+            scope = page.locator(".home .search-scope")
+            box = page.locator(".home .search-box")
+            expect(page.locator(".home .search-box .search-destinations")).to_have_count(0)
+            expect(quick.get_by_role("button", name="AI 模式")).to_be_visible()
+            primary.click()
+            expect(suggestions).to_be_visible()
+            for width, height in ((1366, 900), (390, 844), (320, 680)):
+                page.set_viewport_size({"width": width, "height": height})
+                source, popup, platforms = (element.bounding_box() for element in (box, suggestions, scope))
+                assert abs(popup["x"] - source["x"]) <= 1 and abs(popup["width"] - source["width"]) <= 1
+                assert 0 <= popup["y"] - (source["y"] + source["height"]) <= 10
+                assert popup["y"] + popup["height"] <= platforms["y"]
+                assert suggestions.locator("ul").evaluate("el => el.scrollHeight > el.clientHeight")
+                expect(quick.get_by_role("button", name="AI 模式")).to_be_in_viewport()
+                assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1")
+                page.screenshot(path=str(OUTPUT / f"recent-search-{width}.png"))
+            entry = suggestions.get_by_role("button", name="咖啡机选购", exact=False).first
+            entry.focus()
+            entry.press("Escape")
+            expect(primary).to_be_focused()
+            expect(suggestions).to_have_count(0)
+            primary.click()  # Already focussed; a click must still reopen the suggestion panel.
+            entry.click()
+            expect(primary).to_have_value("咖啡机选购")
+            expect(primary).to_be_focused()
+            expect(suggestions).to_have_count(0)
+            for button in scope.locator(".platform-choice").all():
+                expect(button).to_have_attribute("aria-pressed", "true")
+            primary.fill("咖啡机")
+            expect(suggestions).to_have_count(0)
             for width in (1366, 390, 320):
                 page.set_viewport_size({"width": width, "height": 844})
                 expect(page.get_by_role("button", name="搜本机", exact=True)).to_be_in_viewport()
-                assert page.locator(".home .platform-choice").evaluate_all(
-                    "buttons => new Set(buttons.map(button => button.getBoundingClientRect().top)).size === 1"
+                assert page.locator(".home .platform-choice-group").evaluate_all(
+                    "groups => groups.every(group => group.offsetTop === groups[0].offsetTop)"
                 )
                 assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1")
                 page.screenshot(path=str(OUTPUT / f"home-entry-{width}.png"))

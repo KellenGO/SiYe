@@ -301,8 +301,8 @@ def main():
 
                 before_search = len([item for item in mutations if item[1] == "/api/search/jobs"])
                 search.focus()
-                # 聚焦浮层只列最近搜索；此前的固定推荐词已移除。
-                expect(page.get_by_text("最近搜索", exact=True)).to_be_visible()
+                # 首次访问没有历史时，不打开空的建议框。
+                expect(page.locator(".search-popover-card")).to_have_count(0)
 
                 search.fill("剪辑入门")
                 assert before_search == 0, "Tutorial navigation must not start a search"
@@ -314,10 +314,9 @@ def main():
                 expect(douyin_button).to_have_attribute("aria-pressed", "true")
                 expect(xhs_button).to_have_attribute("aria-pressed", "false")
                 search.fill("临时关键词")
-                search.focus()
-                history_pick = page.get_by_title(re.compile("填入「剪辑入门」"))
+                search.click()
+                history_pick = page.locator(".search-popover-card").get_by_role("button", name=re.compile("^剪辑入门"))
                 expect(history_pick).to_be_visible()
-                expect(page.get_by_text("上次：小", exact=False)).to_be_visible()
                 history_pick.click()
                 expect(search).to_have_value("剪辑入门")
                 expect(search).to_be_focused()
@@ -410,16 +409,15 @@ def main():
                 assert history_panel.bounding_box()["y"] < board.bounding_box()["y"], "Home panels must stack"
                 assert columns.evaluate("el => getComputedStyle(el).gridTemplateColumns.split(' ').length") == 1
                 assert page.locator(".home").evaluate("el => el.scrollWidth <= el.clientWidth"), "Home overflow at 320px"
-                space_trigger = page.get_by_role("button", name="当前空间", exact=True).bounding_box()
                 search_box = page.locator(".home .search-box").bounding_box()
-                assert search_box["x"] >= space_trigger["x"] + space_trigger["width"], "Space trigger overlaps home search"
+                assert 0 <= search_box["x"] and search_box["x"] + search_box["width"] <= 320, "Search box overflows at 320px"
                 page.set_viewport_size({"width": 1920, "height": 1080})
                 assert history_panel.bounding_box()["y"] == board.bounding_box()["y"], "Home panels must share a row"
                 assert history_panel.bounding_box()["x"] < board.bounding_box()["x"], "Recent searches must lead on desktop"
                 desktop_search = page.locator(".home .search-box").bounding_box()
                 home_title = page.locator(".home-title")
                 expect(home_title).to_have_text("四野")
-                expect(home_title).to_have_css("font-size", "82px")
+                expect(home_title).to_be_visible()
                 expect(home_title).to_have_css("text-align", "center")
                 title_box = home_title.bounding_box()
                 panels = page.locator(".home-panels").bounding_box()

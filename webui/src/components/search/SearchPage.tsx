@@ -290,12 +290,7 @@ export function SearchPage({ active = true, homeRequested = false, onViewChange,
   return (
     <div className={isHome ? `home ${homePreferences.mode === "min" ? "minimal" : ""}` : "preview-container search-shell"}>
       <div className="search-zone">
-        {isHome ? <h1 className="home-title">{t("brand.name")}</h1> : (
-          <button type="button" className="text-link home-back" onClick={goHome}>
-            <ArrowLeft aria-hidden="true" />
-            {t("search.backToHome")}
-          </button>
-        )}
+        {isHome && <h1 className="home-title">{t("brand.name")}</h1>}
         <SearchBar
           home={isHome}
           keyword={keyword}
@@ -321,18 +316,19 @@ export function SearchPage({ active = true, homeRequested = false, onViewChange,
           onAskAi={onAskAi}
           onOpenAiMode={onOpenAiMode}
           onSearchLocal={onSearchLocal}
+          navigation={isHome ? displayJobResponse && (
+            <button type="button" className="home-last-search" onClick={showLastResults}>
+              <Clock3 aria-hidden="true" />
+              {t("search.viewLastSearch", { count: displayJobResponse.results.length })}
+            </button>
+          ) : (
+            <button type="button" className="text-link home-back" onClick={goHome}>
+              <ArrowLeft aria-hidden="true" />
+              {t("search.backToHome")}
+            </button>
+          )}
         />
       </div>
-
-      {/* 带着结果回到首页时的回程入口：结果没有被清掉，点这里回去。 */}
-      {isHome && displayJobResponse && (
-        <div className="home-back-row">
-          <button type="button" className="home-last-search" onClick={showLastResults}>
-            <Clock3 aria-hidden="true" />
-            {t("search.viewLastSearch", { count: displayJobResponse.results.length })}
-          </button>
-        </div>
-      )}
 
       {isHome && <TrackedSearchShelf tracking={tracking} busy={busy} onRefresh={refreshTrackedSearch} />}
       <ConfirmDialog open={!!tracking.removing} danger title={t("tracking.confirm", { keyword: tracking.removing?.keyword })}

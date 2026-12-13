@@ -29,7 +29,7 @@ function formatTime(iso: string): string {
 }
 
 /**
- * 搜索下拉浮层：与外层搜索框同宽、无缝衔接。
+ * 最近搜索紧跟输入框，不遮挡平台和快捷入口。
  * - 点击历史项只填入关键词；
  * - 关闭规则由 lib/searchPopover 的 reducer 驱动（focus_left / search_started / picked）。
  */
@@ -44,7 +44,6 @@ export function SearchPopover({
   if (history.length === 0) return null;
   return (
     <div className="search-popover-card">
-      <div className="search-popover-divider" aria-hidden="true" />
       <div className="search-popover-head">
         <span>{t("search.recent")}</span>
         <button
