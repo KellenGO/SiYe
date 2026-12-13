@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useReducer, useRef, useState, FormEvent, Dispatch, SetStateAction } from "react";
-import { ArrowRight, Search, Loader2, X, RotateCcw, Sparkles } from "lucide-react";
+import { ArrowRight, HardDrive, Search, Loader2, X, RotateCcw, Sparkles } from "lucide-react";
 import type { PlatformSlug } from "@/types/search";
 import { PLATFORM_LABELS, PLATFORM_COLORS } from "@/types/search";
 import type { SearchHistoryItem } from "@/lib/searchExperience";
@@ -42,6 +42,7 @@ interface SearchBarProps {
   /** 仅首页右侧「AI 模式」按钮回调（框内有字时直接提问，无字时打开 AI 模式页面）。 */
   onAskAi?: (question: string, platforms: PlatformSlug[]) => void;
   onOpenAiMode?: () => void;
+  onSearchLocal?: (query: string) => void;
 }
 
 export function SearchBar({
@@ -65,6 +66,7 @@ export function SearchBar({
   fetchingPlatform,
   onAskAi,
   onOpenAiMode,
+  onSearchLocal,
 }: SearchBarProps) {
   const { t } = useTranslation();
   // 零勾选提交时的提示：不禁用按钮，仅提示先选平台；用户开始勾选即清除。
@@ -228,10 +230,6 @@ export function SearchBar({
           </button>
         )}
 
-        {home && !isSearching && keyword.trim() && (onAskAi || onOpenAiMode) && (
-          <span className="search-bar-divider" aria-hidden="true" />
-        )}
-
         {isSearching ? (
           <button
             type="button"
@@ -242,32 +240,43 @@ export function SearchBar({
             {isCancelling ? <Loader2 className="w-4 h-4 animate-spin" /> : <X className="w-4 h-4" />}
             {t("search.cancel")}
           </button>
-        ) : !home ? (
+        ) : !home || keyword.trim() ? (
           <button
             type="submit"
             disabled={!keyword.trim()}
             className="search-submit"
             aria-label={t("search.submit")}
+            title={t("search.submit")}
           >
             <ArrowRight aria-hidden="true" />
             <span className="search-submit-label" aria-hidden="true">{t("search.submit")}</span>
           </button>
         ) : null}
-        {home && !isSearching && (onAskAi || onOpenAiMode) && (
-          <button
-            type="button"
-            onClick={handleAiButtonClick}
-            className="search-ai-mode"
-            data-tour="search-ai-mode"
-            data-has-query={keyword.trim() ? "true" : "false"}
-            aria-label={t("ai.modeButton")}
-            title={keyword.trim() ? t("ai.askButtonTitle") : t("ai.openButtonTitle")}
-          >
-            <Sparkles aria-hidden="true" />
-            <span>{t("ai.modeButton")}</span>
-          </button>
-        )}
-
+        <div className="search-destinations">
+          {!isSearching && onSearchLocal && <button type="button" className="search-local-entry"
+            title={t("localSearch.shortcutHint")}
+            onClick={() => {
+              dispatchPopover({ type: "outside_pointer" });
+              onSearchLocal(keyword.trim());
+            }}>
+            <HardDrive aria-hidden="true" />
+            {t("localSearch.shortcut")}
+          </button>}
+          {home && !isSearching && (onAskAi || onOpenAiMode) && (
+            <button
+              type="button"
+              onClick={handleAiButtonClick}
+              className="search-ai-mode"
+              data-tour="search-ai-mode"
+              data-has-query={keyword.trim() ? "true" : "false"}
+              aria-label={t("ai.modeButton")}
+              title={keyword.trim() ? t("ai.askButtonTitle") : t("ai.openButtonTitle")}
+            >
+              <Sparkles aria-hidden="true" />
+              <span>{t("ai.modeButton")}</span>
+            </button>
+          )}
+        </div>
         {/* 聚焦浮层：与外层搜索框同宽、无缝衔接（必须 === "open"，"closed" 也是 truthy 字符串） */}
         {showPopover && (
           <SearchPopover

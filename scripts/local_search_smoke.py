@@ -150,15 +150,40 @@ def main() -> None:
                 "localStorage.setItem('siye_onboarding_preference_v1','completed');"
             )
             errors = []
+            outbound_actions = []
             page = context.new_page()
+            page.on("request", lambda request: outbound_actions.append(request.url)
+                    if request.method == "POST" and request.url.startswith((ORIGIN + "/api/search", ORIGIN + "/api/ai"))
+                    else None)
             page.set_default_timeout(6000)
             page.on("pageerror", lambda error: errors.append(str(error)))
 
             page.goto(ORIGIN + "/")
             page.get_by_role("button", name="本机搜索", exact=True).click()
             expect(page.locator(".local-search-overview-grid")).to_contain_text("2 条")
-
+            page.get_by_role("button", name="在相关备注中搜索").click()
+            expect(page.get_by_label("搜索本机记录")).to_be_focused()
+            expect(page.get_by_label("搜索本机记录")).to_have_attribute("placeholder", "在相关备注中搜索")
+            page.screenshot(path=str(OUTPUT / "local-overview.png"))
             page.get_by_label("搜索本机记录").fill("咖啡机")
+            expect(page.get_by_role("tab", name="相关备注 1")).to_have_attribute("aria-selected", "true")
+            page.get_by_role("button", name="清除筛选条件").click()
+            expect(page.get_by_label("搜索本机记录")).to_have_value("咖啡机")
+
+            page.goto(ORIGIN + "/")
+            page.locator(".home .search-input-wrap input").fill("咖啡机")
+            for width in (1366, 390, 320):
+                page.set_viewport_size({"width": width, "height": 844})
+                expect(page.get_by_role("button", name="搜本机", exact=True)).to_be_in_viewport()
+                assert page.locator(".home .platform-choice").evaluate_all(
+                    "buttons => new Set(buttons.map(button => button.getBoundingClientRect().top)).size === 1"
+                )
+                assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1")
+                page.screenshot(path=str(OUTPUT / f"home-entry-{width}.png"))
+            page.get_by_role("button", name="搜本机", exact=True).click()
+            expect(page.get_by_label("搜索本机记录")).to_have_value("咖啡机")
+            page.set_viewport_size({"width": 1366, "height": 900})
+
             page.get_by_label("排除词").fill("开箱")
             expect(page.locator(".local-search-summary")).to_contain_text("全部命中5")
             expect(page.locator(".local-search-sections")).to_contain_text("半自动咖啡机长期使用清单")
@@ -176,18 +201,22 @@ def main() -> None:
             expect(page.locator(".local-content-drawer")).to_be_visible()
             page.get_by_role("button", name="关闭内容详情").click()
 
-            # Switch back to All and click AI conversation match -> jumps to AI page at turn-2
-            page.get_by_role("tab", name="全部命中 5").click()
+            # Follow an AI match and return with the same local query and filters.
+            page.get_by_role("tab", name="AI 对话 1").click()
             page.locator(".local-search-ai-card").first.click()
             expect(page.locator(".ai-mode-shell")).to_be_visible()
             expect(page.locator("[data-turn-id='t2']")).to_be_visible()
 
-            # Verify narrow viewport has no horizontal overflow
-            page.goto(ORIGIN + "/#/local-search")
+            page.go_back()
+            expect(page.get_by_label("搜索本机记录")).to_have_value("咖啡机")
+            expect(page.get_by_label("排除词")).to_have_value("开箱")
+            expect(page.get_by_role("tab", name="AI 对话 1")).to_have_attribute("aria-selected", "true")
+            page.get_by_role("tab", name="全部命中 5").click()
             page.set_viewport_size({"width": 390, "height": 844})
-            page.get_by_label("搜索本机记录").fill("咖啡机")
-            expect(page.locator(".local-search-summary")).to_be_visible()
+            expect(page.locator(".local-search-note-card")).to_be_visible()
+            page.screenshot(path=str(OUTPUT / "local-search-mobile.png"))
             assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1")
+            assert outbound_actions == [], outbound_actions
 
             assert errors == [], f"Unexpected page errors: {errors}"
             browser.close()

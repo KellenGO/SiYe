@@ -5,6 +5,7 @@ import { AuthorFooter } from '@/components/layout/AuthorFooter'
 import { ScrollToTopButton } from '@/components/layout/ScrollToTopButton'
 import { LicenseDisclaimer, isLicenseAccepted } from '@/components/license/LicenseDisclaimer'
 import { SearchPage } from '@/components/search/SearchPage'
+import type { LocalSearchFilters } from '@/components/localSearch/LocalSearchPage'
 import { AccountAutoSync } from '@/components/accounts/AccountAutoSync'
 import { GettingStarted } from '@/components/help/GettingStarted'
 import { useOnboarding } from '@/hooks/useOnboarding'
@@ -79,6 +80,7 @@ function AppContent() {
   const [settingsSection, setSettingsSection] = useState<SettingsSection>(initialRoute.settings)
   const [accountsVisited, setAccountsVisited] = useState(initialRoute.view === 'accounts')
   const [searchVisited, setSearchVisited] = useState(initialRoute.view === 'search')
+  const [localFilters, setLocalFilters] = useState<LocalSearchFilters>()
   const [compactNotifications, setCompactNotifications] = useState(
     () => window.matchMedia('(max-width: 700px)').matches,
   )
@@ -158,6 +160,11 @@ function AppContent() {
     window.location.hash = '/ai'
   }, [])
 
+  const searchLocally = useCallback((query: string) => {
+    setLocalFilters({ query, exclude: '', scope: 'all', platform: null })
+    window.location.hash = '/local-search'
+  }, [])
+
   const askAiFromHome = useCallback((question: string, platforms: PlatformSlug[]) => {
     const id = ++pendingAiSeq.current
     setSelectionDraft(null)
@@ -228,7 +235,7 @@ function AppContent() {
             {!onboarding.preferenceSaved && <p role="status" className="guide-storage-warning">{t("onboarding.storageUnavailable")}</p>}
             {/* 引导高亮按实际坐标定位，期间不对搜索容器做位移。 */}
             {(searchVisited || viewMode === 'search') && <div hidden={viewMode !== 'search'} className={onboarding.step === null && animatedView === 'search' && viewMode === 'search' ? 'app-page-enter' : undefined}>
-              <SearchPage active={viewMode === 'search'} homeRequested={homeRoute} onViewChange={rememberSearchView} onSearchStarted={showSearchResultsRoute} onNavigateAccounts={() => navigate('accounts', 'accounts')} onAskAi={askAiFromHome} onOpenAiMode={openAiMode} />
+              <SearchPage active={viewMode === 'search'} homeRequested={homeRoute} onViewChange={rememberSearchView} onSearchStarted={showSearchResultsRoute} onNavigateAccounts={() => navigate('accounts', 'accounts')} onAskAi={askAiFromHome} onOpenAiMode={openAiMode} onSearchLocal={searchLocally} />
             </div>}
             <Suspense fallback={<PageLoading />}>
               {viewMode !== 'accounts' && viewMode !== 'search' && <div key={viewMode} className={[animatedView === viewMode ? 'app-page-enter' : '', viewMode === 'ai' ? 'ai-route-frame' : ''].filter(Boolean).join(' ') || undefined}>
@@ -254,6 +261,8 @@ function AppContent() {
                   <HistoryPage />
                 ) : viewMode === 'local-search' ? (
                   <LocalSearchPage
+                    initialFilters={localFilters}
+                    onRememberFilters={setLocalFilters}
                     onOpenAiConversation={openAiConversationAtTurn}
                     onNavigateFavorites={(tab) => {
                       const next = tab ?? 'local'

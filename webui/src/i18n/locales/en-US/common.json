@@ -218,7 +218,7 @@
     "failedNotChecked": "No results from {{platform}} this time",
     "noResults": "No results on this platform",
     "retrying": "Retrying",
-    "placeholderHome": "Search anything (Enter), or ask AI Mode…",
+    "placeholderHome": "Search topics, products or authors",
     "clearKeyword": "Clear keyword",
     "backToHome": "Back to home",
     "viewLastSearch": "View last search ({{count}})",
@@ -444,8 +444,11 @@
     "customModelLabel": "Custom model"
   },
   "localSearch": {
+    "shortcut": "Search locally",
+    "shortcutHint": "Find bookmarks, notes, history and AI chats",
+    "searchIn": "Search in {{bucket}}",
+    "excludeHint": "Separate with spaces",
     "title": "Search your local library",
-    "subtitle": "Search bookmarks, synced platform favorites, watch history, notes, and AI chats at once. Runs offline on this device.",
     "inputLabel": "Search local records",
     "placeholder": "Keywords separated by spaces (e.g. espresso repair)…",
     "clearQuery": "Clear query",

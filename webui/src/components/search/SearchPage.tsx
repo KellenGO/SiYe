@@ -27,6 +27,7 @@ interface SearchPageProps {
   onNavigateAccounts?: () => void;
   onAskAi?: (question: string, platforms: PlatformSlug[]) => void;
   onOpenAiMode?: () => void;
+  onSearchLocal?: (query: string) => void;
 }
 
 /** 这些状态都算"这个平台这次没搜到"：失败就自动取消勾选，并弹一次顶部提示。
@@ -61,7 +62,7 @@ function rememberHandledFailure(jobId: string, platform: string): void {
  * 业务状态逻辑原样保留：快照 / 单平台重试合并 / 取消 /
  * 历史 / 任务恢复 —— 本组件只改布局与视觉。
  */
-export function SearchPage({ active = true, homeRequested = false, onViewChange, onSearchStarted, onNavigateAccounts, onAskAi, onOpenAiMode }: SearchPageProps) {
+export function SearchPage({ active = true, homeRequested = false, onViewChange, onSearchStarted, onNavigateAccounts, onAskAi, onOpenAiMode, onSearchLocal }: SearchPageProps) {
   const { t } = useTranslation();
   const library = useBookmarks();
   const homePreferences = useHomePreferencesStore();
@@ -319,6 +320,7 @@ export function SearchPage({ active = true, homeRequested = false, onViewChange,
           fetchingPlatform={retryingPlatform}
           onAskAi={onAskAi}
           onOpenAiMode={onOpenAiMode}
+          onSearchLocal={onSearchLocal}
         />
       </div>
 

@@ -5,6 +5,8 @@
 一次搜索会把四个平台的结果合并成**一页**：先流式展示已经回来的平台，边搜边显示进度；
 再按用户选的排序方式重排、跨平台去重、按平台分组，并把活动指标（点赞/播放等）补全后更新卡片。
 
+首页和结果页搜索框旁的「搜本机」复用当前输入，跳转到[本机搜索](local-search.md)。回车和箭头继续执行跨平台搜索。
+
 ## 代码入口
 
 平台客户端共用 `base/search_context.py` 的请求上下文与重试边界；`aggregate_search/pagination.py` 保留兼容导出。抖音响应分类在 `media_platform/douyin/response.py`，分页无需加载 crawler。

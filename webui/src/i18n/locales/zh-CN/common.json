@@ -218,7 +218,7 @@
     "failedNotChecked": "「{{platform}}」这次没有取到内容",
     "noResults": "该平台暂无结果",
     "retrying": "正在重试",
-    "placeholderHome": "搜点什么，按回车搜索，或点右侧 AI 模式提问…",
+    "placeholderHome": "搜索话题、产品或作者",
     "clearKeyword": "清空关键词",
     "backToHome": "返回首页",
     "viewLastSearch": "查看上次搜索（{{count}} 条）",
@@ -444,8 +444,11 @@
     "customModelLabel": "自定义模型"
   },
   "localSearch": {
-    "title": "在本机记录里一次找齐",
-    "subtitle": "同时搜索本地收藏、跨平台同步收藏、观看历史、收藏备注和 AI 对话；全部在本机完成，不向平台或模型发送个人记录。",
+    "shortcut": "搜本机",
+    "shortcutHint": "在收藏、备注、观看历史和 AI 对话中查找",
+    "searchIn": "在{{bucket}}中搜索",
+    "excludeHint": "空格分隔",
+    "title": "本机搜索",
     "inputLabel": "搜索本机记录",
     "placeholder": "搜关键词，空格分隔多词（如：咖啡机 维修）…",
     "clearQuery": "清空搜索词",

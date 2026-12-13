@@ -12,10 +12,14 @@
 | 只读本机检索接口（受本机来源守卫保护） | `api/routers/local_search.py`（`query_local_search`） |
 | AI 会话存储依赖注入入口 | `api/services/ai_mode.py`（`get_ai_store`） |
 | 前端解析与请求封装 | `webui/src/lib/localSearchApi.ts`（`fetchLocalSearch`、`toLocalSearchResponse`） |
+| 复用搜索框关键词 | `webui/src/components/search/SearchBar.tsx`（`SearchBar`）、`webui/src/App.tsx`（`searchLocally`） |
 | 本机搜索页面与详情/AI 跳转 | `webui/src/components/localSearch/LocalSearchPage.tsx`（`LocalSearchPage`） |
 | 顶栏入口、路由与按轮定位跳转 | `webui/src/components/layout/Header.tsx`、`webui/src/App.tsx`、`webui/src/components/ai/AiModePage.tsx` |
 
 ## 关键决定
+
+- 首页和结果页的「搜本机」带入当前搜索词，从全部分类和平台开始。顶栏「本机搜索」沿用本次打开应用期间的本机检索条件，进入 AI 对话再返回也会保留这些条件。检索条件仅保存在页面内存，刷新即清空。
+- 空搜索框下可直接点某个分类限定范围，再点一次取消。「清除筛选条件」重置分类、平台和排除词，保留关键词。
 
 - **纯本机只读边界**：`GET /api/local-search` 只查询本机 SQLite（收藏库、跨平台收藏归档、观看历史）与本机 AI 对话 JSON，不发起平台请求，不调用模型，不写入或修改任何数据。路由挂有 `local_request` 来源校验，拒绝外部或跨站请求。
 - **不暴露 AI 私有上下文**：搜索 AI 对话仅匹配对话标题以及各轮用户的提问与回答，不读取或匹配 `sources`、`context_text`、签名链接或密钥字段，沿用 `api/services/ai_store.py` 的隐私边界。

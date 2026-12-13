@@ -29,7 +29,16 @@ import {
 } from "@/lib/localSearchApi";
 import { PLATFORM_COLORS, PLATFORM_LABELS, type PlatformSlug, type UnifiedSearchResult } from "@/types/search";
 
+export interface LocalSearchFilters {
+  query: string;
+  exclude: string;
+  scope: LocalSearchScope;
+  platform: PlatformSlug | null;
+}
+
 interface LocalSearchPageProps {
+  initialFilters?: LocalSearchFilters;
+  onRememberFilters?: (filters: LocalSearchFilters) => void;
   onOpenAiConversation: (convId: string, turnId?: string) => void;
   onNavigateFavorites?: (tab?: "local" | "remote") => void;
   onNavigateHistory?: () => void;
@@ -59,6 +68,8 @@ function Highlight({ text, query }: { text: string; query: string }) {
 }
 
 export function LocalSearchPage({
+  initialFilters,
+  onRememberFilters,
   onOpenAiConversation,
   onNavigateFavorites,
   onNavigateHistory,
@@ -68,13 +79,13 @@ export function LocalSearchPage({
   const pageRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const abortRef = useRef<AbortController | null>(null);
-  const requestSeq = useRef(0);
 
-  const [queryInput, setQueryInput] = useState("");
-  const [excludeInput, setExcludeInput] = useState("");
-  const [scope, setScope] = useState<LocalSearchScope>("all");
-  const [platform, setPlatform] = useState<PlatformSlug | null>(null);
-  const [loading, setLoading] = useState(false);
+  const timerRef = useRef<number | undefined>(undefined);
+  const [queryInput, setQueryInput] = useState(initialFilters?.query ?? "");
+  const [excludeInput, setExcludeInput] = useState(initialFilters?.exclude ?? "");
+  const [scope, setScope] = useState<LocalSearchScope>(initialFilters?.scope ?? "all");
+  const [platform, setPlatform] = useState<PlatformSlug | null>(initialFilters?.platform ?? null);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [data, setData] = useState<LocalSearchResponse>({
     query: "",
@@ -100,7 +111,6 @@ export function LocalSearchPage({
       abortRef.current?.abort();
       const controller = new AbortController();
       abortRef.current = controller;
-      const seq = ++requestSeq.current;
       setLoading(true);
       setError(null);
       try {
@@ -114,16 +124,16 @@ export function LocalSearchPage({
           },
           controller.signal,
         );
-        if (seq === requestSeq.current) {
+        if (!controller.signal.aborted) {
           setData(res);
         }
       } catch (err) {
         if (axios.isCancel(err)) return;
-        if (seq === requestSeq.current) {
+        if (!controller.signal.aborted) {
           setError(t("localSearch.loadFailed"));
         }
       } finally {
-        if (seq === requestSeq.current) {
+        if (!controller.signal.aborted) {
           setLoading(false);
         }
       }
@@ -131,19 +141,26 @@ export function LocalSearchPage({
     [t],
   );
 
-  // Debounced live search + initial totals load
+  useEffect(() => { inputRef.current?.focus({ preventScroll: true }); }, []);
+
+  useEffect(() => {
+    onRememberFilters?.({ query: queryInput, exclude: excludeInput, scope, platform });
+  }, [queryInput, excludeInput, scope, platform, onRememberFilters]);
+
   useEffect(() => {
     const delay = queryInput.trim() ? 180 : 0;
-    const timer = window.setTimeout(() => {
+    timerRef.current = window.setTimeout(() => {
       void runSearch(queryInput, excludeInput, scope, platform);
     }, delay);
-    return () => window.clearTimeout(timer);
+    return () => {
+      window.clearTimeout(timerRef.current);
+      abortRef.current?.abort();
+    };
   }, [queryInput, excludeInput, scope, platform, runSearch]);
-
-  useEffect(() => () => abortRef.current?.abort(), []);
 
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault();
+    window.clearTimeout(timerRef.current);
     void runSearch(queryInput, excludeInput, scope, platform);
   };
 
@@ -158,6 +175,7 @@ export function LocalSearchPage({
 
   const activeQuery = queryInput.trim();
   const totalHits = useMemo(() => totalLocalHits(data.counts), [data.counts]);
+  const visibleHits = scope === "all" ? totalHits : data.counts[scope];
   const totalStored = useMemo(() => totalLocalHits(data.totals), [data.totals]);
   const showOverview = !activeQuery;
 
@@ -212,12 +230,12 @@ export function LocalSearchPage({
         />
       )}
 
-      <div className="page-heading">
-        <div>
-          <p className="eyebrow">LOCAL SEARCH</p>
-          <h1>{t("localSearch.title")}</h1>
-          <p className="description">{t("localSearch.subtitle")}</p>
-        </div>
+      <div className="local-search-heading">
+        <h1>{t("localSearch.title")}</h1>
+        <span className="local-search-privacy">
+          <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
+          {t("localSearch.privacyBadge")}
+        </span>
       </div>
 
       <form className="local-search-form" onSubmit={handleSubmit}>
@@ -229,7 +247,8 @@ export function LocalSearchPage({
               type="search"
               className="local-search-input"
               aria-label={t("localSearch.inputLabel")}
-              placeholder={t("localSearch.placeholder")}
+              placeholder={scope === "all" ? t("localSearch.placeholder")
+                : t("localSearch.searchIn", { bucket: t(`localSearch.bucket.${scope}`) })}
               maxLength={200}
               value={queryInput}
               onChange={(event) => setQueryInput(event.target.value)}
@@ -248,16 +267,18 @@ export function LocalSearchPage({
               </button>
             )}
           </div>
-          <input
-            type="search"
-            className="field local-search-exclude"
-            aria-label={t("search.filter.exclude")}
-            placeholder={t("search.filter.excludeHint")}
-            maxLength={200}
-            value={excludeInput}
-            onChange={(event) => setExcludeInput(event.target.value)}
-          />
-          <button type="submit" className="btn small" disabled={loading}>
+          <label className="local-search-exclude">
+            {t("search.filter.exclude")}
+            <input
+              type="search"
+              className="local-search-input"
+              placeholder={t("localSearch.excludeHint")}
+              maxLength={200}
+              value={excludeInput}
+              onChange={(event) => setExcludeInput(event.target.value)}
+            />
+          </label>
+          <button type="submit" className="btn primary" disabled={loading}>
             {loading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Search className="w-3.5 h-3.5" />}
             {t("localSearch.submit")}
           </button>
@@ -284,10 +305,16 @@ export function LocalSearchPage({
               {PLATFORM_LABELS[slug]}
             </button>
           ))}
-          <span className="local-search-privacy">
-            <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
-            {t("localSearch.privacyBadge")}
-          </span>
+          {(excludeInput || platform || scope !== "all") && (
+            <button type="button" className="text-link" onClick={() => {
+              setScope("all");
+              setExcludeInput("");
+              setPlatform(null);
+              inputRef.current?.focus();
+            }}>
+              {t("localSearch.resetFilters")}
+            </button>
+          )}
         </div>
       </form>
 
@@ -304,21 +331,32 @@ export function LocalSearchPage({
         </div>
       )}
 
-      {showOverview ? (
+      {!error && (showOverview ? (
         <section className="local-search-overview" aria-label={t("localSearch.overviewLabel")}>
           <div className="local-search-overview-grid">
             {BUCKETS.map(({ key, icon: Icon }) => {
               const count = data.totals[key];
-              const canJump = (key === "favorites" || key === "notes" || key === "synced") && onNavigateFavorites
+              const canJump = (key === "favorites" || key === "synced") && onNavigateFavorites
                 || key === "history" && onNavigateHistory;
               return (
                 <div key={key} className="local-search-stat-card">
-                  <div className="local-search-stat-head">
-                    <Icon className="w-4 h-4" aria-hidden="true" />
-                    <span>{t(`localSearch.bucket.${key}`)}</span>
-                  </div>
-                  <strong>{t("localSearch.hitCount", { count })}</strong>
-                  <p>{t(`localSearch.bucketDesc.${key}`)}</p>
+                  <button
+                    type="button"
+                    className="local-search-pick"
+                    aria-pressed={scope === key}
+                    aria-label={t("localSearch.searchIn", { bucket: t(`localSearch.bucket.${key}`) })}
+                    onClick={() => {
+                      setScope(scope === key ? "all" : key);
+                      inputRef.current?.focus();
+                    }}
+                  >
+                    <span className="local-search-stat-head">
+                      <Icon className="w-4 h-4" aria-hidden="true" />
+                      {t(`localSearch.bucket.${key}`)}
+                    </span>
+                    <strong>{t("localSearch.hitCount", { count })}</strong>
+                    <span>{t(`localSearch.bucketDesc.${key}`)}</span>
+                  </button>
                   {canJump && (
                     <button
                       type="button"
@@ -374,7 +412,7 @@ export function LocalSearchPage({
             ))}
           </div>
 
-          {loading && totalHits === 0 ? (
+          {loading && visibleHits === 0 ? (
             <div className="empty" role="status">
               <div className="empty-symbol"><Loader2 className="spinner" /></div>
               <h2>{t("localSearch.searching")}</h2>
@@ -384,18 +422,6 @@ export function LocalSearchPage({
               <div className="empty-symbol"><Search /></div>
               <h2>{t("localSearch.noMatchTitle", { query: activeQuery })}</h2>
               <p>{t("localSearch.noMatchDesc")}</p>
-              {(excludeInput.trim() || platform) && (
-                <button
-                  type="button"
-                  className="btn small"
-                  onClick={() => {
-                    setExcludeInput("");
-                    setPlatform(null);
-                  }}
-                >
-                  {t("localSearch.resetFilters")}
-                </button>
-              )}
             </div>
           ) : (
             <div className="local-search-sections">
@@ -629,7 +655,7 @@ export function LocalSearchPage({
             </div>
           )}
         </>
-      )}
+      ))}
     </div>
   );
 }

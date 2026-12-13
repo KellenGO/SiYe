@@ -859,12 +859,24 @@ html.dark .pd { box-shadow: 0 0 0 1px rgb(255 255 255 / 0.22); }
   color: var(--siye-ink);
 }
 .search-clear svg { width: 16px; height: 16px; }
-.search-bar-divider {
-  width: 1px;
-  height: 20px;
-  flex-shrink: 0;
-  background: var(--siye-line);
+.search-destinations { display: flex; align-items: center; gap: 5px; }
+.search-local-entry {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 13px;
+  min-height: 36px;
+  white-space: nowrap;
+  font-weight: 600;
+  font-size: 13px;
+  border-radius: 999px;
+  color: var(--siye-secondary);
+  background: var(--siye-soft);
 }
+.home .search-local-entry { min-height: 40px; }
+.search-local-entry svg { width: 16px; height: 16px; }
+.search-local-entry:hover { color: var(--siye-brand-ink); background: var(--siye-brand-soft); }
 /* border-radius 显式归零：光标停在文本最左边时，input 自己的圆角会把竖线上下裁掉，
    圆角交给外层 .search-box。这里显式归零以免构建时工具类缺失。 */
 .search-box input { width: 100%; height: 44px; min-width: 0; border: 0; border-radius: 0; outline: none; background: none; color: var(--siye-ink); font-size: 16px; }
@@ -1150,16 +1162,20 @@ html.dark .search-popover-card {
   box-shadow: 0 18px 38px -8px rgb(0 0 0 / 0.48);
 }
 .home .search-submit {
-  width: 44px;
-  height: 44px;
-  padding: 0;
-  border-radius: 50%;
+  height: 40px;
+  padding: 0 15px;
+  border-radius: 999px;
   background: var(--siye-brand);
   color: #fff;
 }
 html.dark .home .search-submit { color: var(--siye-bg); }
 .home .search-submit:disabled { opacity: .4; }
-.home .search-submit-label { display: none; }
+.search-destinations:empty { display: none; }
+.search-scope .platform-choice[aria-pressed="false"]:not(:disabled) {
+  opacity: 1;
+  color: var(--siye-secondary) !important;
+  box-shadow: inset 0 0 0 1px var(--siye-line);
+}
 .home .scope { gap: 8px; margin-top: 22px; }
 .home .scope-label { color: var(--siye-secondary); }
 .home .platform-choice {
@@ -1890,7 +1906,7 @@ footer > div { width: 100% !important; max-width: none !important; padding: 0 !i
   .search-box input { font-size: 14px; }
   .search-submit { width: 40px; height: 40px; padding: 0; }
   .search-submit-label { display: none; }
-  .home .search-submit { width: 44px; height: 44px; }
+  .home .search-submit { width: 44px; height: 44px; padding: 0; }
   .scope { gap: 0 2px; margin-top: 12px; }
   .scope-label { margin-right: 2px; font-size: 11px; }
   .platform-choice { padding: 5px 7px !important; gap: 5px; font-size: 11px !important; }
@@ -5143,15 +5159,40 @@ html.dark .ai-composer-send {
   }
   .ai-composer-card { padding: 12px 12px 10px; border-radius: 20px; }
   .ai-answer-prose { font-size: 15px; }
-  .search-ai-mode span {
-    display: none;
-  }
   .search-ai-mode {
     padding: 0 12px;
   }
 }
+@media (max-width: 580px) {
+  .home .search-box { flex-wrap: wrap; row-gap: 4px; border-radius: 22px; padding: 5px 10px 10px; }
+  .home .search-destinations { flex: 1 0 100%; }
+  .home .search-destinations button { flex: 1; padding: 0 6px; }
+  .home .scope { gap: 6px; margin-top: 16px; }
+  .home .platform-choice { padding-inline: 7px !important; }
+  .home .platform-tile-dot { display: none; }
+  .search-shell .search-local-entry { padding: 0 8px; }
+  .search-shell .search-local-entry svg { display: none; }
+}
+@media (max-width: 380px) {
+  .home .scope { gap: 5px; }
+  .home .platform-choice { padding-inline: 5px !important; gap: 4px; }
+  .search-shell .search-box { gap: 5px; padding-inline: 10px 5px; }
+  .local-search-filter-row .pd { display: none; }
+}
 
 /* ── 统一本地搜索页 ─────────────────────────────────────────────────── */
+.local-search-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 18px;
+}
+.local-search-heading h1 { font-size: 24px; font-weight: 650; }
+.local-search-page .result-row { padding-block: 14px; }
+.local-search-page .result-cover { width: 156px; }
+.local-search-page .result-row > .row-actions { flex-flow: row wrap; justify-content: flex-end; }
+.local-search-page .result-list-item:last-child .result-row { border-bottom: 0; }
 .local-search-form {
   display: flex;
   flex-direction: column;
@@ -5160,15 +5201,16 @@ html.dark .ai-composer-send {
 }
 
 .local-search-input-row {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(200px, 25%) auto;
   align-items: center;
   gap: 10px;
-  flex-wrap: wrap;
 }
+.local-search-input-row > .btn { min-height: 44px; }
 
-.local-search-field-wrap {
+.local-search-field-wrap, .local-search-exclude {
   position: relative;
-  flex: 1 1 320px;
+  min-width: 0;
   display: flex;
   align-items: center;
   background: var(--siye-surface-elevated);
@@ -5180,7 +5222,7 @@ html.dark .ai-composer-send {
   transition: border-color .15s ease, box-shadow .15s ease;
 }
 
-.local-search-field-wrap:focus-within {
+.local-search-field-wrap:focus-within, .local-search-exclude:focus-within {
   border-color: var(--siye-brand);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--siye-brand) 16%, transparent);
 }
@@ -5222,10 +5264,9 @@ html.dark .ai-composer-send {
   background: var(--siye-soft);
 }
 
-.local-search-exclude {
-  width: 220px;
-  min-height: 44px;
-}
+.local-search-field-wrap input::-webkit-search-cancel-button { display: none; }
+.local-search-exclude { font-size: 13px; color: var(--siye-secondary); gap: 10px; }
+.local-search-filter-row .text-link { min-height: 32px; margin-left: auto; }
 
 .local-search-filter-row {
   display: flex;
@@ -5236,6 +5277,7 @@ html.dark .ai-composer-send {
 
 .local-search-chip {
   display: inline-flex;
+  min-height: 34px;
   align-items: center;
   gap: 6px;
   padding: 5px 11px;
@@ -5271,7 +5313,7 @@ html.dark .ai-composer-send {
 
 .local-search-overview-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(185px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(164px, 100%), 1fr));
   gap: 12px;
   margin-bottom: 24px;
 }
@@ -5279,20 +5321,30 @@ html.dark .ai-composer-send {
 .local-search-stat-card {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 16px;
   border-radius: 12px;
   border: 1px solid var(--siye-line);
   background: var(--siye-surface-elevated);
   box-shadow: var(--siye-shadow-xs);
 }
 
+.local-search-stat-card:has(.local-search-pick:hover),
+.local-search-stat-card:has([aria-pressed="true"]) { border-color: var(--siye-brand); }
+.local-search-stat-card:has([aria-pressed="true"]) { background: var(--siye-brand-soft); }
+.local-search-pick {
+  display: grid;
+  gap: 8px;
+  padding: 15px;
+  text-align: left;
+  border-radius: inherit;
+  color: var(--siye-secondary);
+  font-size: 12px;
+}
 .local-search-stat-head {
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 12px;
-  color: var(--siye-muted);
+  font-size: 14px;
+  color: var(--siye-brand-ink);
   font-weight: 600;
 }
 
@@ -5303,16 +5355,9 @@ html.dark .ai-composer-send {
   font-weight: 650;
 }
 
-.local-search-stat-card p {
-  margin: 0;
-  font-size: 12px;
-  color: var(--siye-secondary);
-  line-height: 1.5;
-}
-
 .local-search-stat-card .text-link {
   margin-top: auto;
-  padding-top: 4px;
+  padding: 4px 15px 12px;
   align-self: flex-start;
   display: inline-flex;
   align-items: center;
@@ -5522,12 +5567,17 @@ html.dark .ai-composer-send {
 }
 
 @media (max-width: 700px) {
-  .local-search-exclude {
-    width: 100%;
-  }
-  .local-search-privacy {
-    margin-left: 0;
-  }
+  .local-search-input-row { grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+  .local-search-field-wrap { grid-column: 1 / -1; }
+  .local-search-input-row > .btn { padding-inline: 12px; }
+  .local-search-overview-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .local-search-pick { padding: 12px; }
+  .local-search-summary { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; }
+  .local-search-summary-tab { padding: 8px 4px; justify-content: center; gap: 4px; font-size: 12px; }
+  .local-search-summary-tab svg { display: none; }
+  .local-search-filter-row { gap: 5px; }
+  .local-search-chip { padding-inline: 7px; gap: 4px; }
+  .local-search-page .result-row > .row-actions { flex-direction: column; justify-content: flex-start; }
   .local-search-item-tags {
     margin-left: 0;
   }
