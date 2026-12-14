@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { AlertTriangle, ArrowLeft, Clock3, RotateCcw, Loader2, UserCog, RefreshCw } from "lucide-react";
+import { AlertTriangle, ArrowLeft, Clock3, RotateCcw, Loader2, RefreshCw } from "lucide-react";
 import { SearchBar } from "./SearchBar";
 import { PlatformStatus } from "./PlatformStatus";
 import { ResultTabs } from "./ResultTabs";
@@ -408,6 +408,7 @@ export function SearchPage({ active = true, homeRequested: isHome = false, onSea
       <PlatformStatus
         response={displayJobResponse ?? undefined}
         onRetry={handleFetchPlatform}
+        onNavigateAccounts={onNavigateAccounts}
         retryingPlatform={retryingPlatform}
         retryDisabled={busy || !!previousBatch}
       />
@@ -491,34 +492,9 @@ export function SearchPage({ active = true, homeRequested: isHome = false, onSea
 
       {/* Failed (all platforms) */}
       {displayJobResponse && displayJobResponse.overall === "failed" && (
-        <div className="mt-6 w-full max-w-2xl">
-          <div className="text-center mb-3 px-4 py-2 rounded-xl border border-danger/40 bg-danger-soft text-danger text-sm">
-            <AlertTriangle className="w-4 h-4 inline mr-2" />{t("search.allFailed")}
-          </div>
-          {Object.entries(displayJobResponse.platforms).map(([p, info]) => (
-            <div key={p} className="flex items-center justify-between px-3.5 py-2.5 mb-1.5 rounded-lg bg-cyber-bg-secondary border border-cyber-border-subtle text-sm">
-              <span className="text-cyber-text-secondary">
-                {PLATFORM_LABELS[p as PlatformSlug] || p}: {info.error_summary || info.status}
-              </span>
-              {info.status === "login_required" && (
-                <button onClick={handleGoAccounts}
-                  className="px-3 py-1 rounded-lg bg-brand-soft border border-brand/40 text-brand-strong hover:bg-brand/10 text-xs transition-all">
-                  <UserCog className="w-3 h-3 inline mr-1" />{t("search.goAccounts")}
-                </button>
-              )}
-            </div>
-          ))}
-        </div>
-      )}
-
-      {/* Partial */}
-      {displayJobResponse && displayJobResponse.overall === "partial" && (
-        <div className="mt-4 w-full max-w-2xl px-3.5 py-2 rounded-xl border border-warn/40 bg-warn-soft text-warn text-xs">
-          ⚠ {t("search.partialFailed")}: {Object.entries(displayJobResponse.platforms)
-            .filter(([, i]) => !["succeeded", "empty"].includes(i.status))
-            .map(([p, i]) => `${PLATFORM_LABELS[p as PlatformSlug] || p}(${i.error_summary || i.status})`)
-            .join(", ")}
-        </div>
+        <p className="mt-6 text-center text-sm text-cyber-text-secondary" role="status">
+          {t("search.allFailed")}
+        </p>
       )}
 
       {/* Results（全宽布局，无右侧栏） */}

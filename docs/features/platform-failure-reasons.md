@@ -2,9 +2,7 @@
 
 ## 一句话
 
-某个平台这一轮**没搜到东西**时（0 条、失败、限流、超时、未登录），明确告诉用户"为什么"，
-而不是只显示一句"无结果"：页面上方弹一次提示卡片，平台状态条上也常驻显示原因，
-并在提示里说明该平台已被自动取消勾选。
+某个平台这一轮没搜到内容时，状态条显示简短原因和错误码。需要重新登录时可直接进入账号设置，冷却期间可以看到剩余秒数。临时提醒会说明搜索范围的变化。
 
 ## 代码入口
 
@@ -12,8 +10,8 @@
 |---|---|
 | 哪些状态算"没搜到"（含 0 条 `empty`） | `webui/src/components/search/SearchPage.tsx` 的 `FAILED_PLATFORM_STATUSES` |
 | 顶部提示卡片（`position: "top-center"`，每轮每平台只弹一次） | 同上，`handledFailureKeys` + `toast(...)` |
-| 原因文案优先级：平台自带的 `error_summary` → 通用文案 | 同上，`FAILURE_REASON_KEYS` |
-| 状态条显示原因（`empty` 也算） | `webui/src/components/search/PlatformStatus.tsx` |
+| 短原因、悬停摘要、重试与账号设置入口 | `webui/src/components/search/PlatformStatus.tsx` 的 `PlatformStatus` |
+| 错误码和开发排查说明 | `webui/src/lib/failureCodes.ts` 的 `failureCodeFor`、`FAILURE_CODES` |
 | 平台自报原因（抖音：0 条时区分"匿名/已登录"） | `aggregate_search/worker.py` 的 0 结果分支 |
 | 把 worker 的 `error_summary` 透传到响应 | `api/services/search_job_manager.py`（`_read_worker_output` 的 status 分支） |
 | 抖音搜索响应的安全诊断字段 | `media_platform/douyin/client.py`（`last_search_diag`） |
@@ -23,9 +21,8 @@
 - **0 条算搜索失败**（用户要求）：`empty` 与 failed / timed_out / rate_limited / login_required
   同等待遇 —— 弹提示 + **自动取消勾选并写进持久化偏好**（下次不白搜一遍）。
   代价是"关键词真的没内容"也会被取消勾选，用户已确认接受这一取舍。
-- **原因优先用平台自报的 `error_summary`**，没有才回落到通用文案
-  （`search.reasonEmpty` / `reasonLoginRequired` / `reasonFailed` / `reasonTimedOut` / `reasonRateLimited`）。
-  `error_summary` 必须短、且是安全摘要（不含 cookie、URL、原始响应）。
+- 状态条只显示当前平台的简短原因与错误码。冷却倒计时替代短原因，已取消的任务仍显示取消状态。悬停时优先展示平台自报的安全摘要 `error_summary`，缺失时使用简短原因。摘要不得包含 Cookie、URL 或原始响应。
+- 部分平台没有结果时，成功返回的内容照常展示。全部失败时仅增加一行总提示，具体原因和操作统一留在状态条。开发排查步骤保留在错误码表。
 - **抖音 0 条分两种情况**：
   - 匿名公开搜索（`pong` 未通过但开了 `allow_public_search`）→ `login_required`，提示去登录；
   - 已登录 → `empty` + `error_summary = "疑似平台风控"`。
