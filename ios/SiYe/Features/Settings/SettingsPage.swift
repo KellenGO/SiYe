@@ -26,7 +26,7 @@ struct SettingsPage: View {
                     helpSection
                     aboutSection
                 }
-                .padding(.horizontal, Layout.screenPadding)
+                .padding(.horizontal, Metrics.screenPadding)
                 .padding(.bottom, 28)
             }
             .background(theme.background.ignoresSafeArea())

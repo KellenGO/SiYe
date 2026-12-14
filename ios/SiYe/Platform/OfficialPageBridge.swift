@@ -171,20 +171,20 @@ final class OfficialPageBridge: WebReadingBridge {
         guard let url = Self.searchURL(platform: platform, keyword: trimmed) else {
             throw PlatformError(.parse, "无法构造搜索地址")
         }
-        let page = HiddenWebPage()
-        defer { page.close() }
+        let webPage = HiddenWebPage()
+        defer { webPage.close() }
 
-        try await page.load(url)
+        try await webPage.load(url)
         // 搜索结果有懒加载：滚到底再读，否则首屏可能只有 2–3 张卡片。
         try await Task.sleep(nanoseconds: 700_000_000)
-        await page.scrollToBottom()
+        await webPage.scrollToBottom()
         try await Task.sleep(nanoseconds: 900_000_000)
 
         let script = Self.searchScript(platform)
         var lastError: PlatformError?
         // 页面渲染是渐进式的：最多轮询 6 次（约 6 秒），拿到非空结果就返回。
         for attempt in 0..<6 {
-            let raw = try await page.evaluate(script)
+            let raw = try await webPage.evaluate(script)
             guard let envelope = WebScriptEnvelope.decode(scriptResult: raw) else {
                 lastError = PlatformError(.parse, "\(platform.displayName)页面结构无法识别")
                 try await Task.sleep(nanoseconds: 800_000_000)
@@ -193,7 +193,7 @@ final class OfficialPageBridge: WebReadingBridge {
             if envelope.challenge {
                 throw PlatformError(.challenge, "\(platform.displayName)要求完成安全验证，请在账号页打开官方页面处理")
             }
-            if let finalURL = page.currentURL, Self.isLoginRedirect(finalURL, platform: platform) {
+            if let finalURL = webPage.currentURL, Self.isLoginRedirect(finalURL, platform: platform) {
                 throw PlatformError(.loginRequired, "请先在账号页登录\(platform.displayName)")
             }
             let parsed = try Self.parse(envelope, platform: platform, page: page)
@@ -207,7 +207,7 @@ final class OfficialPageBridge: WebReadingBridge {
                 }
                 return parsed
             }
-            await page.scrollToBottom()
+            await webPage.scrollToBottom()
             try await Task.sleep(nanoseconds: 800_000_000)
         }
         throw lastError ?? PlatformError(.parse, "\(platform.displayName)暂未返回结果")
@@ -269,16 +269,16 @@ final class OfficialPageBridge: WebReadingBridge {
         guard let url = URLSafety.contentURL(item.url, platform: item.platform) else {
             throw PlatformError(.unsupported, "这条内容的原文地址无效，请前往官方页面查看")
         }
-        let page = HiddenWebPage()
-        defer { page.close() }
+        let webPage = HiddenWebPage()
+        defer { webPage.close() }
 
-        try await page.load(url)
+        try await webPage.load(url)
         try await Task.sleep(nanoseconds: 1_200_000_000)
 
         let script = item.platform == .xhs ? XHSWebScripts.extractNoteDetail : DouyinWebScripts.extractVideoDetail
         var lastError: PlatformError?
         for _ in 0..<6 {
-            let raw = try await page.evaluate(script)
+            let raw = try await webPage.evaluate(script)
             guard let envelope = WebScriptEnvelope.decode(scriptResult: raw) else {
                 lastError = PlatformError(.parse, "官方页面结构无法识别")
                 try await Task.sleep(nanoseconds: 900_000_000)
@@ -306,12 +306,12 @@ final class OfficialPageBridge: WebReadingBridge {
 
     private func performProbe(_ platform: Platform) async -> SessionProbeResult {
         guard let url = platform.homeURL else { return .unknown }
-        let page = HiddenWebPage()
-        defer { page.close() }
+        let webPage = HiddenWebPage()
+        defer { webPage.close() }
         do {
-            try await page.load(url)
+            try await webPage.load(url)
             try await Task.sleep(nanoseconds: 1_000_000_000)
-            let raw = try await page.evaluate(SessionProbeScripts.script(for: platform))
+            let raw = try await webPage.evaluate(SessionProbeScripts.script(for: platform))
             let json = JSONValue.jsonObject(fromMaybeEncoded: raw)
                 ?? WebScriptEnvelope.decode(scriptResult: raw)?.raw
             guard let auth = JSONValue.bool(json?["auth"]) else { return .unknown }

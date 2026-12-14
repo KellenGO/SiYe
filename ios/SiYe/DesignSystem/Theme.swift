@@ -10,6 +10,7 @@
 
 import SwiftUI
 import UIKit
+import SiYeCore
 
 // MARK: - 主题色
 
@@ -167,7 +168,7 @@ extension Color {
 
 // MARK: - 间距 / 圆角 / 字号
 
-enum Layout {
+enum Metrics {
     static let screenPadding: CGFloat = 16
     static let cardPadding: CGFloat = 14
     static let cardRadius: CGFloat = 16
@@ -196,7 +197,7 @@ struct Card<Content: View>: View {
     let padding: CGFloat
     let content: Content
 
-    init(padding: CGFloat = Layout.cardPadding, @ViewBuilder content: () -> Content) {
+    init(padding: CGFloat = Metrics.cardPadding, @ViewBuilder content: () -> Content) {
         self.padding = padding
         self.content = content()
     }
@@ -205,9 +206,9 @@ struct Card<Content: View>: View {
         content
             .padding(padding)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(theme.surface, in: RoundedRectangle(cornerRadius: Layout.cardRadius, style: .continuous))
+            .background(theme.surface, in: RoundedRectangle(cornerRadius: Metrics.cardRadius, style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: Layout.cardRadius, style: .continuous)
+                RoundedRectangle(cornerRadius: Metrics.cardRadius, style: .continuous)
                     .strokeBorder(theme.separator.opacity(0.8), lineWidth: 0.5)
             )
     }
@@ -247,7 +248,7 @@ struct ChipButton: View {
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
-        .frame(minHeight: Layout.minTap)
+        .frame(minHeight: Metrics.minTap)
     }
 }
 

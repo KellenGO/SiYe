@@ -52,7 +52,7 @@ struct HistoryPage: View {
                                 historyRow(entry)
                             }
                         }
-                        .padding(.horizontal, Layout.screenPadding)
+                        .padding(.horizontal, Metrics.screenPadding)
                         .padding(.top, 6)
                         .padding(.bottom, 28)
                     }
@@ -110,7 +110,7 @@ struct HistoryPage: View {
                 .accessibilityLabel("清空观看历史")
             }
         }
-        .padding(.horizontal, Layout.screenPadding)
+        .padding(.horizontal, Metrics.screenPadding)
         .padding(.top, 8)
         .padding(.bottom, 8)
     }
@@ -161,7 +161,7 @@ struct HistoryPage: View {
                 .padding(.vertical, 2)
             }
         }
-        .padding(.horizontal, Layout.screenPadding)
+        .padding(.horizontal, Metrics.screenPadding)
         .padding(.bottom, 8)
     }
 
@@ -208,12 +208,12 @@ struct HistoryPage: View {
                 .accessibilityLabel("从历史中移除")
             }
             .padding(12)
-            .background(theme.surface, in: RoundedRectangle(cornerRadius: Layout.cardRadius, style: .continuous))
+            .background(theme.surface, in: RoundedRectangle(cornerRadius: Metrics.cardRadius, style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: Layout.cardRadius, style: .continuous)
+                RoundedRectangle(cornerRadius: Metrics.cardRadius, style: .continuous)
                     .strokeBorder(theme.separator.opacity(0.8), lineWidth: 0.5)
             )
-            .contentShape(RoundedRectangle(cornerRadius: Layout.cardRadius, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: Metrics.cardRadius, style: .continuous))
         }
         .buttonStyle(.plain)
     }

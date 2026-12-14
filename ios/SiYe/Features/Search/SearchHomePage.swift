@@ -23,13 +23,13 @@ struct SearchHomePage: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Layout.sectionSpacing) {
+            VStack(alignment: .leading, spacing: Metrics.sectionSpacing) {
                 brandHeader
                 searchCard
                 trendingSection
                 recentSection
             }
-            .padding(.horizontal, Layout.screenPadding)
+            .padding(.horizontal, Metrics.screenPadding)
             .padding(.bottom, 32)
         }
         .scrollDismissesKeyboard(.immediately)

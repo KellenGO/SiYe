@@ -29,7 +29,7 @@ struct AccountsPage: View {
                     }
                     sessionTools
                 }
-                .padding(.horizontal, Layout.screenPadding)
+                .padding(.horizontal, Metrics.screenPadding)
                 .padding(.bottom, 28)
             }
             .background(theme.background.ignoresSafeArea())
@@ -130,7 +130,10 @@ struct AccountsPage: View {
                 }
 
                 HStack(spacing: 8) {
-                    Toggle(isOn: Binding(
+                    Text("用于搜索")
+                        .font(.system(size: 13))
+                        .foregroundStyle(theme.textSecondary)
+                    Toggle("用于搜索", isOn: Binding(
                         get: { isSelected },
                         set: { newValue in
                             if newValue {
@@ -141,16 +144,9 @@ struct AccountsPage: View {
                                 preferences.selectedPlatforms.removeAll { $0 == platform }
                             }
                         }
-                    )) {
-                        Text("用于搜索")
-                            .font(.system(size: 13))
-                            .foregroundStyle(theme.textSecondary)
-                    }
-                    .tint(theme.platformColor(platform))
+                    ))
                     .labelsHidden()
-                    Text("用于搜索")
-                        .font(.system(size: 13))
-                        .foregroundStyle(theme.textSecondary)
+                    .tint(theme.platformColor(platform))
                     Spacer()
                 }
             }

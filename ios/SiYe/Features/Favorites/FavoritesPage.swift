@@ -28,7 +28,7 @@ struct FavoritesPage: View {
     @State private var importError: String?
     @State private var importSummary: String?
 
-    private enum FolderSelection: Hashable, Identifiable {
+    enum FolderSelection: Hashable, Identifiable {
         case all
         case watchLater
         case custom(String)
@@ -118,7 +118,7 @@ struct FavoritesPage: View {
                     )
                 }
             }
-            .padding(.horizontal, Layout.screenPadding)
+            .padding(.horizontal, Metrics.screenPadding)
             .padding(.bottom, 28)
         }
         .onAppear {
@@ -489,7 +489,7 @@ struct FolderItemsView: View {
                     .accessibilityLabel("收藏夹操作")
                 }
             }
-            .padding(.horizontal, Layout.screenPadding)
+            .padding(.horizontal, Metrics.screenPadding)
             .padding(.vertical, 8)
 
             if entries.isEmpty {
@@ -509,7 +509,7 @@ struct FolderItemsView: View {
                             savedRow(entry)
                         }
                     }
-                    .padding(.horizontal, Layout.screenPadding)
+                    .padding(.horizontal, Metrics.screenPadding)
                     .padding(.top, 6)
                     .padding(.bottom, 28)
                 }
@@ -635,9 +635,9 @@ struct FolderItemsView: View {
             .padding(.horizontal, 4)
             .padding(.vertical, 2)
         }
-        .background(theme.surface, in: RoundedRectangle(cornerRadius: Layout.cardRadius, style: .continuous))
+        .background(theme.surface, in: RoundedRectangle(cornerRadius: Metrics.cardRadius, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: Layout.cardRadius, style: .continuous)
+            RoundedRectangle(cornerRadius: Metrics.cardRadius, style: .continuous)
                 .strokeBorder(theme.separator.opacity(0.8), lineWidth: 0.5)
         )
     }

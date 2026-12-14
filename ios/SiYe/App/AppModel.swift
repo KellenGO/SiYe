@@ -259,8 +259,10 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// 读取正文（由阅读页调用）。
-    func loadReading(_ item: SearchItem) async -> ReadingDetail? {
+    /// 读取正文（由阅读页调用）。失败时抛 ``PlatformError``，由调用方决定保留
+    /// 已有正文还是展示错误 —— 这里不吞异常，否则阅读页无法区分「空正文」与
+    /// 「没读到」。
+    func loadReading(_ item: SearchItem) async throws -> ReadingDetail {
         do {
             return try await reading.detail(for: item)
         } catch let error as PlatformError {
@@ -325,9 +327,18 @@ final class AppModel: ObservableObject {
 }
 
 /// 阅读目标。用小包装避免在 `@Published` 里直接放可选结构体带来的 SwiftUI 更新问题。
-struct ReadingTarget: Identifiable, Equatable {
-    let id = UUID()
+///
+/// `Hashable` 是 `navigationDestination(item:)` 的要求；`SearchItem` 本身已是
+/// `Hashable`，所以这里能自动合成。**不要**把 id 换成 `item.dedupKey`：同一篇
+/// 内容重复打开时应当重建阅读页（重新取正文、重置字号滚动），而不是复用旧状态。
+struct ReadingTarget: Identifiable, Hashable {
+    let id: UUID
     let item: SearchItem
+
+    init(item: SearchItem) {
+        self.id = UUID()
+        self.item = item
+    }
 }
 
 /// 轻量 Toast。

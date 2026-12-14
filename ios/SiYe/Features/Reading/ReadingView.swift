@@ -42,7 +42,7 @@ struct ReadingView: View {
                 content
                 footer
             }
-            .padding(.horizontal, Layout.screenPadding)
+            .padding(.horizontal, Metrics.screenPadding)
             .padding(.bottom, 28)
         }
         .background(theme.background.ignoresSafeArea())

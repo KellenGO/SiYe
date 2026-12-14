@@ -47,13 +47,13 @@ struct MainTabs: View {
                 .tag(Tab.settings)
         }
         .tint(theme.brand)
-        .environment(\.openAccounts) { platform in
+        .environment(\.openAccounts, OpenAccountsAction { platform in
             accountsFocus = platform
             tab = .accounts
-        }
-        .environment(\.openSearchTab) {
+        })
+        .environment(\.openSearchTab, OpenSearchTabAction {
             tab = .search
-        }
+        })
         .onReceive(NotificationCenter.default.publisher(for: .siyeSwitchToSearch)) { _ in
             tab = .search
             showsResults = false

@@ -26,8 +26,10 @@ final class SiYeAppTests: XCTestCase {
         XCTAssertFalse(light.isDark)
         XCTAssertTrue(dark.isDark)
         XCTAssertNotEqual(light.background, dark.background)
-        // 平台品牌色不随主题色变化（与桌面端一致）。
+        // 平台品牌色不随「主题色」变化（与桌面端一致）；抖音在深浅底上需要不同
+        // 亮度才看得清，所以只比较不随主题色的平台。
         XCTAssertEqual(light.platformColor(.xhs), dark.platformColor(.xhs))
+        XCTAssertEqual(light.platformColor(.bilibili), dark.platformColor(.bilibili))
     }
 
     func testDefaultSelectedPlatformsWhenNothingStored() {
@@ -40,6 +42,7 @@ final class SiYeAppTests: XCTestCase {
     func testLibraryStoreRoundTripOnDisk() throws {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("siye-tests-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
         let file = directory.appendingPathComponent("library.json")
         let store = LibraryStore(storage: FileLibraryStorage(fileURL: file))

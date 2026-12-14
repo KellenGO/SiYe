@@ -85,7 +85,7 @@ struct SearchResultsPage: View {
                         footerActions
                     }
                 }
-                .padding(.horizontal, Layout.screenPadding)
+                .padding(.horizontal, Metrics.screenPadding)
                 .padding(.top, 8)
                 .padding(.bottom, 28)
             }
@@ -178,7 +178,7 @@ struct SearchResultsPage: View {
                 }
             }
         }
-        .padding(.horizontal, Layout.screenPadding)
+        .padding(.horizontal, Metrics.screenPadding)
         .padding(.vertical, 8)
         .background(theme.background)
         .overlay(alignment: .bottom) {
@@ -435,7 +435,7 @@ struct SearchResultsPage: View {
 
     private func failureState(_ failed: [Platform]) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            ForEach(failed) { platform in
+            ForEach(failed, id: \.self) { platform in
                 let state = snapshot.states[platform]
                 Card {
                     VStack(alignment: .leading, spacing: 8) {
@@ -627,7 +627,7 @@ struct SkeletonCard: View {
             }
         }
         .padding(12)
-        .background(theme.surface, in: RoundedRectangle(cornerRadius: Layout.cardRadius, style: .continuous))
+        .background(theme.surface, in: RoundedRectangle(cornerRadius: Metrics.cardRadius, style: .continuous))
         .opacity(shimmer ? 0.55 : 1)
         .animation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true), value: shimmer)
         .onAppear { shimmer = true }
@@ -725,9 +725,9 @@ struct ResultCard: View {
             .padding(.horizontal, 4)
             .padding(.vertical, 2)
         }
-        .background(theme.surface, in: RoundedRectangle(cornerRadius: Layout.cardRadius, style: .continuous))
+        .background(theme.surface, in: RoundedRectangle(cornerRadius: Metrics.cardRadius, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: Layout.cardRadius, style: .continuous)
+            RoundedRectangle(cornerRadius: Metrics.cardRadius, style: .continuous)
                 .strokeBorder(theme.separator.opacity(0.8), lineWidth: 0.5)
         )
     }
