@@ -8,8 +8,12 @@
 
 | 任务 ID | 负责人 / 会话 | worktree / 分支 / 起始 HEAD | 修改范围 | 状态 / 下一步 |
 |---|---|---|---|---|
+| `UI-POLISH-20261215` | lead | 主工作区 / `master` / `cfbdf89` | 首页与核心页面视觉、说明性小字清理、离线预览与对应测试/文档 | 进行中；完成后提交并移除此行 |
+| `IOS-CLIENT-20261215` | lead | 主工作区 / `master` / `cfbdf89` | `ios/`、`.github/workflows/ios.yml`、`docs/features/ios-client.md`、`docs/decisions/2026-12-15-iOS客户端架构.md`、README/CHANGELOG 对应段落 | 进行中；等待 GitHub Actions `xcode-27` 编译与打包验证后收尾（目标 iOS 27.0，产物为未签名 IPA） |
 
 ## 待接手事项
+
+- `AI-QUEUE-CI-20261213` 已在 `codex/ai-queue-ci` 提交 `fa7c12b`，仅改 `tests/test_ai_mode.py`。Python 3.11 复现原失败，修复后该文件在 3.11、3.12 各 47 项通过。主工作区由 UI-SELECT-20261213 占用，待主工作区负责人本地集成此提交后移除此条。未推送。
 
 - `AI-MODE-20261209` / `AI-MODE-POLISH-20261210` / `AI-MODE-V2-20261210`：已完成核心 AI 模式、简体中文默认界面、多 Key 配置管理、多词检索防冲突修复、GFM Markdown 排版（表格/代码块/链接）、多会话并发运行与相关性优先 10 篇精选及直达式回答提示词优化；后端全量模拟/单元测试与前端测试/lint/构建均已通过。**未用真实付费大模型 Key 验证、未用真实账号实测抖音 `session_api` / 纯 Python `a_bogus` / 知乎签名或完整 AI 对话真机联调，也未重新打包桌面 EXE**；真实账号、真人问答与打包验收须在实际环境补测。
 

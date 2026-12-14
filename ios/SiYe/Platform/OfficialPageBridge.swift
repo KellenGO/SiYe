@@ -160,11 +160,13 @@ final class OfficialPageBridge: WebReadingBridge {
     // MARK: 搜索
 
     nonisolated func search(platform: Platform, keyword: String, page: Int) async throws -> SearchPage {
-        try await MainActor.run {
-            try await self.performSearch(platform: platform, keyword: keyword, page: page)
-        }
+        // WKWebView 只能在主 actor 上操作，但调用方（搜索协调器）在后台任务里。
+        // 直接 await 一个 @MainActor 方法即可跨过去，不要用 `MainActor.run`
+        // —— 它只收同步闭包。
+        try await self.performSearch(platform: platform, keyword: keyword, page: page)
     }
 
+    @MainActor
     private func performSearch(platform: Platform, keyword: String, page: Int) async throws -> SearchPage {
         let trimmed = keyword.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { throw PlatformError(.parse, "搜索词不能为空") }
@@ -213,7 +215,7 @@ final class OfficialPageBridge: WebReadingBridge {
         throw lastError ?? PlatformError(.parse, "\(platform.displayName)暂未返回结果")
     }
 
-    private func parse(_ envelope: WebScriptEnvelope, platform: Platform, page: Int) throws -> SearchPage {
+    private static func parse(_ envelope: WebScriptEnvelope, platform: Platform, page: Int) throws -> SearchPage {
         switch platform {
         case .xhs:
             return try XHSWebParser.parseResults(envelope, page: page)
@@ -257,11 +259,10 @@ final class OfficialPageBridge: WebReadingBridge {
     // MARK: 阅读
 
     nonisolated func readDetail(for item: SearchItem) async throws -> ReadingDetail {
-        try await MainActor.run {
-            try await self.performRead(item)
-        }
+        try await self.performRead(item)
     }
 
+    @MainActor
     private func performRead(_ item: SearchItem) async throws -> ReadingDetail {
         guard item.platform == .xhs || item.platform == .douyin else {
             throw PlatformError(.unsupported, "\(item.platform.displayName)内容不走网页阅读")
@@ -299,11 +300,10 @@ final class OfficialPageBridge: WebReadingBridge {
     // MARK: 登录态探测
 
     nonisolated func probeSession(platform: Platform) async -> SessionProbeResult {
-        await MainActor.run {
-            await self.performProbe(platform)
-        }
+        await self.performProbe(platform)
     }
 
+    @MainActor
     private func performProbe(_ platform: Platform) async -> SessionProbeResult {
         guard let url = platform.homeURL else { return .unknown }
         let webPage = HiddenWebPage()

@@ -108,7 +108,7 @@ struct FavoritesPage: View {
                 quickStats
                 folderGrid
                 backupSection
-                if model.librarySnapshot.favorites(folder: nil).isEmpty {
+                if Self.favorites(in: model.librarySnapshot, folder: nil).isEmpty {
                     EmptyStateView(
                         systemImage: "star",
                         title: "还没有收藏",
@@ -154,7 +154,7 @@ struct FavoritesPage: View {
     }
 
     private var quickStats: some View {
-        let favorites = model.librarySnapshot.favorites(folder: nil)
+        let favorites = Self.favorites(in: model.librarySnapshot, folder: nil)
         let later = model.librarySnapshot.entries.filter(\.watchLater)
         return HStack(spacing: 10) {
             statCard(value: favorites.count, label: "已收藏", icon: "star.fill", tint: theme.brand)
@@ -196,7 +196,7 @@ struct FavoritesPage: View {
                 folderRow(
                     title: "全部收藏",
                     subtitle: "所有已收藏的内容",
-                    count: model.librarySnapshot.favorites(folder: nil).count,
+                    count: Self.favorites(in: model.librarySnapshot, folder: nil).count,
                     icon: "tray.full.fill",
                     tint: theme.brand
                 )
@@ -232,7 +232,7 @@ struct FavoritesPage: View {
                         folderRow(
                             title: folder.name,
                             subtitle: folder.summary.isEmpty ? "自建收藏夹" : folder.summary,
-                            count: model.librarySnapshot.favorites(folder: folder.name).count,
+                            count: Self.favorites(in: model.librarySnapshot, folder: folder.name).count,
                             icon: "folder.fill",
                             tint: theme.brand
                         )
@@ -380,6 +380,16 @@ struct FavoritesPage: View {
         } catch {
             importError = "备份文件无法读取"
         }
+    }
+
+    /// 已收藏条目（saved == true），可按自建收藏夹过滤，按收藏时间倒序。
+    ///
+    /// `LibraryStore` 上有同名方法，但这一页读的是 `@Published librarySnapshot`；
+    /// 直接在快照上算，避免为了计数再走一次 store 的锁。
+    static func favorites(in snapshot: LibrarySnapshot, folder: String?) -> [LibraryEntry] {
+        snapshot.entries
+            .filter { $0.saved && (folder == nil || $0.folders.contains(folder!)) }
+            .sorted { $0.savedAt > $1.savedAt }
     }
 
     static func dateStamp() -> String {

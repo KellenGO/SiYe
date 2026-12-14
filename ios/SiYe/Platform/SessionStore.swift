@@ -27,15 +27,13 @@ final class SessionStore: @unchecked Sendable {
     /// 取某个平台的 Cookie 头。只取该平台自己的域，绝不跨平台泄漏。
     func cookieHeader(for platform: Platform) async -> String {
         let cookies = await allCookies()
-        let owned = cookies.filter { cookie in
-            guard let domain = cookie.domain else { return false }
-            return platform.ownsCookieDomain(domain)
-        }
+        // `HTTPCookie.domain` 在 Swift 里是非可选 String，不要写 `if let`。
+        let owned = cookies.filter { platform.ownsCookieDomain($0.domain) }
         // 同名 Cookie 以更具体的域为准（WKWebView 的排序不保证）。
         var byName: [String: HTTPCookie] = [:]
         for cookie in owned {
             if let existing = byName[cookie.name] {
-                if (cookie.domain?.count ?? 0) >= (existing.domain?.count ?? 0) {
+                if cookie.domain.count >= existing.domain.count {
                     byName[cookie.name] = cookie
                 }
             } else {
@@ -48,6 +46,9 @@ final class SessionStore: @unchecked Sendable {
             .joined(separator: "; ")
     }
 
+    /// 读取系统 Cookie 存储。`WKWebsiteDataStore` 标注了 `@MainActor`，
+    /// 所以这条路必须在主 actor 上走。
+    @MainActor
     private func allCookies() async -> [HTTPCookie] {
         await withCheckedContinuation { continuation in
             WKWebsiteDataStore.default().httpCookieStore.getAllCookies { cookies in
@@ -87,6 +88,7 @@ final class SessionStore: @unchecked Sendable {
     /// 清空本 App 的网页数据（退出登录 / 重置）。
     ///
     /// 只删 `WKWebsiteDataStore` 里的网站数据，不碰收藏库与设置。
+    @MainActor
     func clearWebData() async {
         let store = WKWebsiteDataStore.default()
         let types = WKWebsiteDataStore.allWebsiteDataTypes()

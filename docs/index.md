@@ -42,6 +42,7 @@
 | 长列表的「显示更多」与「返回顶部」 | [features/long-list-navigation.md](features/long-list-navigation.md) | `webui/src/components/search/ResultTabs.tsx`、`webui/src/components/layout/ScrollToTopButton.tsx`、`webui/src/index.css` |
 | 本机接口来源校验（只允许本机页面调用） | [features/local-api-guard.md](features/local-api-guard.md) | `api/routers/local_guard.py`、`api/routers/*.py` |
 | 平台没搜到时的原因提示（含疑似风控） | [features/platform-failure-reasons.md](features/platform-failure-reasons.md) | `webui/src/components/search/{SearchPage,PlatformStatus}.tsx`、`aggregate_search/worker.py` |
+| iOS 客户端（原生 SwiftUI，B站/知乎原生取数 + 小红书/抖音官方页面取数） | [features/ios-client.md](features/ios-client.md) | `ios/SiYeCore/Sources/SiYeCore/`、`ios/SiYe/`、`ios/SiYe.xcodeproj`、`.github/workflows/ios.yml` |
 
 ## 其他文档
 

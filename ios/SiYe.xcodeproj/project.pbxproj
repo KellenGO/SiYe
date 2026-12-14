@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		4D2E00120000000000000001 /* SiYeCore in Frameworks */ = {isa = PBXBuildFile; productRef = 4D2E00110000000000000001 /* SiYeCore */; };
+		4D2E00120000000000000002 /* SiYeCore in Frameworks */ = {isa = PBXBuildFile; productRef = 4D2E00110000000000000001 /* SiYeCore */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -65,6 +66,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				4D2E00120000000000000002 /* SiYeCore in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -132,6 +134,7 @@
 			);
 			name = SiYeTests;
 			packageProductDependencies = (
+				4D2E00110000000000000001 /* SiYeCore */,
 			);
 			productName = SiYeTests;
 			productReference = 4D2E000A0000000000000001 /* SiYeTests.xctest */;

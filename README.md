@@ -8,8 +8,8 @@
 
 本项目的产品主体是跨平台搜索，而不是通用爬虫控制台。
 
-> **本仓库是桌面端（Windows）版本。** 同一聚合搜索方向的 Android 客户端由 MMY 独立开发维护：
-> [OpenScope Android](https://github.com/metaMMY07/MediaCrawler)（详见文末「移动端」）。
+> **本仓库包含桌面端（Windows）与原生 iOS 客户端。** iOS 客户端目标 iOS 27.0，工程在 [`ios/`](ios/)（详见文末「移动端」）。
+> 同一聚合搜索方向的 Android 客户端由 MMY 独立开发维护：[OpenScope Android](https://github.com/metaMMY07/MediaCrawler)。
 
 ## 产品截图
 
@@ -251,9 +251,22 @@ CI 在 push / PR 到 `master` 时运行后端测试、前端搜索测试与 buil
 - 完善失败重试、账号同步和平台诊断体验。
 - 根据实际需要评估更多平台接入。
 
-## 移动端（Android）
+## 移动端
 
-本仓库只发布 Windows 桌面端。移动端的同源项目由 MMY 独立开发与维护：
+### iOS（本仓库）
+
+原生 SwiftUI 客户端，目标 iOS 27.0，最低部署 iOS 17.0。工程在 [`ios/`](ios/)，功能与边界见 [iOS 客户端](docs/features/ios-client.md)。
+
+- B站与知乎走原生请求（B站 WBI 签名、知乎 `x-zse-96` 均在设备端重算）；
+- 小红书与抖音通过 App 内隐藏的官方网页读取已渲染结果，不重算随时会变的签名；
+- 收藏、稍后再看、自建收藏夹、备注、历史与设置只保存在本机；
+- 不含云端服务，不保存账号密码，不代过验证码。
+
+开发机是 Windows、没有 Xcode，所以编译与打包在 GitHub Actions 的 `xcode-27` 运行器上完成，产出**未签名 IPA**（`SiYe-iOS-unsigned.ipa`），用 AltStore / Sideloadly 或自己的开发者证书重签后安装。核心逻辑（签名、解析、排序、去重、收藏库）是纯 Swift 包 `ios/SiYeCore`，可在 Windows 上 `swift test`。
+
+### Android（独立仓库）
+
+同一聚合搜索方向的 Android 客户端由 MMY 独立开发与维护：
 
 - **[OpenScope Android](https://github.com/metaMMY07/MediaCrawler)** —— Kotlin + Jetpack Compose + Material 3，
   面向 B站 / 知乎 / 小红书；在 App 内的官方页面登录，不依赖 PC、Termux 或 root。
