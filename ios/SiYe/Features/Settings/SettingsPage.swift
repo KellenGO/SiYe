@@ -12,7 +12,6 @@ struct SettingsPage: View {
     @Environment(\.theme) private var theme
 
     @State private var showOnboarding = false
-    @State private var showResetConfirm = false
     @State private var showAbout = false
 
     var body: some View {

@@ -11,7 +11,6 @@ struct LicenseGateView: View {
     let onDecision: (Bool) -> Void
 
     @State private var declined = false
-    @State private var scrolledToBottom = false
 
     var body: some View {
         if declined {

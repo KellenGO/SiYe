@@ -19,7 +19,6 @@ struct SearchHomePage: View {
     @State private var query = ""
     @FocusState private var searchFocused: Bool
     @State private var showOnboarding = false
-    @State private var showHistoryOverlay = false
 
     var body: some View {
         ScrollView {
@@ -248,7 +247,6 @@ struct SearchHomePage: View {
                     Spacer()
                     Button("清空") {
                         try? model.library.clearSearchHistory()
-                        showHistoryOverlay = false
                     }
                     .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(theme.brand)

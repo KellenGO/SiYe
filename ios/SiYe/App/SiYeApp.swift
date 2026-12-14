@@ -46,7 +46,6 @@ struct RootView: View {
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var preferences: AppPreferences
     @Environment(\.colorScheme) private var systemScheme
-    @State private var showLicense = false
 
     private var palette: ThemePalette {
         preferences.palette(systemIsDark: systemScheme == .dark)
