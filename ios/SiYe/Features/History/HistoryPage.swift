@@ -168,7 +168,7 @@ struct HistoryPage: View {
     private func historyRow(_ entry: HistoryEntry) -> some View {
         let item = entry.item
         return Button {
-            if item.contentType.supportsInAppReading {
+            if item.supportsInAppReading {
                 readingItem = item
             } else {
                 detailItem = item

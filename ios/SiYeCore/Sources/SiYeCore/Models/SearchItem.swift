@@ -24,13 +24,21 @@ public enum ContentType: String, Codable, Sendable, CaseIterable {
         }
     }
 
-    /// 知乎的回答与文章、小红书的图文笔记可以站内读正文；视频走原平台。
+    /// 能否在站内读正文。
+    ///
+    /// - 知乎回答/文章、小红书图文笔记：读正文；
+    /// - 知乎视频（zvideo）与抖音视频：只有文字介绍与封面，没有播放；
+    /// - B站视频：没有可读正文（简介几乎为空），直接走详情面板与原文。
+    ///
+    /// 注意这里只判断「内容类型」，最终能不能读到还要看平台：B站视频需要
+    /// 单独排除，所以 ``supportsInAppReading(platform:)`` 才是完整判断。
     public var supportsInAppReading: Bool {
         switch self {
         case .answer, .article, .note: true
         case .video, .question: false
         }
     }
+
 }
 
 /// 一条归一化后的搜索结果。
@@ -97,6 +105,15 @@ public struct SearchItem: Identifiable, Codable, Sendable, Hashable {
 
     /// 平台内唯一键。用于「换一批」去重、收藏库主键、历史去重。
     public var dedupKey: String { SearchItem.makeDedupKey(platform: platform, contentID: contentID) }
+
+    /// 结合平台判断：当前这条内容是否值得进阅读页。
+    ///
+    /// 抖音视频的正文就是 desc（很多是一句话），进阅读页比只弹详情更有用；
+    /// B站视频进入阅读页只会得到「不支持」，所以直接走详情。
+    public var supportsInAppReading: Bool {
+        if contentType.supportsInAppReading { return true }
+        return contentType == .video && (platform == .douyin || (platform == .zhihu && contentID.hasPrefix("zvideo:")))
+    }
 
     public static func makeDedupKey(platform: Platform, contentID: String) -> String {
         "\(platform.rawValue):\(contentID)"

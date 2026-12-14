@@ -304,7 +304,7 @@ struct ItemDetailSheet: View {
 
     private var actions: some View {
         VStack(spacing: 10) {
-            if item.contentType.supportsInAppReading, let onOpenReading {
+            if item.supportsInAppReading, let onOpenReading {
                 PrimaryButton(title: "站内阅读", systemImage: "book") {
                     onOpenReading()
                 }

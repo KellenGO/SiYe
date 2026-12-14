@@ -152,6 +152,21 @@ final class TextTests: XCTestCase {
         XCTAssertTrue(Platform.douyin.ownsCookieDomain(".douyin.com"))
     }
 
+    func testInAppReadingCapability() {
+        // 类型本身的判断。
+        XCTAssertTrue(ContentType.answer.supportsInAppReading)
+        XCTAssertTrue(ContentType.article.supportsInAppReading)
+        XCTAssertTrue(ContentType.note.supportsInAppReading)
+        XCTAssertFalse(ContentType.video.supportsInAppReading)
+        XCTAssertFalse(ContentType.question.supportsInAppReading)
+
+        // 结合平台：抖音视频有 desc 正文，值得进阅读页；B站视频没有。
+        let douyinVideo = SearchItem(platform: .douyin, contentID: "1", contentType: .video, title: "t")
+        XCTAssertTrue(douyinVideo.supportsInAppReading)
+        let bilibiliVideo = SearchItem(platform: .bilibili, contentID: "BV1", contentType: .video, title: "t")
+        XCTAssertFalse(bilibiliVideo.supportsInAppReading)
+    }
+
     func testFailureKindUncheckPolicy() {
         // 只有「重试也不会好」的原因才自动取消勾选；断网不该取消。
         XCTAssertTrue(FailureKind.loginRequired.shouldUncheckPlatform)

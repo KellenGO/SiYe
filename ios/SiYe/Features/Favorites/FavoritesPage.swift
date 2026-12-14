@@ -561,7 +561,7 @@ struct FolderItemsView: View {
         let item = entry.item
         return VStack(alignment: .leading, spacing: 0) {
             Button {
-                if item.contentType.supportsInAppReading {
+                if item.supportsInAppReading {
                     onOpenReading(item)
                 } else {
                     onOpenDetail(item)
@@ -617,9 +617,9 @@ struct FolderItemsView: View {
             Divider().overlay(theme.separator.opacity(0.7))
 
             HStack(spacing: 0) {
-                rowAction(title: item.contentType.supportsInAppReading ? "阅读" : "详情",
-                          icon: item.contentType.supportsInAppReading ? "book" : "info.circle") {
-                    if item.contentType.supportsInAppReading {
+                rowAction(title: item.supportsInAppReading ? "阅读" : "详情",
+                          icon: item.supportsInAppReading ? "book" : "info.circle") {
+                    if item.supportsInAppReading {
                         onOpenReading(item)
                     } else {
                         onOpenDetail(item)

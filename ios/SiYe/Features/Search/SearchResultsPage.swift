@@ -556,11 +556,11 @@ struct SearchResultsPage: View {
     }
 
     private func open(_ item: SearchItem) {
-        if item.contentType == .video && (item.platform == .bilibili || item.platform == .douyin) {
-            // 视频内容：能站内读的就读（抖音有文字详情），否则用详情面板。
-            detailItem = item
-        } else {
+        if item.supportsInAppReading {
             onOpenReading(item)
+        } else {
+            // B站视频没有站内正文：先看详情（封面、指标、原文入口）。
+            detailItem = item
         }
     }
 
@@ -704,10 +704,10 @@ struct ResultCard: View {
 
             HStack(spacing: 0) {
                 actionButton(
-                    title: item.contentType.supportsInAppReading ? "阅读" : "详情",
-                    icon: item.contentType.supportsInAppReading ? "book" : "info.circle",
+                    title: item.supportsInAppReading ? "阅读" : "详情",
+                    icon: item.supportsInAppReading ? "book" : "info.circle",
                     isActive: false,
-                    action: item.contentType.supportsInAppReading ? onTap : onShowDetail
+                    action: item.supportsInAppReading ? onTap : onShowDetail
                 )
                 actionButton(
                     title: isFavorite ? "已收藏" : "收藏",
