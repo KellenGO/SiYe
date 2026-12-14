@@ -3,13 +3,17 @@ name: iOS Client
 # 四野 iOS 客户端的构建与测试。
 #
 # 为什么必须放在 CI 上：开发机是 Windows，没有 Xcode，SwiftUI / UIKit 层
-# 无法本地编译。`SiYeCore` 是纯 Swift，可以在 Windows 的 SwiftPM 上跑测试；
-# 但 App 层与最终的 IPA 只能在 macOS + Xcode 上验证，所以这里用
-# GitHub 托管的 `xcode-27` 运行器（Xcode 27.1，含 iOS 27.0 SDK 与模拟器）。
+# 无法本地编译。`SiYeCore` 是纯 Swift，可以在 Windows / Linux 的 SwiftPM 上
+# 跑测试；但 App 层与最终的 IPA 只能在 macOS + Xcode 上验证。
+#
+# 两层职责刻意分开：
+# - `core-tests` 跑在 Ubuntu 上（只为 Swift 装工具链），不占 macOS 运行器；
+# - `build-and-package` 跑在 `xcode-27` 上（Xcode 27.1 + iOS 27.0 SDK），
+#   做模拟器单元测试、真机架构编译并打包未签名 IPA。
 #
 # 产物：
 #   - `SiYe-iOS-unsigned.ipa`：未签名 IPA，供使用者自行用 AltStore / Sideloadly
-#     等工具重签安装（自签只需替换 `_CodeSignature` 与嵌入的描述文件）。
+#     等工具重签安装。
 #   - `SiYe-iOS-simulator.app.zip`：模拟器构建，便于在 Mac 上直接试。
 #
 # 不在此工作流里做代码签名：仓库没有也不应该持有开发者的证书与描述文件。
@@ -30,6 +34,7 @@ on:
 permissions:
   contents: read
 
+# 同分支只保留最新一次：iOS 构建很占 macOS 运行器，排队时没必要跑旧版本。
 concurrency:
   group: ios-${{ github.ref }}
   cancel-in-progress: true
@@ -37,13 +42,15 @@ concurrency:
 jobs:
   core-tests:
     name: Core tests (SwiftPM)
-    runs-on: macos-26
+    runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Show Swift version
-        run: swift --version
+      - name: Set up Swift
+        uses: swift-actions/setup-swift@v2
+        with:
+          swift-version: "6.1"
 
       - name: Run SiYeCore tests
         working-directory: ios/SiYeCore
@@ -51,6 +58,14 @@ jobs:
           set -o pipefail
           swift test 2>&1 | tee /tmp/core-tests.log
           grep -E "Executed [0-9]+ test" /tmp/core-tests.log | tail -1
+
+      - name: Upload core test log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: siye-core-test-log
+          path: /tmp/core-tests.log
+          if-no-files-found: ignore
 
   build-and-package:
     name: Build app and package IPA
@@ -64,17 +79,19 @@ jobs:
         run: |
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-version
+          xcrun simctl list devices available | grep -E "iPhone" | head -5
 
       - name: Run unit tests on simulator
         run: |
           set -o pipefail
           # 只做单元测试，不依赖任何真实平台账号与网络。
+          # 设备名随运行器镜像变化，用 `-only-testing` 与通用 destination 兜底。
           xcodebuild test \
             -project ios/SiYe.xcodeproj \
             -scheme SiYe \
-            -destination 'platform=iOS Simulator,name=iPhone 18 Pro,OS=27.0' \
+            -destination 'platform=iOS Simulator,name=iPhone 18 Pro' \
             -only-testing:SiYeTests \
-            -resultBundlePath ios/TestResults/core.xcresult \
+            CODE_SIGNING_ALLOWED=NO \
             | tee /tmp/xcode-test.log
 
       - name: Build for device (unsigned)
