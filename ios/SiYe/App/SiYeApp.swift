@@ -1,0 +1,145 @@
+// 四野 iOS —— 应用入口。
+//
+// 启动顺序（与桌面端一致）：
+// 1. 首次运行先走「使用须知」接受门；
+// 2. 接受后进入首页，并在后台取一次热搜；
+// 3. 引导（可跳过）以覆盖层形式出现，不阻断使用。
+
+import SwiftUI
+import SiYeCore
+
+@main
+struct SiYeApp: App {
+    @StateObject private var model = AppModel()
+    @Environment(\.scenePhase) private var scenePhase
+
+    var body: some Scene {
+        WindowGroup {
+            RootView()
+                .environmentObject(model)
+                .environmentObject(model.preferences)
+                .tint(model.preferences.palette(systemIsDark: true).brand)
+                .preferredColorScheme(preferredScheme)
+                .task {
+                    await model.loadTrendingIfNeeded()
+                }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            // 回到前台时刷新登录状态：用户可能刚在别的 App 里登录了平台。
+            if phase == .active {
+                Task { await model.refreshAllSessions() }
+            }
+        }
+    }
+
+    private var preferredScheme: ColorScheme? {
+        switch model.preferences.themeMode {
+        case .light: .light
+        case .dark: .dark
+        case .system: nil
+        }
+    }
+}
+
+/// 应用根视图：负责深浅色、主题色注入与首次使用须知。
+struct RootView: View {
+    @EnvironmentObject private var model: AppModel
+    @EnvironmentObject private var preferences: AppPreferences
+    @Environment(\.colorScheme) private var systemScheme
+    @State private var showLicense = false
+
+    private var palette: ThemePalette {
+        preferences.palette(systemIsDark: systemScheme == .dark)
+    }
+
+    var body: some View {
+        ZStack {
+            palette.background.ignoresSafeArea()
+            if preferences.licenseAccepted {
+                MainTabs()
+                    .transition(.opacity)
+            } else {
+                LicenseGateView { accepted in
+                    withAnimation(.easeInOut(duration: 0.25)) {
+                        preferences.licenseAccepted = accepted
+                    }
+                }
+                .transition(.opacity)
+            }
+        }
+        .environment(\.theme, palette)
+        .preferredColorScheme(preferredScheme)
+        .animation(.easeInOut(duration: 0.2), value: preferences.licenseAccepted)
+        .overlay(alignment: .bottom) {
+            if let toast = model.toast {
+                ToastView(toast: toast)
+                    .padding(.bottom, 12)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .task(id: toast.id) {
+                        // 4 秒后自动消失；每条 toast 独立计时。
+                        try? await Task.sleep(nanoseconds: 4_000_000_000)
+                        if model.toast?.id == toast.id {
+                            withAnimation(.easeOut(duration: 0.2)) {
+                                model.toast = nil
+                            }
+                        }
+                    }
+            }
+        }
+        .animation(.easeInOut(duration: 0.2), value: model.toast?.id)
+    }
+
+    private var preferredScheme: ColorScheme? {
+        switch preferences.themeMode {
+        case .light: .light
+        case .dark: .dark
+        case .system: nil
+        }
+    }
+}
+
+/// 底部浮层提示。
+struct ToastView: View {
+    @Environment(\.theme) private var theme
+    let toast: ToastMessage
+
+    private var color: Color {
+        switch toast.kind {
+        case .info: theme.brand
+        case .success: theme.ok
+        case .warning: theme.warning
+        case .error: theme.danger
+        }
+    }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: icon)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(color)
+            Text(toast.text)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(theme.textPrimary)
+                .lineLimit(3)
+                .multilineTextAlignment(.leading)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(.ultraThinMaterial, in: Capsule(style: .continuous))
+        .overlay(
+            Capsule(style: .continuous)
+                .strokeBorder(color.opacity(0.35), lineWidth: 0.5)
+        )
+        .shadow(color: .black.opacity(theme.isDark ? 0.35 : 0.10), radius: 12, y: 4)
+        .padding(.horizontal, 24)
+    }
+
+    private var icon: String {
+        switch toast.kind {
+        case .info: "info.circle.fill"
+        case .success: "checkmark.circle.fill"
+        case .warning: "exclamationmark.triangle.fill"
+        case .error: "xmark.octagon.fill"
+        }
+    }
+}

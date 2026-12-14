@@ -1,0 +1,143 @@
+name: iOS Client
+
+# 四野 iOS 客户端的构建与测试。
+#
+# 为什么必须放在 CI 上：开发机是 Windows，没有 Xcode，SwiftUI / UIKit 层
+# 无法本地编译。`SiYeCore` 是纯 Swift，可以在 Windows 的 SwiftPM 上跑测试；
+# 但 App 层与最终的 IPA 只能在 macOS + Xcode 上验证，所以这里用
+# GitHub 托管的 `xcode-27` 运行器（Xcode 27.1，含 iOS 27.0 SDK 与模拟器）。
+#
+# 产物：
+#   - `SiYe-iOS-unsigned.ipa`：未签名 IPA，供使用者自行用 AltStore / Sideloadly
+#     等工具重签安装（自签只需替换 `_CodeSignature` 与嵌入的描述文件）。
+#   - `SiYe-iOS-simulator.app.zip`：模拟器构建，便于在 Mac 上直接试。
+#
+# 不在此工作流里做代码签名：仓库没有也不应该持有开发者的证书与描述文件。
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - "ios/**"
+      - ".github/workflows/ios.yml"
+  pull_request:
+    branches: [master]
+    paths:
+      - "ios/**"
+      - ".github/workflows/ios.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  core-tests:
+    name: Core tests (SwiftPM)
+    runs-on: macos-26
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Show Swift version
+        run: swift --version
+
+      - name: Run SiYeCore tests
+        working-directory: ios/SiYeCore
+        run: |
+          set -o pipefail
+          swift test 2>&1 | tee /tmp/core-tests.log
+          grep -E "Executed [0-9]+ test" /tmp/core-tests.log | tail -1
+
+  build-and-package:
+    name: Build app and package IPA
+    runs-on: xcode-27
+    needs: core-tests
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Show toolchain
+        run: |
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+
+      - name: Run unit tests on simulator
+        run: |
+          set -o pipefail
+          # 只做单元测试，不依赖任何真实平台账号与网络。
+          xcodebuild test \
+            -project ios/SiYe.xcodeproj \
+            -scheme SiYe \
+            -destination 'platform=iOS Simulator,name=iPhone 18 Pro,OS=27.0' \
+            -only-testing:SiYeTests \
+            -resultBundlePath ios/TestResults/core.xcresult \
+            | tee /tmp/xcode-test.log
+
+      - name: Build for device (unsigned)
+        run: |
+          set -o pipefail
+          xcodebuild build \
+            -project ios/SiYe.xcodeproj \
+            -scheme SiYe \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath ios/build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            | tee /tmp/xcode-build.log
+
+      - name: Package unsigned IPA
+        run: |
+          set -euo pipefail
+          APP="ios/build/DerivedData/Build/Products/Release-iphoneos/SiYe.app"
+          test -d "$APP"
+          mkdir -p ios/build/ipa/Payload
+          cp -R "$APP" ios/build/ipa/Payload/
+          (cd ios/build/ipa && /usr/bin/zip -qry ../SiYe-iOS-unsigned.ipa Payload)
+          # 包体自检：必须包含主二进制与 Info.plist，且架构含 arm64。
+          unzip -l ios/build/SiYe-iOS-unsigned.ipa | head -20
+          lipo -info "$APP/SiYe" | tee ios/build/lipo.txt
+          grep -q arm64 ios/build/lipo.txt
+
+      - name: Build for simulator
+        run: |
+          set -o pipefail
+          xcodebuild build \
+            -project ios/SiYe.xcodeproj \
+            -scheme SiYe \
+            -configuration Debug \
+            -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath ios/build/SimulatorDerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            | tee /tmp/xcode-sim.log
+          (cd ios/build/SimulatorDerivedData/Build/Products/Debug-iphonesimulator \
+            && /usr/bin/zip -qry ../../../../SiYe-iOS-simulator.app.zip SiYe.app)
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: siye-ios
+          path: |
+            ios/build/SiYe-iOS-unsigned.ipa
+            ios/build/SiYe-iOS-simulator.app.zip
+            ios/build/lipo.txt
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: siye-ios-logs
+          path: |
+            /tmp/xcode-test.log
+            /tmp/xcode-build.log
+            /tmp/xcode-sim.log
+          if-no-files-found: ignore
