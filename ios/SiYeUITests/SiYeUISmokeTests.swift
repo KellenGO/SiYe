@@ -35,16 +35,21 @@ final class SiYeUISmokeTests: XCTestCase {
         accept.tap()
 
         // 2) 首页（首次启动会弹出新手引导）
-        let skip = app.buttons["跳过引导"]
-        if skip.waitForExistence(timeout: 8) {
+        let skip = app.buttons["skipOnboardingButton"]
+        let skipByLabel = app.buttons["跳过引导"]
+        if skip.waitForExistence(timeout: 10) || skipByLabel.waitForExistence(timeout: 2) {
             capture("02-onboarding-1")
-            // 翻几步，确认引导页可翻页
+            // 翻一步，确认引导页可翻页
             let next = app.buttons["下一步"]
             if next.exists {
                 next.tap()
                 capture("03-onboarding-2")
             }
-            skip.tap()
+            if skip.exists {
+                skip.tap()
+            } else {
+                skipByLabel.tap()
+            }
         }
 
         // 3) 首页

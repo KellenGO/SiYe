@@ -28,6 +28,7 @@ struct OnboardingView: View {
                 Button("跳过引导") {
                     onFinish(neverShowAgain)
                 }
+                .accessibilityIdentifier("skipOnboardingButton")
                 .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(theme.textSecondary)
                 .buttonStyle(.plain)
