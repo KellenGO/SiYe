@@ -83,6 +83,11 @@ public final class SearchCoordinator: @unchecked Sendable {
         var snapshot: SearchSnapshot
         var observers: [UUID: SearchObserver] = [:]
         var generation: Int = 0
+        /// 每个平台下一次「换一批」要取的页码（从 1 开始）。
+        /// 新搜索 / 刷新清零；`.append` 时递增。
+        var nextPage: [Platform: Int] = [:]
+        /// 每个平台是否还有下一页（来自平台响应的 hasMore）。
+        var hasMore: [Platform: Bool] = [:]
     }
 
     public init(
@@ -154,14 +159,37 @@ public final class SearchCoordinator: @unchecked Sendable {
                         min(limitPerPlatform ?? fallbackLimit, Platform.maxLimitPerPlatform))
         let generation: Int = state.update {
             $0.generation += 1
+            let isAppend = mode == .append
+            let mergedPlatforms: [Platform]
+            if isAppend {
+                // 追加时保留全部已有平台，保持平台顺序稳定。
+                let previousPlatforms = $0.snapshot.platforms
+                mergedPlatforms = Platform.allCases.filter { previousPlatforms.contains($0) || platforms.contains($0) }
+            } else {
+                mergedPlatforms = platforms
+            }
+            var states: [Platform: PlatformSearchState] = [:]
+            for platform in mergedPlatforms {
+                if isAppend, let existing = $0.snapshot.states[platform] {
+                    // 追加时已有平台保持原结果数，只把本轮要翻页的平台标成「搜索中」。
+                    states[platform] = platforms.contains(platform)
+                        ? PlatformSearchState(platform: platform, status: .running, resultCount: existing.resultCount, items: existing.items)
+                        : existing
+                } else {
+                    states[platform] = PlatformSearchState(platform: platform, status: .running)
+                }
+            }
+            if !isAppend {
+                // 新搜索 / 刷新已取第 1 页；下一次「换一批」该取第 2 页。
+                $0.nextPage = Dictionary(uniqueKeysWithValues: platforms.map { ($0, 2) })
+                $0.hasMore = [:]
+            }
             let snapshot = SearchSnapshot(
                 keyword: trimmed,
-                platforms: mode == .replace ? platforms : Array(Set($0.snapshot.platforms + platforms)),
-                states: Dictionary(uniqueKeysWithValues: platforms.map {
-                    ($0, PlatformSearchState(platform: $0, status: .running))
-                }),
-                results: mode == .append ? $0.snapshot.results : [],
-                groups: mode == .append ? $0.snapshot.groups : [],
+                platforms: mergedPlatforms,
+                states: states,
+                results: isAppend ? $0.snapshot.results : [],
+                groups: isAppend ? $0.snapshot.groups : [],
                 sortMode: $0.snapshot.sortMode,
                 isRunning: true,
                 startedAt: clock()
@@ -171,9 +199,23 @@ public final class SearchCoordinator: @unchecked Sendable {
         }
         publish()
 
+        let pages: [Platform: Int] = state.update { runState in
+            var pages: [Platform: Int] = [:]
+            for platform in platforms {
+                if mode == .append {
+                    // 追加：用上次记录的下一个页码，并把它推进一位。
+                    let page = runState.nextPage[platform] ?? 2
+                    pages[platform] = page
+                    runState.nextPage[platform] = page + 1
+                } else {
+                    pages[platform] = 1
+                }
+            }
+            return pages
+        }
         let task = Task.detached(priority: .userInitiated) { [weak self] in
             guard let self else { return }
-            await self.run(keyword: trimmed, platforms: platforms, generation: generation, limit: limit)
+            await self.run(keyword: trimmed, platforms: platforms, pages: pages, generation: generation, limit: limit)
         }
         currentTask = task
     }
@@ -211,9 +253,10 @@ public final class SearchCoordinator: @unchecked Sendable {
 
     // MARK: 执行
 
-    private func run(keyword: String, platforms: [Platform], generation: Int, limit: Int) async {
+    private func run(keyword: String, platforms: [Platform], pages: [Platform: Int], generation: Int, limit: Int) async {
         await withTaskGroup(of: PlatformOutcome.self) { group in
             for platform in platforms {
+                let pageNumber = pages[platform] ?? 1
                 group.addTask { [weak self] in
                     guard let self else {
                         return PlatformOutcome(platform: platform, page: nil, error: PlatformError(.cancelled), bodies: [:])
@@ -221,7 +264,7 @@ public final class SearchCoordinator: @unchecked Sendable {
                     if Task.isCancelled {
                         return PlatformOutcome(platform: platform, page: nil, error: PlatformError(.cancelled), bodies: [:])
                     }
-                    return await self.run(platform: platform, keyword: keyword, limit: limit)
+                    return await self.run(platform: platform, keyword: keyword, page: pageNumber, limit: limit)
                 }
             }
             for await outcome in group {
@@ -244,18 +287,18 @@ public final class SearchCoordinator: @unchecked Sendable {
         let bodies: [String: String]
     }
 
-    private func run(platform: Platform, keyword: String, limit: Int) async -> PlatformOutcome {
+    private func run(platform: Platform, keyword: String, page: Int, limit: Int) async -> PlatformOutcome {
         do {
             switch platform {
             case .bilibili:
                 let adapter = BilibiliAdapter(transport: transport, session: CookieSession(cookies: self.cookies))
-                let page = try await adapter.search(BilibiliSearchQuery(keyword: keyword, pageSize: limit))
-                return PlatformOutcome(platform: platform, page: page, error: nil, bodies: [:])
+                let result = try await adapter.search(BilibiliSearchQuery(keyword: keyword, page: page, pageSize: limit))
+                return PlatformOutcome(platform: platform, page: result, error: nil, bodies: [:])
             case .zhihu:
                 let cookieReader = self.cookies
                 let adapter = ZhihuAdapter(transport: transport, cookies: { await cookieReader(.zhihu) }, clock: clock)
-                let page = try await adapter.search(ZhihuSearchQuery(keyword: keyword, pageSize: min(limit, 20)))
-                return PlatformOutcome(platform: platform, page: page, error: nil, bodies: [:])
+                let result = try await adapter.search(ZhihuSearchQuery(keyword: keyword, page: page, pageSize: min(limit, 20)))
+                return PlatformOutcome(platform: platform, page: result, error: nil, bodies: [:])
             case .xhs, .douyin:
                 guard let webBridge else {
                     return PlatformOutcome(
@@ -265,8 +308,18 @@ public final class SearchCoordinator: @unchecked Sendable {
                         bodies: [:]
                     )
                 }
-                let page = try await webBridge.search(platform: platform, keyword: keyword, page: 1)
-                return PlatformOutcome(platform: platform, page: page, error: nil, bodies: [:])
+                // 小红书与抖音的官方网页只暴露首屏；第二页起没有稳定的翻页游标，
+                // 所以「换一批」对它们没有新内容 —— 由上层用 hasMore=false 提示。
+                if page > 1 {
+                    return PlatformOutcome(
+                        platform: platform,
+                        page: SearchPage(items: [], hasMore: false, page: page),
+                        error: nil,
+                        bodies: [:]
+                    )
+                }
+                let result = try await webBridge.search(platform: platform, keyword: keyword, page: page)
+                return PlatformOutcome(platform: platform, page: result, error: nil, bodies: [:])
             }
         } catch let error as PlatformError {
             return PlatformOutcome(platform: platform, page: nil, error: error, bodies: [:])
@@ -292,10 +345,13 @@ public final class SearchCoordinator: @unchecked Sendable {
                 )
                 return
             }
+            current.hasMore[outcome.platform] = page.hasMore
+            // 空页有两种：首次搜索真没结果（empty），或换一批翻到末尾（保留已有结果数）。
+            let hadResults = current.snapshot.states[outcome.platform]?.resultCount ?? 0 > 0
             current.snapshot.states[outcome.platform] = PlatformSearchState(
                 platform: outcome.platform,
-                status: page.items.isEmpty ? .empty : .succeeded,
-                resultCount: page.items.count,
+                status: page.items.isEmpty && !hadResults ? .empty : .succeeded,
+                resultCount: hadResults ? (current.snapshot.states[outcome.platform]?.resultCount ?? 0) + page.items.count : page.items.count,
                 failure: nil,
                 items: page.items
             )
@@ -352,13 +408,14 @@ public final class SearchCoordinator: @unchecked Sendable {
             $0.generation += 1
             $0.snapshot.states[platform] = PlatformSearchState(platform: platform, status: .running)
             $0.snapshot.isRunning = true
+            $0.nextPage[platform] = 2
             return $0.generation
         }
         publish()
         currentTask?.cancel()
         let task = Task.detached(priority: .userInitiated) { [weak self] in
             guard let self else { return }
-            let outcome = await self.run(platform: platform, keyword: keyword, limit: self.fallbackLimit)
+            let outcome = await self.run(platform: platform, keyword: keyword, page: 1, limit: self.fallbackLimit)
             guard !Task.isCancelled else { return }
             let accepted = self.state.update { $0.generation == generation }
             guard accepted else { return }
@@ -366,6 +423,7 @@ public final class SearchCoordinator: @unchecked Sendable {
                 // 先移除该平台旧结果，再并入新结果。
                 current.snapshot.results.removeAll { $0.platform == platform }
                 if let page = outcome.page {
+                    current.hasMore[platform] = page.hasMore
                     current.snapshot.states[platform] = PlatformSearchState(
                         platform: platform,
                         status: page.items.isEmpty ? .empty : .succeeded,

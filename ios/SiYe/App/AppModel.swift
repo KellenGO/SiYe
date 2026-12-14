@@ -121,20 +121,28 @@ final class AppModel: ObservableObject {
         )
     }
 
-    /// 换一批：四个平台各往后翻页，新内容叠加在已有结果后面。
+    /// 换一批：往后翻页，新内容叠加在已有结果后面。
     ///
-    /// 当前实现按平台从第 2 页开始取；B站/知乎支持页码，小红书/抖音的网页版
-    /// 只取首屏（见 ``SearchCoordinator`` 的说明），所以这里用「跳过的已有结果」
-    /// 做去重，避免重复。
+    /// B站/知乎支持页码；小红书/抖音的官方网页只有首屏，翻页对它们没有新内容
+    /// （协调器会返回空页）。所以这里只对「还有下一页」的平台翻页；全都没有时
+    /// 明确告诉用户，而不是发一轮注定空手而归的请求。
     func loadMore() {
         let snapshot = searchSnapshot
         guard !snapshot.keyword.isEmpty, !snapshot.isRunning else { return }
-        let platforms = snapshot.platforms.filter { p in
-            // 只对成功的平台继续翻页；失败的平台不重复打扰。
-            (snapshot.states[p]?.status ?? .empty) == .succeeded
+        let platforms = snapshot.platforms.filter { platform in
+            let state = snapshot.states[platform]
+            let succeeded = (state?.status ?? .empty) == .succeeded
+            let webOnlyFirstPage = platform == .xhs || platform == .douyin
+            return succeeded && !webOnlyFirstPage
         }
         guard !platforms.isEmpty else {
-            toast = ToastMessage(text: "没有可以继续翻页的平台", kind: .info)
+            let webOnly = snapshot.platforms.allSatisfy { $0 == .xhs || $0 == .douyin }
+            toast = ToastMessage(
+                text: webOnly
+                    ? "小红书与抖音的官方网页只提供首屏结果，暂时无法继续翻页"
+                    : "没有可以继续翻页的平台",
+                kind: .info
+            )
             return
         }
         coordinator.search(
