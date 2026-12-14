@@ -13,7 +13,7 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { usePlatformLimits } from "@/hooks/usePlatformLimits";
 import type { PlatformSlug } from "@/types/search";
 import { PLATFORM_LABELS } from "@/types/search";
-import { failureCodeFor, failureCodeInfo } from "@/lib/failureCodes";
+import { failureCodeFor } from "@/lib/failureCodes";
 import { useBookmarks } from "@/hooks/useBookmarks";
 import { TOOL_BUTTON } from "./ResultTools";
 import { useHomePreferencesStore } from "@/store/homePreferencesStore";
@@ -29,7 +29,7 @@ interface SearchPageProps {
   onSearchLocal?: (query: string) => void;
 }
 
-/** 这些状态都算"这个平台这次没搜到"：失败就自动取消勾选，并弹一次顶部提示。
+/** 这些状态都算"这个平台这次没搜到"：失败就自动取消勾选，并弹一次提示。
  *  `empty`（0 条）也算 —— 用户明确要求"没搜到东西就算搜索失败"。 */
 const FAILED_PLATFORM_STATUSES = ["failed", "login_required", "timed_out", "rate_limited", "empty"] as const;
 
@@ -62,7 +62,7 @@ function rememberHandledFailure(jobId: string, platform: string): void {
  * 历史 / 任务恢复 —— 本组件只改布局与视觉。
  */
 export function SearchPage({ active = true, homeRequested: isHome = false, onSearchStarted, onNavigateAccounts, onAskAi, onOpenAiMode, onSearchLocal }: SearchPageProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const library = useBookmarks();
   const homePreferences = useHomePreferencesStore();
   const scrollPosition = useRef({ home: 0, results: 0 });
@@ -198,7 +198,7 @@ export function SearchPage({ active = true, homeRequested: isHome = false, onSea
     displayJobResponse?.overall === "failed" ||
     displayJobResponse?.overall === "cancelled";
 
-  // 搜索结束后，把这次失败的平台从勾选里去掉，并弹一次顶部提示。
+  // 搜索结束后，把这次失败的平台从勾选里去掉，并合并为一条提示。
   // 取消会写进持久化偏好（用户明确要求：勾选保持上次的选择），所以下次进来不会白搜一遍。
   // 同一 job 的同一平台只提醒一次：记录在模块级 handledFailureKeys 里，
   // 切页返回导致组件重新挂载也不会重复弹。
@@ -219,31 +219,30 @@ export function SearchPage({ active = true, homeRequested: isHome = false, onSea
       handlePlatformsChange(Array.from(selectedPlatforms).filter((platform) => !fresh.includes(platform)));
     }
 
-    fresh.forEach((platform) => {
-      const label = PLATFORM_LABELS[platform] || platform;
-      const info = job.platforms[platform];
-      // 只报「哪个平台 + 错误码」。具体原因在 lib/failureCodes.ts 里按码索引，
-      // 那是给开发和排障看的，不该占用户的屏幕。
-      const code = failureCodeFor(info.status);
-      const codeInfo = failureCodeInfo(code);
-      const headline = code ? `${label} 失败 · ${code}` : `${label} 失败`;
-      toast(headline, {
-        description: [
-          codeInfo?.short,
-          wasChecked.includes(platform)
-            ? t("search.autoUnchecked", { platform: label })
-            : t("search.failedNotChecked", { platform: label }),
-        ].filter(Boolean).join("　·　"),
-        position: "top-center",
-        duration: 6000,
-        className: "siye-toast-info",
-        action:
-          info.status === "login_required" && onNavigateAccounts
-            ? { label: `${t("search.goAccounts")} →`, onClick: handleGoAccounts }
-            : undefined,
-      });
+    const headline = fresh.map((platform) => {
+      const code = failureCodeFor(job.platforms[platform].status);
+      return [PLATFORM_LABELS[platform] || platform, code].filter(Boolean).join(" ");
+    }).join(" · ");
+    const names = (platforms: PlatformSlug[]) =>
+      platforms.map(platform => PLATFORM_LABELS[platform] || platform).join(i18n.resolvedLanguage === "zh-CN" ? "、" : ", ");
+    const description = wasChecked.length === fresh.length
+      ? t("search.noResultsUnchecked")
+      : wasChecked.length > 0
+        ? t("search.autoUnchecked", { platform: names(wasChecked) })
+        : t("search.failedNotChecked", { platform: names(fresh) });
+    const needsLogin = fresh.some(platform => job.platforms[platform].status === "login_required");
+    toast(headline, {
+      id: "search-platform-failures",
+      description,
+      position: window.matchMedia("(max-width: 700px)").matches ? "bottom-center" : "top-center",
+      duration: 6000,
+      closeButton: true,
+      className: "siye-toast-info",
+      action: needsLogin && onNavigateAccounts
+        ? { label: `${t("search.goAccounts")} →`, onClick: handleGoAccounts }
+        : undefined,
     });
-  }, [displayJobResponse, isTerminal, selectedPlatforms, handlePlatformsChange, handleGoAccounts, onNavigateAccounts, t]);
+  }, [displayJobResponse, isTerminal, selectedPlatforms, handlePlatformsChange, handleGoAccounts, onNavigateAccounts, t, i18n.resolvedLanguage]);
 
   // Type-safe error extractor for axios errors (including 422 detail arrays)
   function getErrorMessage(err: unknown): string {
@@ -519,7 +518,7 @@ export function SearchPage({ active = true, homeRequested: isHome = false, onSea
             </div>
           ))}
 
-          {/* 失败平台不再挂常驻黄卡：改为顶部弹窗（会自动消失）+ 自动取消勾选，
+          {/* 失败平台合并为一条可关闭的提醒，自动取消勾选，
               平台自身的失败状态由 PlatformStatus 的状态块呈现。 */}
 
           {displayJobResponse.hydration_status === "running" && (

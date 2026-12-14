@@ -9,7 +9,7 @@
 | 职责 | 位置 |
 |---|---|
 | 哪些状态算"没搜到"（含 0 条 `empty`） | `webui/src/components/search/SearchPage.tsx` 的 `FAILED_PLATFORM_STATUSES` |
-| 顶部提示卡片（`position: "top-center"`，每轮每平台只弹一次） | 同上，`handledFailureKeys` + `toast(...)` |
+| 同轮合并通知及偏好更新 | `webui/src/components/search/SearchPage.tsx` 的 `SearchPage`、`handledFailureKeys` 和 `rememberHandledFailure` |
 | 短原因、悬停摘要、重试与账号设置入口 | `webui/src/components/search/PlatformStatus.tsx` 的 `PlatformStatus` |
 | 错误码和开发排查说明 | `webui/src/lib/failureCodes.ts` 的 `failureCodeFor`、`FAILURE_CODES` |
 | 平台自报原因（抖音：0 条时区分"匿名/已登录"） | `aggregate_search/worker.py` 的 0 结果分支 |
@@ -35,8 +35,8 @@
 
 ## 已知坑 / 边界
 
-- 顶部提示的全局 `<Toaster>` **只能挂一个**（挂两个会把每条提示画两遍）；
-  需要顶部居中的提示就在 `toast()` 上显式传 `position: "top-center"`。
+- 同一轮的失败平台合成一条品牌色通知，列出平台和对应错误码。桌面显示在顶栏下方居中，窗口不超过 700 像素时改放底部，给导航和搜索框留出空间。通知 6 秒后自动消失，也可手动关闭。全局只挂一个 `<Toaster>`。
+- 同一时间只保留最新的搜索失败通知。若有平台需要登录，通知提供一个「前往账号设置」按钮，关闭后仍可从状态条进入。
 - 提示的"每轮只弹一次"靠**模块级** `handledFailureKeys`（不是组件 ref）：切页再回来会重新挂载组件，
   ref 挡不住重复弹窗。
 - 只有**确实勾着**的平台才会被自动取消勾选；补看一个没勾选的平台失败时，
@@ -55,6 +55,7 @@
 ## 测试怎么跑
 
 - `pytest -q tests/test_webui_ui_contract.py`（0 条进失败集合、原因取值、i18n 键）
+- 前端构建后运行 `scripts/platform_status_smoke.py`，用模拟任务验证部分和全部失败、单次提示、取消勾选、冷却及登录入口。
 - `pytest -q tests/test_search_worker_supervisor.py`（假 worker 上报 `empty` + `error_summary`
   能到达响应；日志尾部输出）
 - `pytest -q tests/test_douyin_search_diag.py`（抖音诊断字段只记形状、不记凭据值）

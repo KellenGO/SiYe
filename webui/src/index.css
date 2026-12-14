@@ -2753,8 +2753,15 @@ footer > div { width: 100% !important; max-width: none !important; padding: 0 !i
 .guide-exit { position: fixed; right: 24px; bottom: 76px; z-index: 92; box-shadow: 0 12px 30px #20294533; }
 @media (max-width: 700px) { .guide-exit { right: 14px; bottom: 66px; } }
 
-/* 搜索失败提示：顶部居中、自动消失，用品牌蓝而不是告警色（它不是错误，是"这次没搜到"）。 */
+/* 桌面提示对齐搜索栏中点，给两侧的返回和本机搜索留出空间。 */
+.search-shell .search-destinations { anchor-name: --search-actions; }
+[data-sonner-toaster][data-y-position="top"]:has(> .siye-toast-info) {
+  top: 68px;
+  left: clamp(50% - 200px, 448px, 50%);
+  left: anchor(--search-actions center, 50%);
+}
 [data-sonner-toast].siye-toast-info {
+  padding: 7px 14px;
   background: rgb(var(--brand-soft));
   border: 1px solid rgb(var(--brand) / 0.45);
   color: rgb(var(--brand-ink));

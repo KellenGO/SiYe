@@ -266,6 +266,7 @@
     "reasonEmpty": "no results found",
     "platformFailedToast": "{{platform}}: {{reason}}, nothing fetched this time",
     "autoUnchecked": "Unchecked {{platform}} automatically",
+    "noResultsUnchecked": "No results returned. Unchecked automatically.",
     "failedNotChecked": "No results from {{platform}} this time",
     "noResults": "No results on this platform",
     "retrying": "Retrying",

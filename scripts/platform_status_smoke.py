@@ -47,7 +47,8 @@ def main():
             context.add_init_script("""
                 localStorage.setItem("mediacrawler_license_accepted", "true")
                 localStorage.setItem("siye_onboarding_preference_v1", "completed")
-                localStorage.setItem("aggregate_search_platform_pref", JSON.stringify(["xhs","douyin","bilibili","zhihu"]))
+                const selected = location.search === "?single" ? ["xhs"] : ["xhs","douyin","bilibili","zhihu"]
+                localStorage.setItem("aggregate_search_platform_pref", JSON.stringify(selected))
                 sessionStorage.setItem("aggregate_search_job_id", "mock-search")
             """)
             pref = "JSON.parse(localStorage.getItem('aggregate_search_platform_pref'))"
@@ -56,6 +57,7 @@ def main():
                 page.set_default_timeout(5000)
                 page.on("pageerror", lambda error: errors.append(str(error)))
                 strip = page.locator(".progress-strip")
+                notice = page.locator("[data-sonner-toast].siye-toast-info")
                 page.set_viewport_size({"width": width, "height": 860})
                 cooldown = datetime.now(timezone.utc) + timedelta(seconds=90)
                 current = {**job, "overall": "partial", "results": results[:1], "platforms": {
@@ -68,6 +70,10 @@ def main():
                 expect(strip.locator(".progress-item")).to_have_count(3)
                 page.wait_for_function(f"() => {pref}.length === 1")
                 assert page.evaluate(pref) == ["xhs"]
+                expect(notice).to_have_count(1)
+                for summary in ("抖音 S05", "B站 S02", "知乎 S03", "已自动取消勾选"):
+                    expect(notice).to_contain_text(summary)
+                expect(notice).to_have_attribute("data-y-position", "bottom" if width <= 700 else "top")
                 page.wait_for_timeout(400)
                 page.screenshot(path=output / f"partial-{width}.png")
                 print("width", width, "alerts", page.locator(".siye-toast-info").count(),
@@ -83,6 +89,22 @@ def main():
                     assert internal not in body, internal
                 assert strip.bounding_box()["height"] <= (50 if width > 700 else 160)
                 assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+                for viewport in ((1920, 1024, 701, width) if width > 700 else (width,)):
+                    page.set_viewport_size({"width": viewport, "height": 860})
+                    assert notice.evaluate("""note => {
+                        const rect = note.getBoundingClientRect()
+                        return ['.main-nav', '.search-box', '.home-back', '.search-local-entry'].every(selector => {
+                            const target = document.querySelector(selector).getBoundingClientRect()
+                            return rect.top >= target.bottom || rect.bottom <= target.top ||
+                                rect.left >= target.right || rect.right <= target.left
+                        })
+                    }"""), f"Notice covers a search or navigation control at {viewport}px"
+                notice.locator("[data-close-button]").click()
+                expect(notice).to_have_count(0)
+                page.locator(".home-back").click()
+                page.locator(".home-last-search").click()
+                expect(strip).to_be_visible()
+                expect(notice).to_have_count(0)
 
                 current = {**job, "overall": "failed", "results": [], "platforms": {
                     "xhs": {"status": "login_required", "result_count": 0, "error_summary": "请到设置更新登录"},
@@ -93,16 +115,37 @@ def main():
                 expect(strip).to_contain_text("S04")
                 expect(strip).to_contain_text("S01")
                 expect(strip).to_contain_text("未登录")
+                expect(notice).to_have_count(1)
+                expect(notice).to_contain_text("小红书 S04")
+                expect(notice).to_contain_text("知乎 S01")
+                expect(notice.locator("[data-button]")).to_contain_text("前往账号设置")
                 expect(strip.get_by_role("button", name="前往账号设置", exact=True)).to_be_visible()
                 page.wait_for_function(f"() => {pref}.length === 2")
                 assert page.evaluate(pref) == ["douyin", "bilibili"]
                 assert "仅用于状态条的提示" not in page.locator("body").inner_text()
                 assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
                 page.screenshot(path=output / f"failed-{width}.png")
-                strip.get_by_role("button", name="前往账号设置", exact=True).click()
+                if width > 700:
+                    notice.locator("[data-button]").click()
+                else:
+                    strip.get_by_role("button", name="前往账号设置", exact=True).click()
                 expect(page).to_have_url(origin + "/#/settings/accounts")
                 expect(page.locator(".accounts-page .settings-title h2").first).to_have_text("账号与登录")
+                page.wait_for_load_state("networkidle")
                 page.close()
+            # Fetching a platform that was not selected must not claim to have unchecked it.
+            current = {**job, "overall": "partial", "results": results[:1], "platforms": {
+                "xhs": {"status": "succeeded", "result_count": 1},
+                "douyin": {"status": "empty", "result_count": 0},
+            }}
+            page = context.new_page()
+            page.on("pageerror", lambda error: errors.append(str(error)))
+            page.goto(origin + "/?single#/search")
+            notice = page.locator(".siye-toast-info")
+            expect(notice).to_contain_text("这次没有取到内容")
+            expect(notice).not_to_contain_text("取消")
+            assert page.evaluate(pref) == ["xhs"]
+            expect(notice).to_have_count(0, timeout=9000)
             assert not errors, errors
             assert not searches, searches
             browser.close()
