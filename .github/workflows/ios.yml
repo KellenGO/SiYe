@@ -92,6 +92,7 @@ jobs:
             -scheme SiYe \
             -destination 'platform=iOS Simulator,name=iPhone 18 Pro' \
             -only-testing:SiYeTests \
+            -skip-testing:SiYeUITests \
             CODE_SIGNING_ALLOWED=NO \
             | tee /tmp/xcode-test.log
 
@@ -196,12 +197,18 @@ jobs:
       - name: Extract screenshots from the result bundle
         if: always()
         run: |
-          set -euo pipefail
+          set -u
           mkdir -p ios/build/screenshots
-          xcrun xcresulttool export attachments \
-            --path ios/build/SiYeUISmoke.xcresult \
-            --output-path ios/build/screenshots \
-            --test-id-filter "" || true
+          if [ -d ios/build/SiYeUISmoke.xcresult ]; then
+            # Xcode 16+ 的 xcresulttool 用 export attachments；老版本没有这个子命令时
+            # 兜底用 legacy 格式。两条都失败也不影响其它步骤。
+            xcrun xcresulttool export attachments \
+              --path ios/build/SiYeUISmoke.xcresult \
+              --output-path ios/build/screenshots 2>&1 \
+              || xcrun xcresulttool export --type directory --path ios/build/SiYeUISmoke.xcresult \
+                   --output-path ios/build/screenshots 2>&1 \
+              || echo "screenshot export not available in this Xcode"
+          fi
           find ios/build/screenshots -type f | head -40
 
       - name: Upload screenshots
