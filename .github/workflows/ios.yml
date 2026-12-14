@@ -159,3 +159,64 @@ jobs:
             /tmp/xcode-build.log
             /tmp/xcode-sim.log
           if-no-files-found: ignore
+
+  ui-smoke:
+    name: UI smoke + screenshots
+    # 只允许手动触发：UI 测试要起模拟器、比单元测试慢很多，而且它只是版式巡检，
+    # 不应当在每次 ios/** 推送时都跑。
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: xcode-27
+    needs: core-tests
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Pick an available iPhone simulator
+        id: device
+        run: |
+          set -euo pipefail
+          # 运行器镜像的设备名会变（iPhone 17 / 18 / Air …），这里动态挑第一个可用的。
+          NAME=$(xcrun simctl list devices available | sed -n 's/^ *\(iPhone[^(]*\) (.*/\1/p' | head -1 | sed 's/[[:space:]]*$//')
+          test -n "$NAME"
+          echo "name=$NAME" >> "$GITHUB_OUTPUT"
+          echo "using simulator: $NAME"
+
+      - name: Run UI smoke tests and collect screenshots
+        run: |
+          set -o pipefail
+          xcodebuild test \
+            -project ios/SiYe.xcodeproj \
+            -scheme SiYe \
+            -destination "platform=iOS Simulator,name=${{ steps.device.outputs.name }}" \
+            -only-testing:SiYeUITests \
+            -resultBundlePath ios/build/SiYeUISmoke.xcresult \
+            CODE_SIGNING_ALLOWED=NO \
+            | tee /tmp/xcode-ui.log
+
+      - name: Extract screenshots from the result bundle
+        if: always()
+        run: |
+          set -euo pipefail
+          mkdir -p ios/build/screenshots
+          xcrun xcresulttool export attachments \
+            --path ios/build/SiYeUISmoke.xcresult \
+            --output-path ios/build/screenshots \
+            --test-id-filter "" || true
+          find ios/build/screenshots -type f | head -40
+
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: siye-ios-screenshots
+          path: ios/build/screenshots
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Upload UI test log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: siye-ios-ui-log
+          path: /tmp/xcode-ui.log
+          if-no-files-found: ignore

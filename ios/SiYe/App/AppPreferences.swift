@@ -86,6 +86,16 @@ final class AppPreferences: ObservableObject {
 
     private init() {
         let defaults = UserDefaults.standard
+        // UI 冒烟测试用：每次都以「全新安装」状态启动（不认已接受的使用须知、
+        // 已完成的引导与上次勾选），保证截图与断言可重复。只在调试/测试进程里用。
+        if ProcessInfo.processInfo.arguments.contains("-siye.uiTestReset") {
+            for key in [Keys.themeMode, Keys.accent, Keys.selectedPlatforms, Keys.sortMode,
+                        Keys.gridLayout, Keys.limitPerPlatform, Keys.licenseAccepted,
+                        Keys.onboardingCompleted, Keys.onboardingDismissedForever,
+                        Keys.readerFontSize] {
+                defaults.removeObject(forKey: key)
+            }
+        }
         let modeRaw = defaults.string(forKey: Keys.themeMode) ?? ""
         themeMode = ThemeMode(rawValue: modeRaw) ?? .system
         let accentRaw = defaults.string(forKey: Keys.accent) ?? ""

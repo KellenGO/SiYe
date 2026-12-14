@@ -87,6 +87,7 @@ struct SettingsPage: View {
                                     )
                                 }
                                 .buttonStyle(.plain)
+                                .accessibilityIdentifier("themeMode\(mode.rawValue.capitalized)")
                             }
                         }
                     }

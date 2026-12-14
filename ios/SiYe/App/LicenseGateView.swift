@@ -141,6 +141,7 @@ struct LicenseGateView: View {
             PrimaryButton(title: "我已了解，开始使用", systemImage: "checkmark") {
                 onDecision(true)
             }
+            .accessibilityIdentifier("acceptLicenseButton")
             Button {
                 declined = true
             } label: {

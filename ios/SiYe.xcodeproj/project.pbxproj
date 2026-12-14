@@ -19,11 +19,19 @@
 			remoteGlobalIDString = 4D2E00020000000000000001;
 			remoteInfo = SiYe;
 		};
+		4D2E00200000000000000002 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 4D2E00010000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 4D2E00020000000000000001;
+			remoteInfo = SiYe;
+		};
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
 		4D2E00090000000000000001 /* SiYe.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = SiYe.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		4D2E000A0000000000000001 /* SiYeTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = SiYeTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		4D2E000A0000000000000002 /* SiYeUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = SiYeUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		4D2E00300000000000000001 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -51,6 +59,11 @@
 			path = SiYeTests;
 			sourceTree = "<group>";
 		};
+		4D2E00330000000000000002 /* SiYeUITests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = SiYeUITests;
+			sourceTree = "<group>";
+		};
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -70,6 +83,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		4D2E000C0000000000000002 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -78,6 +98,7 @@
 			children = (
 				4D2E00320000000000000001 /* SiYe */,
 				4D2E00330000000000000001 /* SiYeTests */,
+				4D2E00330000000000000002 /* SiYeUITests */,
 				4D2E00040000000000000001 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -87,6 +108,7 @@
 			children = (
 				4D2E00090000000000000001 /* SiYe.app */,
 				4D2E000A0000000000000001 /* SiYeTests.xctest */,
+				4D2E000A0000000000000002 /* SiYeUITests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -140,6 +162,28 @@
 			productReference = 4D2E000A0000000000000001 /* SiYeTests.xctest */;
 			productType = "com.apple.product-type.bundle.unit-test";
 		};
+		4D2E00050000000000000002 /* SiYeUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 4D2E00100000000000000002 /* Build configuration list for PBXNativeTarget "SiYeUITests" */;
+			buildPhases = (
+				4D2E00130000000000000002 /* Sources */,
+				4D2E000C0000000000000002 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				4D2E00210000000000000002 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				4D2E00330000000000000002 /* SiYeUITests */,
+			);
+			name = SiYeUITests;
+			packageProductDependencies = (
+			);
+			productName = SiYeUITests;
+			productReference = 4D2E000A0000000000000002 /* SiYeUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -154,6 +198,10 @@
 						CreatedOnToolsVersion = 27.0;
 					};
 					4D2E00050000000000000001 = {
+						CreatedOnToolsVersion = 27.0;
+						TestTargetID = 4D2E00020000000000000001;
+					};
+					4D2E00050000000000000002 = {
 						CreatedOnToolsVersion = 27.0;
 						TestTargetID = 4D2E00020000000000000001;
 					};
@@ -179,6 +227,7 @@
 			targets = (
 				4D2E00020000000000000001 /* SiYe */,
 				4D2E00050000000000000001 /* SiYeTests */,
+				4D2E00050000000000000002 /* SiYeUITests */,
 			);
 		};
 /* End PBXProject section */
@@ -208,6 +257,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		4D2E00130000000000000002 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -215,6 +271,11 @@
 			isa = PBXTargetDependency;
 			target = 4D2E00020000000000000001 /* SiYe */;
 			targetProxy = 4D2E00200000000000000001 /* PBXContainerItemProxy */;
+		};
+		4D2E00210000000000000002 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 4D2E00020000000000000001 /* SiYe */;
+			targetProxy = 4D2E00200000000000000002 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -444,6 +505,40 @@
 			};
 			name = Release;
 		};
+		4D2E00190000000000000002 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MARKETING_VERSION = 1.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.kellengo.siye.uitests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = SiYe;
+			};
+			name = Debug;
+		};
+		4D2E001A0000000000000002 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MARKETING_VERSION = 1.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.kellengo.siye.uitests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = SiYe;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -470,6 +565,15 @@
 			buildConfigurations = (
 				4D2E00150000000000000001 /* Debug */,
 				4D2E00160000000000000001 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		4D2E00100000000000000002 /* Build configuration list for PBXNativeTarget "SiYeUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				4D2E00190000000000000002 /* Debug */,
+				4D2E001A0000000000000002 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

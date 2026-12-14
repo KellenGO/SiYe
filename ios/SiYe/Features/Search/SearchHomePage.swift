@@ -93,6 +93,7 @@ struct SearchHomePage: View {
                     .font(.system(size: 16, weight: .medium))
                     .foregroundStyle(theme.textTertiary)
                 TextField("搜点什么，比如「周末露营装备」", text: $query)
+                    .accessibilityIdentifier("searchField")
                     .font(.system(size: 16))
                     .foregroundStyle(theme.textPrimary)
                     .focused($searchFocused)
