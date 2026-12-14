@@ -42,7 +42,8 @@ concurrency:
 jobs:
   core-tests:
     name: Core tests (SwiftPM)
-    runs-on: ubuntu-latest
+    # 固定 24.04：`swift-actions/setup-swift@v2` 目前还不支持 ubuntu-latest(=26.04)。
+    runs-on: ubuntu-24.04
     steps:
       - name: Checkout
         uses: actions/checkout@v4
