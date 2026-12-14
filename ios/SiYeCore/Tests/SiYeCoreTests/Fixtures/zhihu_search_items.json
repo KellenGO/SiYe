@@ -1,0 +1,81 @@
+{
+  "search_answer_1": {
+    "type": "search_result",
+    "object": {
+      "id": 9876543210,
+      "type": "answer",
+      "title": "新手露营需要准备哪些装备？",
+      "question": {"id": 12345678, "title": "新手露营需要准备哪些装备？"},
+      "author": {"id": "auth_001", "name": "户外装备控"},
+      "created_time": 1736937000,
+      "voteup_count": 3200,
+      "comment_count": 180,
+      "favorites_count": 640,
+      "visits_count": 52000,
+      "excerpt": "作为一个露营5年的老手，我来分享一些经验...",
+      "thumbnail": "https://pic1.zhimg.com/80/thumb_abc.jpg",
+      "content": "<p>作为露营 5 年的老手，我先说结论：<b>帐篷</b>和睡袋最重要。</p><h2>一、帐篷</h2><p>新手选 3 季帐即可。</p><blockquote>不要为了省 100 块买杂牌。</blockquote><figure><img src=\"https://pic1.zhimg.com/v2-abc.jpg\" data-original=\"https://pic1.zhimg.com/v2-abc.jpg\"><figcaption>帐篷对比</figcaption></figure><ul><li>双层帐</li><li>铝合金杆</li></ul><pre><code>const tent = 1;</code></pre><table><tr><td>a</td></tr></table>"
+    }
+  },
+  "search_article_1": {
+    "type": "search_result",
+    "object": {
+      "id": 11223344,
+      "type": "article",
+      "title": "露营装备选购指南（2025版）",
+      "author": {"id": "auth_002", "name": "装备评测师"},
+      "created_time": 1737023400,
+      "voteup_count": 5600,
+      "comment_count": 320,
+      "excerpt": "本文将从帐篷、睡袋、炉具三大件入手...",
+      "title_image": "https://pic3.zhimg.com/80/article_cover.jpg"
+    }
+  },
+  "search_zvideo_1": {
+    "type": "search_result",
+    "object": {
+      "id": 55667788,
+      "type": "zvideo",
+      "title": "露营Vlog｜第一次野外露营全记录",
+      "author": {"id": "auth_003", "name": "Vlogger小陈"},
+      "created_at": 1737110000,
+      "voteup_count": 1800,
+      "comment_count": 95,
+      "cover_url": "https://pic2.zhimg.com/80/video_cover.jpg",
+      "video_url": "https://www.zhihu.com/zvideo/55667788"
+    }
+  },
+  "search_question_card": {
+    "type": "search_result",
+    "object": {
+      "id": "2093997001205445814",
+      "type": "question",
+      "title": "搜索命中的问题",
+      "url": "https://api.zhihu.com/questions/2093997001205445814",
+      "comment_count": 60
+    }
+  },
+  "search_answer_member_wrapper": {
+    "type": "search_result",
+    "object": {
+      "id": "9876543211",
+      "type": "answer",
+      "title": "Wrapper Test",
+      "question": {"id": 1},
+      "author": {"member": {"id": "m001", "name": "包装昵称"}},
+      "created_time": 1736937000,
+      "voteup_count": 10,
+      "comment_count": 2
+    }
+  },
+  "search_answer_html_title": {
+    "type": "search_result",
+    "object": {
+      "id": "9876543212",
+      "type": "answer",
+      "title": "2026年（8月）1000元<em>以下人体工学椅</em>选购推荐",
+      "question": {"id": 1},
+      "author": {"name": "知乎用户"}
+    }
+  }
+}

@@ -1,0 +1,15 @@
+# Xcode / SwiftPM 本地产物（与根 .gitignore 互补，便于单独维护 ios/ 时也生效）
+.build/
+.swiftpm/
+DerivedData/
+build/
+*.xcarchive/
+*.ipa/
+*.dSYM/
+.DS_Store
+xcuserdata/
+project.xcworkspace/xcuserdata/
+TestResults/
+
+# SwiftPM 自动生成的测试 bundle Info.plist
+ios/**/Info.plist.bak

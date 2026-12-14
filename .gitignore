@@ -198,3 +198,18 @@ database/*.db
 .tmp_pytest_*/
 .tmp-pytest/
 /agent_runtime/
+
+# iOS 客户端（ios/）：SwiftPM / Xcode 构建产物不入库。
+# 注意：`.build/` 只忽略 SwiftPM 目录；Xcode 的 DerivedData、归档与导出的 IPA 同理。
+ios/SiYeCore/.build/
+ios/SiYeCore/.swiftpm/
+ios/**/DerivedData/
+ios/**/build/
+ios/**/*.xcarchive/
+ios/**/*.ipa/
+ios/**/*.dSYM/
+ios/**/.DS_Store
+ios/**/xcuserdata/
+ios/**/project.xcworkspace/xcshareddata/swiftpm/
+ios/**/project.xcworkspace/xcuserdata/
+ios/**/TestResults/

@@ -1,0 +1,43 @@
+{
+  "answer": {
+    "id": 9876543210,
+    "type": "answer",
+    "content": "<p>作为露营 5 年的老手，我先说结论。</p><p>帐篷和睡袋最重要。</p><h2>一、帐篷</h2><p>新手选 3 季帐即可。</p><figure><img src=\"https://pic1.zhimg.com/v2-abc.jpg\" data-original=\"https://pic1.zhimg.com/v2-abc.jpg\"><figcaption>帐篷对比</figcaption></figure><blockquote>不要为了省 100 块买杂牌。</blockquote><ul><li>双层帐</li><li>铝合金杆</li></ul><ol><li>先搭内帐</li></ol><pre><code>const tent = 1;</code></pre><table><tr><td>规格</td><td>重量</td></tr></table><p>结尾一句。</p>",
+    "voteup_count": 3200,
+    "comment_count": 180,
+    "favorite_count": 640,
+    "created_time": 1736937000,
+    "question": {"id": 12345678, "title": "新手露营需要准备哪些装备？"},
+    "author": {"name": "户外装备控", "headline": "露营爱好者", "avatar_url": "https://pic1.zhimg.com/v2-avatar.jpg"},
+    "is_paid": false
+  },
+  "article": {
+    "id": 11223344,
+    "title": "露营装备选购指南（2025版）",
+    "content": "<p>本文将从帐篷、睡袋、炉具三大件入手。</p>",
+    "voteup_count": 5600,
+    "comment_count": 320,
+    "created_time": 1737023400,
+    "author": {"name": "装备评测师"}
+  },
+  "paid": {
+    "id": 42,
+    "content": "<p>付费内容的开头</p>",
+    "is_paid": true,
+    "author": {"name": "盐选作者"}
+  },
+  "mismatched": {
+    "id": 43,
+    "content": "<p>id 不匹配</p>"
+  },
+  "empty": {
+    "id": 44,
+    "content": "",
+    "author": {"name": "某作者"}
+  },
+  "deleted": {
+    "id": 45,
+    "content": "<p>已删除</p>",
+    "is_deleted": true
+  }
+}
