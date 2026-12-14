@@ -29,6 +29,8 @@ final class AppModel: ObservableObject {
     /// 当前阅读的内容（从搜索结果 / 收藏 / 历史进入）。
     @Published var activeReading: ReadingTarget?
 
+    /// 订阅令牌。显式保存（而不是丢弃返回值）是为了将来能在 `unobserve` 时
+    /// 精准退订；当前观察闭包对 `self` 弱引用，随对象释放自然失效。
     private var searchObserver: UUID?
     private var libraryObserver: UUID?
     private var trendingLoadedOnce = false
@@ -79,10 +81,9 @@ final class AppModel: ObservableObject {
         }
     }
 
-    deinit {
-        if let searchObserver { coordinator.unobserve(searchObserver) }
-        if let libraryObserver { library.unobserve(libraryObserver) }
-    }
+    // 刻意不写 `deinit` 里反注册观察者：`deinit` 是 nonisolated 的，碰不到
+    // actor 隔离的状态；而观察闭包对 `self` 都是弱引用，AppModel 释放后
+    // 协调器与收藏库也随之释放，不会留下循环引用。
 
     // MARK: 初始化辅助
 

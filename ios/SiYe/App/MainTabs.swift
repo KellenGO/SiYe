@@ -96,7 +96,10 @@ struct MainTabs: View {
 // MARK: - 跨页跳转
 
 /// 从任意页面跳到账号页并聚焦某平台（例如「需要登录」提示的按钮）。
-struct OpenAccountsAction: Sendable {
+///
+/// 不标 `Sendable`：SwiftUI 的环境值不需要它，而 `@MainActor` 闭包本身也不是
+/// Sendable；强行标注会让编译失败。
+struct OpenAccountsAction {
     let handler: @MainActor (Platform?) -> Void
 
     @MainActor
@@ -110,7 +113,7 @@ private struct OpenAccountsKey: EnvironmentKey {
 }
 
 /// 从任意页面切回搜索标签。
-struct OpenSearchTabAction: Sendable {
+struct OpenSearchTabAction {
     let handler: @MainActor () -> Void
 
     @MainActor
