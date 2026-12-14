@@ -41,6 +41,38 @@ public enum TextClean {
         return text.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    /// 与 ``plain`` 类似，但**保留换行**并压缩行内空白。
+    ///
+    /// 平台正文（小红书 `desc`、抖音 `desc`）用换行分段，`plain` 会把换行压成
+    /// 空格导致整段变一行，所以正文要用这个。
+    public static func plainPreservingLines(_ raw: String?) -> String {
+        guard let raw, !raw.isEmpty else { return "" }
+        var text = raw
+        text = replace(tagPattern, in: text, with: "")
+        text = decodeEntities(text)
+        text = text.replacingOccurrences(of: "\r\n", with: "\n")
+            .replacingOccurrences(of: "\r", with: "\n")
+        text = text.replacingOccurrences(of: "\u{200B}", with: "")
+            .replacingOccurrences(of: "\u{200C}", with: "")
+            .replacingOccurrences(of: "\u{200D}", with: "")
+            .replacingOccurrences(of: "\u{FEFF}", with: "")
+            .replacingOccurrences(of: "\u{00A0}", with: " ")
+        let lines = text.split(separator: "\n", omittingEmptySubsequences: false).map { line in
+            line.replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+                .trimmingCharacters(in: .whitespaces)
+        }
+        // 去掉首尾空行，连续空行压成一个。
+        var collapsed: [String] = []
+        var previousBlank = false
+        for line in lines {
+            let blank = line.isEmpty
+            if blank && previousBlank { continue }
+            collapsed.append(line)
+            previousBlank = blank
+        }
+        return collapsed.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     /// 标题清洗：在 ``plain`` 之上再去掉尾部噪声后缀。
     public static func title(_ raw: String?) -> String {
         var text = plain(raw)

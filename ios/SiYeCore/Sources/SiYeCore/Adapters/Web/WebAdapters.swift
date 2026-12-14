@@ -233,7 +233,7 @@ public enum XHSWebParser {
             throw PlatformError(.unsupported, "小红书这篇笔记的正文未在页面中出现，请前往官方页面查看")
         }
         let title = TextClean.title(JSONValue.string(envelope.raw["title"])) 
-        let description = TextClean.plain(JSONValue.string(envelope.raw["description"]))
+        let description = TextClean.plainPreservingLines(JSONValue.string(envelope.raw["description"]))
         let kind = (JSONValue.string(envelope.raw["kind"]) ?? "normal").lowercased()
         var blocks: [ReadingBlock] = []
         if !title.isEmpty { blocks.append(.heading(level: 2, text: title)) }
@@ -270,6 +270,9 @@ public enum XHSWebParser {
         }
 
         var enriched = item
+        if !title.isEmpty { enriched.title = title }
+        // 正文摘要取描述的前 200 字，仅用于收藏列表预览；`blocks` 才是正文。
+        if !description.isEmpty { enriched.snippet = String(description.prefix(200)) }
         if let published = JSONValue.date(envelope.raw["publishedAt"]) {
             enriched.publishedAt = published
         }
@@ -347,7 +350,7 @@ public enum DouyinWebParser {
             let notice = JSONValue.string(envelope.raw["notice"]) ?? "抖音页面未返回这条视频的正文，请前往官方页面查看"
             throw PlatformError(.unsupported, notice)
         }
-        let description = TextClean.plain(JSONValue.string(data["desc"]))
+        let description = TextClean.plainPreservingLines(JSONValue.string(data["desc"]))
         var blocks: [ReadingBlock] = []
         for paragraph in description.split(separator: "\n", omittingEmptySubsequences: true) {
             let text = paragraph.trimmingCharacters(in: .whitespaces)
@@ -388,6 +391,13 @@ public enum DouyinWebParser {
         }
 
         var enriched = item
+        // 抖音没有独立标题：desc 的第一行当标题，整段作为预览。
+        if !description.isEmpty {
+            let firstLine = description.split(separator: "\n", omittingEmptySubsequences: true)
+                .first.map { String($0).trimmingCharacters(in: .whitespaces) } ?? ""
+            if !firstLine.isEmpty { enriched.title = String(firstLine.prefix(80)) }
+            enriched.snippet = String(description.prefix(200))
+        }
         if let author = JSONValue.string(data["author"]).map(TextClean.plain), !author.isEmpty {
             enriched.author = author
         }
@@ -407,5 +417,37 @@ public enum DouyinWebParser {
             notice: "文本来自抖音官方页面；视频播放请前往抖音",
             source: .detail
         )
+    }
+}
+
+/// 官方页面地址（搜索 / 登录跳转）。纯函数，便于测试与复用。
+public enum OfficialPageURLs {
+    /// 官方搜索页。小红书与抖音的网页搜索入口；B站/知乎走原生请求，返回 nil。
+    public static func searchURL(platform: Platform, keyword: String) -> URL? {
+        let trimmed = keyword.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty,
+              let encoded = trimmed.addingPercentEncoding(withAllowedCharacters: .alphanumerics) else {
+            return nil
+        }
+        switch platform {
+        case .xhs:
+            // `source=web_explore_feed` 是网页端默认来源标记。
+            return URL(string: "https://www.xiaohongshu.com/search_result?keyword=\(encoded)&source=web_explore_feed")
+        case .douyin:
+            return URL(string: "https://www.douyin.com/search/\(encoded)?type=video")
+        case .bilibili, .zhihu:
+            return nil
+        }
+    }
+
+    /// 判断官方页面是否被重定向到了登录/验证页（此时结果一定是空的）。
+    public static func isLoginRedirect(_ url: URL, platform: Platform) -> Bool {
+        let path = url.path.lowercased()
+        switch platform {
+        case .xhs, .douyin:
+            return path.contains("login") || path.contains("passport") || path.contains("signin")
+        case .bilibili, .zhihu:
+            return false
+        }
     }
 }

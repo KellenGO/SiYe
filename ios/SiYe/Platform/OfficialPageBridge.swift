@@ -227,16 +227,7 @@ final class OfficialPageBridge: WebReadingBridge {
     }
 
     static func searchURL(platform: Platform, keyword: String) -> URL? {
-        let encoded = keyword.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? keyword
-        switch platform {
-        case .xhs:
-            // 官方搜索页；`source=web_explore_feed` 是网页端默认来源标记。
-            return URL(string: "https://www.xiaohongshu.com/search_result?keyword=\(encoded)&source=web_explore_feed")
-        case .douyin:
-            return URL(string: "https://www.douyin.com/search/\(encoded)?type=video")
-        case .bilibili, .zhihu:
-            return nil
-        }
+        OfficialPageURLs.searchURL(platform: platform, keyword: keyword)
     }
 
     static func searchScript(_ platform: Platform) -> String {
@@ -248,12 +239,7 @@ final class OfficialPageBridge: WebReadingBridge {
     }
 
     static func isLoginRedirect(_ url: URL, platform: Platform) -> Bool {
-        let path = url.path.lowercased()
-        switch platform {
-        case .xhs: return path.contains("login") || path.contains("passport")
-        case .douyin: return path.contains("login") || path.contains("passport")
-        case .bilibili, .zhihu: return false
-        }
+        OfficialPageURLs.isLoginRedirect(url, platform: platform)
     }
 
     // MARK: 阅读
