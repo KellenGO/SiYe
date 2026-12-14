@@ -34,8 +34,9 @@ final class AppModel: ObservableObject {
     private var searchObserver: UUID?
     private var libraryObserver: UUID?
     private var trendingLoadedOnce = false
-    /// 本轮搜索自动取消勾选的平台（同一次只提示一次）。
-    private var uncheckNotifiedRun = -1
+    /// 已经提示过「自动取消勾选」的关键词 + 平台组合，避免同一次终态被重复观察时
+    /// 反复弹 toast（协调器每次终态变化都会回调）。
+    private var uncheckNotified = Set<String>()
 
     init(
         preferences: AppPreferences = .shared,
@@ -107,7 +108,6 @@ final class AppModel: ObservableObject {
             toast = ToastMessage(text: "先勾选至少一个平台", kind: .warning)
             return
         }
-        uncheckNotifiedRun = -1
         try? library.recordSearch(keyword: trimmed, platforms: preferences.selectedPlatforms)
         coordinator.search(
             keyword: trimmed,
@@ -176,6 +176,9 @@ final class AppModel: ObservableObject {
             preferences.selectedPlatforms.removeAll { $0 == platform }
         }
         if !toUncheck.isEmpty {
+            let signature = snapshot.keyword + "|" + toUncheck.map(\.rawValue).sorted().joined(separator: ",")
+            guard !uncheckNotified.contains(signature) else { return }
+            uncheckNotified.insert(signature)
             let names = toUncheck.map(\.displayName).joined(separator: "、")
             let reasons = toUncheck.compactMap { snapshot.states[$0]?.failure?.userMessage }.unique
             let detail = reasons.isEmpty ? "" : "：\(reasons.joined(separator: "；"))"
