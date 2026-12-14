@@ -48,7 +48,7 @@
 
 ## 构建与自签
 
-开发机为 Windows、没有 Xcode，所以编译验证与 IPA 打包在 GitHub Actions 的 `xcode-27` 运行器上完成（Xcode 27.1 + iOS 27.0 SDK）。
+开发机为 Windows、没有 Xcode，所以编译验证与 IPA 打包在 GitHub Actions 上完成：核心库测试跑在 `ubuntu-24.04`（只需要 Swift 工具链，不占 macOS 运行器），App 编译、模拟器单元测试与 IPA 打包跑在 `xcode-27` 运行器（Xcode 27.1 + iOS 27.0 SDK）。
 
 ```bash
 # 核心库测试（Windows / Linux / macOS 都能跑）
