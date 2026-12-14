@@ -39,11 +39,15 @@ final class AppModel: ObservableObject {
     private var uncheckNotified = Set<String>()
 
     init(
-        preferences: AppPreferences = .shared,
+        preferences: AppPreferences? = nil,
         library: LibraryStore? = nil,
         transport: URLSessionTransport = URLSessionTransport(),
         webBridge: OfficialPageBridge? = nil
     ) {
+        // 不用 `= .shared` 作默认参数：`AppPreferences` 是 `@MainActor` 的，
+        // 默认参数表达式在调用方上下文求值，容易踩隔离规则的坑。在这里取
+        // 单例（本类同样 MainActor 隔离），语义一样。
+        let preferences = preferences ?? AppPreferences.shared
         self.preferences = preferences
         self.transport = transport
         let bridge = webBridge ?? OfficialPageBridge()

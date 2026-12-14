@@ -9,7 +9,6 @@ import SiYeCore
 
 struct OnboardingView: View {
     @Environment(\.theme) private var theme
-    @Environment(\.dismiss) private var dismiss
     /// 参数为 true 表示用户勾选了「以后不再自动提示」。
     let onFinish: (Bool) -> Void
 

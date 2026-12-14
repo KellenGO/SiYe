@@ -18,7 +18,6 @@ struct ReadingView: View {
     @Environment(\.theme) private var theme
     @Environment(\.openAccounts) private var openAccounts
     @Environment(\.openURL) private var openURL
-    @Environment(\.dismiss) private var dismiss
 
     let target: ReadingTarget
 
