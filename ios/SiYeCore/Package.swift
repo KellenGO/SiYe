@@ -6,7 +6,7 @@ import PackageDescription
 
 let package = Package(
     name: "SiYeCore",
-    platforms: [.iOS(.v17), .macOS(.v14)],
+    platforms: [.iOS("27.0"), .macOS(.v14)],
     products: [
         .library(name: "SiYeCore", targets: ["SiYeCore"]),
     ],
