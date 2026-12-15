@@ -75,9 +75,10 @@ final class AppModel: ObservableObject {
                 self.searchSnapshot = snapshot
             }
         }
-        self.libraryObserver = store.observe { [weak self] snapshot in
+        self.libraryObserver = store.observe { [weak self] _ in
             Task { @MainActor [weak self] in
-                self?.librarySnapshot = snapshot
+                guard let self else { return }
+                self.librarySnapshot = self.library.snapshot()
             }
         }
     }
@@ -98,24 +99,41 @@ final class AppModel: ObservableObject {
 
     // MARK: 搜索
 
-    func search(keyword: String) {
-        guard preferences.licenseAccepted, !isClearingSessions else { return }
+    @discardableResult
+    func search(keyword: String) -> Bool {
+        guard preferences.licenseAccepted, !isClearingSessions else { return false }
         let trimmed = keyword.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
-            toast = ToastMessage(text: "先输入要搜的关键词", kind: .info)
-            return
+            toast = ToastMessage(text: "请输入关键词", kind: .info)
+            return false
         }
         guard !preferences.selectedPlatforms.isEmpty else {
-            toast = ToastMessage(text: "先勾选至少一个平台", kind: .warning)
-            return
+            toast = ToastMessage(text: "请先选择搜索平台", kind: .warning)
+            return false
         }
-        try? library.recordSearch(keyword: trimmed, platforms: preferences.selectedPlatforms)
+        changeLibrary { try library.recordSearch(keyword: trimmed, platforms: preferences.selectedPlatforms) }
         coordinator.search(
             keyword: trimmed,
             platforms: preferences.selectedPlatforms,
             mode: .replace,
             limitPerPlatform: preferences.limitPerPlatform
         )
+        searchSnapshot = coordinator.snapshot()
+        return true
+    }
+
+    /// 只有实际持久化成功才更新界面、关闭编辑器或显示成功提示。
+    @discardableResult
+    func changeLibrary(_ message: String? = nil, _ change: () throws -> Void) -> Bool {
+        do {
+            try change()
+            librarySnapshot = library.snapshot()
+            if let message { toast = ToastMessage(text: message, kind: .success) }
+            return true
+        } catch {
+            toast = ToastMessage(text: (error as? LibraryError)?.userMessage ?? "本机资料保存失败", kind: .error)
+            return false
+        }
     }
 
     func loadMore() {

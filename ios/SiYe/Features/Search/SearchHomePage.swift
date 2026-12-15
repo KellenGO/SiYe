@@ -1,9 +1,3 @@
-// 四野 iOS —— 首页。
-//
-// 一个关键词 + 要搜的平台 + 排序，就是全部必需操作；其余（热搜、最近搜索）
-// 都放在首屏下方，不抢主操作。视觉语言对齐桌面端：浅色画布、白色卡片、
-// 品牌色胶囊、平台自身品牌色。
-
 import SwiftUI
 import SiYeCore
 
@@ -11,285 +5,225 @@ struct SearchHomePage: View {
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var preferences: AppPreferences
     @Environment(\.theme) private var theme
-
+    @Environment(\.dynamicTypeSize) private var typeSize
     let onSearch: (String) -> Void
     let lastKeyword: String
     let onReopenLast: () -> Void
 
     @State private var query = ""
     @FocusState private var searchFocused: Bool
+    @State private var confirmClear = false
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Metrics.sectionSpacing) {
-                brandHeader
-                searchCard
-                trendingSection
+            VStack(alignment: .leading, spacing: 21) {
+                VStack(spacing: 14) {
+                    masthead
+                    sourcePicker
+                }
+                if let error = model.library.loadError {
+                    InlineNotice(text: error.userMessage, kind: .warning)
+                }
                 recentSection
+                TrendingBoard { word in submit(word) }
             }
-            .padding(.horizontal, Metrics.screenPadding)
-            // 悬浮标签栏会盖住底部内容：留出足够余量，让最后一条能完整露出。
-            .padding(.bottom, 96)
+            .padding(.horizontal, 18)
+            .padding(.bottom, 32)
+            .frame(maxWidth: 720)
+            .frame(maxWidth: .infinity)
         }
-        .scrollDismissesKeyboard(.immediately)
+        .scrollDismissesKeyboard(.interactively)
         .background(theme.background.ignoresSafeArea())
-        .navigationBarHidden(true)
+        .toolbar(.hidden, for: .navigationBar)
+        .refreshable { await model.refreshTrending() }
+        .confirmationDialog("清空最近搜索？", isPresented: $confirmClear, titleVisibility: .visible) {
+            Button("清空搜索记录", role: .destructive) {
+                if model.changeLibrary("已清空搜索记录", { try model.library.clearSearchHistory() }) {
+                    query = ""
+                    model.coordinator.reset()
+                }
+            }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("浏览记录和收藏会保留。")
+        }
     }
 
-    // MARK: 品牌头
-
-    private var brandHeader: some View {
-        HStack(alignment: .center, spacing: 10) {
-            Image(systemName: "wave.3.right.circle.fill")
-                .font(.system(size: 30, weight: .semibold))
-                .foregroundStyle(theme.brand)
-            VStack(alignment: .leading, spacing: 1) {
+    private var masthead: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 5) {
                 Text("四野")
-                    .font(.system(size: 24, weight: .heavy, design: .rounded))
+                    .font(.system(.largeTitle, design: .serif, weight: .heavy))
+                    .tracking(4)
                     .foregroundStyle(theme.textPrimary)
-                Text("中文社交平台聚合搜索")
-                    .font(.system(size: 12.5))
+                    .accessibilityAddTraits(.isHeader)
+                Text(Date.now, format: .dateTime.month(.wide).day().weekday(.wide).locale(Locale(identifier: "zh_Hans_CN")))
+                    .font(.subheadline.weight(.medium))
                     .foregroundStyle(theme.textSecondary)
             }
-            Spacer()
+            .padding(.leading, 5)
+            .padding(.vertical, 20)
+            .frame(maxWidth: .infinity, minHeight: 112, alignment: .leading)
+            searchBox
+        }
+        .background(alignment: .topTrailing) {
+            Landscape()
+                .frame(height: 154)
+                .mask(LinearGradient(stops: [
+                    .init(color: .clear, location: 0), .init(color: .black, location: 0.22),
+                    .init(color: .black, location: 0.81), .init(color: .clear, location: 1)
+                ], startPoint: .top, endPoint: .bottom))
+                .padding(.horizontal, -18)
+        }
+    }
+
+    private var searchBox: some View {
+        let empty = query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        return HStack(spacing: 9) {
+            Image(systemName: "magnifyingglass")
+                .font(.title3.weight(.medium))
+                .foregroundStyle(theme.textSecondary)
+                .accessibilityHidden(true)
+            TextField("搜点感兴趣的", text: $query)
+                .font(.body)
+                .foregroundStyle(theme.textPrimary)
+                .focused($searchFocused)
+                .submitLabel(.search)
+                .autocorrectionDisabled()
+                .textInputAutocapitalization(.never)
+                .onSubmit { submit(query) }
+                .accessibilityIdentifier("searchField")
+            if !query.isEmpty {
+                Button {
+                    query = ""
+                    searchFocused = true
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundStyle(theme.textTertiary)
+                        .frame(width: 38, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel("清除关键词")
+                .buttonStyle(.plain)
+            }
             Button {
-                searchFocused = true
+                if empty { searchFocused = true } else { submit(query) }
             } label: {
-                Image(systemName: "magnifyingglass")
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(theme.textSecondary)
-                    .frame(width: 40, height: 40)
-                    .background(theme.surface, in: Circle())
-                    .overlay(Circle().strokeBorder(theme.separator, lineWidth: 0.5))
+                Image(systemName: "arrow.up.right")
+                    .font(.title3.weight(.bold))
+                    .foregroundStyle(theme.onBrand)
+                    .frame(width: 44, height: 44)
+                    .background(theme.brand, in: Circle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("聚焦搜索框")
+            .accessibilityLabel("搜索")
+            .accessibilityIdentifier("submitSearch")
         }
-        .padding(.top, 8)
+        .padding(.leading, 18)
+        .padding(.trailing, 8)
+        .padding(.vertical, 8)
+        .background(theme.surfaceElevated, in: Capsule())
+        .overlay(Capsule().strokeBorder(searchFocused ? theme.brand : theme.border.opacity(0.65), lineWidth: searchFocused ? 1.5 : 0.6))
+        .shadow(color: theme.textPrimary.opacity(theme.isDark ? 0.02 : 0.08), radius: 10, y: 4)
     }
 
-    // MARK: 搜索卡片
-
-    private var searchCard: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            // 输入框
-            HStack(spacing: 8) {
-                Image(systemName: "magnifyingglass")
-                    .font(.system(size: 16, weight: .medium))
-                    .foregroundStyle(theme.textTertiary)
-                TextField("搜点什么，比如「周末露营装备」", text: $query)
-                    .accessibilityIdentifier("searchField")
-                    .font(.system(size: 16))
-                    .foregroundStyle(theme.textPrimary)
-                    .focused($searchFocused)
-                    .submitLabel(.search)
-                    .onSubmit(submit)
-                    .autocorrectionDisabled()
-                    .textInputAutocapitalization(.never)
-                if !query.isEmpty {
-                    Button {
-                        query = ""
-                        searchFocused = true
-                    } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .font(.system(size: 16))
-                            .foregroundStyle(theme.textTertiary)
-                            .frame(width: 30, height: 30)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("清空关键词")
-                }
+    private var sourcePicker: some View {
+        VStack(spacing: 6) {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: typeSize.isAccessibilitySize ? 2 : 4), spacing: 12) {
+                ForEach(Platform.allCases) { platform in sourceButton(platform) }
             }
-            .padding(.horizontal, 14)
-            .frame(minHeight: 50)
-            .background(theme.surfaceSecondary, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-
-            // 平台范围
-            VStack(alignment: .leading, spacing: 8) {
+            if preferences.selectedPlatforms.isEmpty {
                 HStack {
-                    Text("搜索范围")
-                        .font(.system(size: 12.5, weight: .semibold))
-                        .foregroundStyle(theme.textSecondary)
+                    Text("请至少选择一个平台").font(.subheadline).foregroundStyle(theme.warning)
                     Spacer()
-                    if preferences.selectedPlatforms.isEmpty {
-                        Text("至少勾一个平台")
-                            .font(.system(size: 11.5))
-                            .foregroundStyle(theme.warning)
-                    } else {
-                        Text("已选 \(preferences.selectedPlatforms.count) 个")
-                            .font(.system(size: 11.5))
-                            .foregroundStyle(theme.textTertiary)
-                    }
+                    Button("全选") { preferences.selectedPlatforms = Platform.allCases }
+                        .font(.subheadline.weight(.medium))
+                        .frame(minHeight: 44)
                 }
-                HStack(spacing: 8) {
-                    ForEach(Platform.allCases) { platform in
-                        platformToggle(platform)
-                    }
-                }
-            }
-
-            PrimaryButton(title: "开始搜索", systemImage: "magnifyingglass", isEnabled: !query.trimmingCharacters(in: .whitespaces).isEmpty) {
-                submit()
+                .padding(.horizontal, 8)
             }
         }
-        .padding(14)
-        .background(theme.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 20, style: .continuous)
-                .strokeBorder(theme.separator.opacity(0.8), lineWidth: 0.5)
-        )
-        .shadow(color: .black.opacity(theme.isDark ? 0.25 : 0.05), radius: 18, y: 6)
     }
 
-    private func platformToggle(_ platform: Platform) -> some View {
+    private func sourceButton(_ platform: Platform) -> some View {
         let selected = preferences.selectedPlatforms.contains(platform)
         return Button {
-            if selected {
-                preferences.selectedPlatforms.removeAll { $0 == platform }
-            } else {
-                preferences.selectedPlatforms.append(platform)
-                preferences.selectedPlatforms.sort { lhs, rhs in
-                    (Platform.allCases.firstIndex(of: lhs) ?? 0) < (Platform.allCases.firstIndex(of: rhs) ?? 0)
-                }
+            preferences.selectedPlatforms = Platform.allCases.filter {
+                $0 == platform ? !selected : preferences.selectedPlatforms.contains($0)
             }
         } label: {
-            VStack(spacing: 5) {
-                PlatformGlyph(platform: platform, size: 30)
+            VStack(spacing: 8) {
+                PlatformGlyph(platform: platform, size: 34)
+                    .saturation(selected ? 1 : 0.55)
+                    .opacity(selected ? 1 : 0.74)
+                    .overlay(alignment: .bottomTrailing) {
+                        Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                            .font(.system(size: 16, weight: .bold))
+                            .foregroundStyle(selected ? theme.brand : theme.textTertiary)
+                            .background(Circle().fill(theme.background).padding(-2))
+                            .offset(x: 6, y: 4)
+                    }
                 Text(platform.displayName)
-                    .font(.system(size: 11.5, weight: selected ? .semibold : .regular))
-                    .foregroundStyle(selected ? theme.textPrimary : theme.textTertiary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
+                    .font(.subheadline.weight(selected ? .semibold : .regular))
+                    .foregroundStyle(selected ? theme.textPrimary : theme.textSecondary)
             }
+            .padding(.vertical, 6)
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 8)
-            .background(
-                selected ? theme.platformSoft(platform) : theme.surfaceSecondary.opacity(0.6),
-                in: RoundedRectangle(cornerRadius: 12, style: .continuous)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .strokeBorder(selected ? theme.platformColor(platform).opacity(0.55) : .clear, lineWidth: 1)
-            )
-            .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("\(platform.displayName)\(selected ? "，已勾选" : "，未勾选")")
+        .accessibilityLabel(platform.displayName)
+        .accessibilityValue(selected ? "已选择" : "未选择")
         .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityIdentifier("source.\(platform.id)")
     }
-
-    private func submit() {
-        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
-        searchFocused = false
-        onSearch(trimmed)
-    }
-
-    // MARK: 热搜
-
-    @ViewBuilder
-    private var trendingSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                SectionHeader(title: "热搜", subtitle: "看看各平台在热什么")
-                Spacer()
-                Button {
-                    Task { await model.refreshTrending() }
-                } label: {
-                    Image(systemName: "arrow.clockwise")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(theme.textSecondary)
-                        .frame(width: 36, height: 36)
-                        .background(theme.surface, in: Circle())
-                        .overlay(Circle().strokeBorder(theme.separator, lineWidth: 0.5))
-                }
-                .buttonStyle(.plain)
-                .disabled(model.trendingLoading)
-                .accessibilityLabel("刷新热搜")
-            }
-
-            if model.trendingLoading && model.trendingResults.isEmpty {
-                Card {
-                    LoadingRow(text: "正在取回各平台热词…")
-                }
-            } else {
-                TrendingBoard(onPick: { word in
-                    query = word
-                    submit()
-                })
-            }
-        }
-    }
-
-    // MARK: 最近搜索
 
     @ViewBuilder
     private var recentSection: some View {
         let history = model.librarySnapshot.searchHistory
-        if !history.isEmpty {
-            VStack(alignment: .leading, spacing: 10) {
+        if !history.isEmpty || !lastKeyword.isEmpty {
+            VStack(alignment: .leading, spacing: 2) {
                 HStack {
-                    SectionHeader(title: "最近搜索")
+                    Text("最近搜索").font(.headline).foregroundStyle(theme.textPrimary)
                     Spacer()
-                    Button("清空") {
-                        try? model.library.clearSearchHistory()
-                    }
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(theme.brand)
-                    .buttonStyle(.plain)
-                }
-                VStack(spacing: 0) {
-                    ForEach(Array(history.prefix(5).enumerated()), id: \.element.keyword) { index, entry in
-                        Button {
-                            query = entry.keyword
-                            submit()
-                        } label: {
-                            HStack(spacing: 10) {
-                                Image(systemName: "clock")
-                                    .font(.system(size: 13))
-                                    .foregroundStyle(theme.textTertiary)
-                                Text(entry.keyword)
-                                    .font(.system(size: 14.5))
-                                    .foregroundStyle(theme.textPrimary)
-                                    .lineLimit(1)
-                                Spacer()
-                                Image(systemName: "arrow.up.left")
-                                    .font(.system(size: 11, weight: .semibold))
-                                    .foregroundStyle(theme.textTertiary)
-                            }
-                            .padding(.horizontal, 14)
-                            .frame(minHeight: 46)
-                            .contentShape(Rectangle())
+                    if !history.isEmpty {
+                        Button { confirmClear = true } label: {
+                            Image(systemName: "trash").frame(width: 44, height: 44)
                         }
                         .buttonStyle(.plain)
-                        if index < min(history.count, 5) - 1 {
-                            Divider().overlay(theme.separator).padding(.leading, 38)
+                        .foregroundStyle(theme.textSecondary)
+                        .accessibilityLabel("清空搜索记录")
+                    }
+                }
+                ScrollView(.horizontal) {
+                    HStack(spacing: 8) {
+                        if !lastKeyword.isEmpty {
+                            ChipButton(title: String(lastKeyword.prefix(18)), isSelected: true, systemImage: "arrow.uturn.backward", action: onReopenLast)
+                                .accessibilityLabel("返回\(lastKeyword)的搜索结果")
+                                .accessibilityIdentifier("reopenSearch")
+                        }
+                        ForEach(history.filter { $0.keyword != lastKeyword }.prefix(8), id: \.keyword) { entry in
+                            ChipButton(title: String(entry.keyword.prefix(18)), isSelected: false) {
+                                submit(entry.keyword)
+                            }
+                            .contextMenu {
+                                Button("删除记录", systemImage: "trash", role: .destructive) {
+                                    model.changeLibrary { try model.library.removeSearchHistory(keyword: entry.keyword) }
+                                }
+                            }
                         }
                     }
                 }
-                .background(theme.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .strokeBorder(theme.separator.opacity(0.7), lineWidth: 0.5)
-                )
+                .scrollIndicators(.hidden)
             }
         }
+    }
 
-        if !lastKeyword.isEmpty {
-            Button(action: onReopenLast) {
-                HStack(spacing: 8) {
-                    Image(systemName: "arrow.uturn.backward.circle")
-                        .font(.system(size: 15, weight: .semibold))
-                    Text("查看上次搜索「\(lastKeyword)」")
-                        .font(.system(size: 14, weight: .medium))
-                        .lineLimit(1)
-                }
-                .foregroundStyle(theme.brand)
-                .padding(.horizontal, 14)
-                .frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
-                .background(theme.brandSoft, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            }
-            .buttonStyle(.plain)
-        }
+    private func submit(_ raw: String) {
+        let keyword = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !keyword.isEmpty else { return }
+        query = keyword
+        searchFocused = false
+        onSearch(keyword)
     }
 }

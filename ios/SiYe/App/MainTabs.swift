@@ -15,9 +15,6 @@ struct MainTabs: View {
     @State private var tab: Tab = .search
     /// 搜索页是否显示结果（false = 首页）。
     @State private var showsResults = false
-    /// 上次搜索的关键词（首页「查看上次搜索」）。
-    @State private var lastKeyword = ""
-    /// 进入账号页时要自动打开的平台。
     @State private var accountsFocus: Platform?
 
     enum Tab: Hashable {
@@ -53,7 +50,12 @@ struct MainTabs: View {
         })
         .environment(\.openSearchTab, OpenSearchTabAction {
             tab = .search
+            model.activeReading = nil
+            showsResults = false
         })
+        .onChange(of: model.searchSnapshot.keyword) { _, keyword in
+            if keyword.isEmpty { showsResults = false }
+        }
         .onReceive(NotificationCenter.default.publisher(for: .siyeSwitchToSearch)) { _ in
             tab = .search
             showsResults = false
@@ -62,32 +64,21 @@ struct MainTabs: View {
 
     private var searchTab: some View {
         NavigationStack {
-            Group {
-                if showsResults && !model.searchSnapshot.keyword.isEmpty {
-                    SearchResultsPage(onBackToHome: {
-                        withAnimation(.easeInOut(duration: 0.22)) {
-                            showsResults = false
-                        }
-                    }, onOpenReading: { item in
-                        model.openReading(item)
-                    })
-                } else {
-                    SearchHomePage(onSearch: { keyword in
-                        lastKeyword = keyword
-                        withAnimation(.easeInOut(duration: 0.22)) {
-                            showsResults = true
-                        }
-                        model.search(keyword: keyword)
-                    }, lastKeyword: lastKeyword, onReopenLast: {
-                        guard !lastKeyword.isEmpty else { return }
-                        withAnimation(.easeInOut(duration: 0.22)) {
-                            showsResults = true
-                        }
-                    })
+            SearchHomePage(
+                onSearch: { keyword in
+                    if model.search(keyword: keyword) { showsResults = true }
+                },
+                lastKeyword: model.searchSnapshot.keyword,
+                onReopenLast: { showsResults = !model.searchSnapshot.keyword.isEmpty }
+            )
+            .navigationDestination(isPresented: $showsResults) {
+                SearchResultsPage(
+                    onBackToHome: { showsResults = false },
+                    onOpenReading: { item in model.openReading(item) }
+                )
+                .navigationDestination(item: $model.activeReading) { target in
+                    ReadingView(target: target)
                 }
-            }
-            .navigationDestination(item: $model.activeReading) { target in
-                ReadingView(target: target)
             }
         }
     }
