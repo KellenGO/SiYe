@@ -550,6 +550,60 @@ final class LibraryStoreTests: XCTestCase {
         }
     }
 
+    func testRemovingStarLeavesLaterEntryAndNoteUntilLastFlagIsRemoved() throws {
+        let (store, _) = makeStore()
+        let item = sample()
+        try store.addFavorite(item)
+        try store.addWatchLater(item)
+        try store.createFolder(name: "路线")
+        try store.updateFavorite(item, note: "周末", folders: ["路线"])
+        try store.removeFavorite(item)
+        XCTAssertFalse(store.isFavorite(item))
+        XCTAssertTrue(store.isWatchLater(item))
+        XCTAssertEqual(store.entry(for: item)?.note, "周末")
+        XCTAssertEqual(store.entry(for: item)?.folders, [])
+        XCTAssertThrowsError(try store.removeFavorite(item))
+        try store.addFavorite(item)
+        XCTAssertEqual(store.entry(for: item)?.note, "周末")
+        XCTAssertFalse(try store.toggleFavorite(item))
+        XCTAssertTrue(store.isWatchLater(item))
+        XCTAssertFalse(try store.toggleWatchLater(item))
+        XCTAssertNil(store.entry(for: item))
+    }
+
+    func testAtomicEditorRejectsStaleFolderAndMissingEntry() throws {
+        let (store, _) = makeStore()
+        let item = sample()
+        try store.addFavorite(item)
+        try store.createFolder(name: "甲")
+        try store.updateFavorite(item, note: "  原备注 ", folders: ["甲"])
+        let before = store.snapshot()
+        XCTAssertThrowsError(try store.updateFavorite(item, note: "新备注", folders: ["甲", "乙"]))
+        XCTAssertThrowsError(try store.updateFavorite(item, note: String(repeating: "a", count: 1001), folders: []))
+        XCTAssertEqual(store.snapshot(), before)
+        XCTAssertEqual(store.entry(for: item)?.note, "原备注")
+        try store.remove(item)
+        XCTAssertThrowsError(try store.updateFavorite(item, note: "新备注", folders: []))
+        XCTAssertThrowsError(try store.updateNote(item, note: "新备注"))
+        XCTAssertThrowsError(try store.setFolders(item, folders: []))
+    }
+
+    func testFolderEditsApplySummaryNameAndMembershipTogether() throws {
+        let (store, _) = makeStore()
+        let item = sample()
+        try store.createFolder(name: "旧", summary: "最初")
+        try store.createFolder(name: "已占用")
+        try store.addFavorite(item)
+        try store.updateFavorite(item, note: "备注", folders: ["旧"])
+        let before = store.snapshot()
+        XCTAssertThrowsError(try store.renameFolder(from: "旧", to: " 已占用 ", summary: "不应生效"))
+        XCTAssertEqual(before, store.snapshot())
+        XCTAssertEqual(try store.renameFolder(from: "旧", to: " 新 ", summary: "  简介  "), "新")
+        XCTAssertEqual(store.folders().first { $0.name == "新" }?.summary, "简介")
+        XCTAssertEqual(store.entry(for: item)?.folders, ["新"])
+        XCTAssertThrowsError(try store.renameFolder(from: "旧", to: "过期"))
+    }
+
     func testFolderSummaryIsCappedAndUpdatable() throws {
         let (store, _) = makeStore()
         let folder = try store.createFolder(name: "露营", summary: String(repeating: "长", count: 500))

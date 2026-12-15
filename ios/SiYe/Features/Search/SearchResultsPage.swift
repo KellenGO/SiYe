@@ -105,8 +105,8 @@ struct SearchResultsPage: View {
                 pendingRemove = nil
             }
             Button("保留", role: .cancel) { pendingRemove = nil }
-        } message: { _ in
-            Text("取消收藏会把这条内容连同备注和收藏夹归属一起从本机移除。")
+        } message: { item in
+            Text(model.removalMessage(for: item))
         }
     }
 

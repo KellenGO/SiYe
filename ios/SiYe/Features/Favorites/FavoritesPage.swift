@@ -2,7 +2,7 @@
 //
 // 结构对齐桌面端：根页是收藏夹（全部收藏 + 自建夹 + 稍后再看入口），
 // 进入某个收藏夹后看它的条目。一条内容可以属于多个自建收藏夹，底层只存一份。
-// 「取消收藏」= 从本机彻底移除，需要确认。
+// 取消收藏会保留独立的稍后再看状态。
 
 import SwiftUI
 import SiYeCore
@@ -78,8 +78,8 @@ struct FavoritesPage: View {
                     pendingRemove = nil
                 }
                 Button("保留", role: .cancel) { pendingRemove = nil }
-            } message: { _ in
-                Text("取消收藏会把这条内容连同备注和收藏夹归属一起从本机移除。")
+            } message: { item in
+                Text(model.removalMessage(for: item))
             }
             .alert("新建收藏夹", isPresented: $showNewFolder) {
                 TextField("名称（最多 24 字）", text: $newFolderName)

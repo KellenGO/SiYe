@@ -171,65 +171,32 @@ final class AppModel: ObservableObject {
 
     // MARK: 收藏 / 稍后再看
 
-    func toggleFavorite(_ item: SearchItem) {
-        do {
-            let isNowFavorite = library.isFavorite(item)
-            if isNowFavorite {
-                // 取消收藏需要确认（破坏性且会连备注一起删）—— 由调用方先弹确认。
-                _ = try library.toggleFavorite(item)
-                toast = ToastMessage(text: "已取消收藏", kind: .info)
-            } else {
-                _ = try library.addFavorite(item)
-                toast = ToastMessage(text: "已加入收藏", kind: .success)
-            }
-        } catch let error as LibraryError {
-            toast = ToastMessage(text: error.userMessage, kind: .error)
-        } catch {
-            toast = ToastMessage(text: "收藏数据保存失败", kind: .error)
-        }
+    @discardableResult
+    func toggleFavorite(_ item: SearchItem) -> Bool {
+        if library.isFavorite(item) { return removeFavorite(item) }
+        return changeLibrary("已加入收藏") { _ = try library.addFavorite(item) }
     }
 
-    /// 直接加入收藏（不切换），用于多选批量与「收藏后编辑归属」。
-    func addFavorite(_ item: SearchItem) {
-        do {
-            _ = try library.addFavorite(item)
-        } catch let error as LibraryError {
-            toast = ToastMessage(text: error.userMessage, kind: .error)
-        } catch {
-            toast = ToastMessage(text: "收藏数据保存失败", kind: .error)
-        }
+    @discardableResult
+    func toggleWatchLater(_ item: SearchItem) -> Bool {
+        let message = library.isWatchLater(item) ? "已从稍后再看移除" : "已加入稍后再看"
+        return changeLibrary(message) { _ = try library.toggleWatchLater(item) }
     }
 
-    func toggleWatchLater(_ item: SearchItem) {
-        do {
-            let wasLater = library.isWatchLater(item)
-            _ = try library.toggleWatchLater(item)
-            toast = ToastMessage(text: wasLater ? "已从稍后再看移除" : "已加入稍后再看", kind: .success)
-        } catch let error as LibraryError {
-            toast = ToastMessage(text: error.userMessage, kind: .error)
-        } catch {
-            toast = ToastMessage(text: "保存失败", kind: .error)
-        }
+    @discardableResult
+    func removeFavorite(_ item: SearchItem) -> Bool {
+        changeLibrary("已取消收藏") { try library.removeFavorite(item) }
     }
 
-    func removeFavorite(_ item: SearchItem) {
-        do {
-            try library.remove(item)
-            toast = ToastMessage(text: "已从本机移除", kind: .info)
-        } catch {
-            toast = ToastMessage(text: "移除失败", kind: .error)
-        }
+    func removalMessage(for item: SearchItem) -> String {
+        library.isWatchLater(item)
+            ? "将移出收藏夹，稍后再看和备注会保留。"
+            : "这条内容的备注和收藏夹归属也会移除。"
     }
 
-    func updateNote(_ item: SearchItem, note: String) {
-        do {
-            try library.updateNote(item, note: note)
-            toast = ToastMessage(text: "备注已保存", kind: .success)
-        } catch let error as LibraryError {
-            toast = ToastMessage(text: error.userMessage, kind: .error)
-        } catch {
-            toast = ToastMessage(text: "备注保存失败", kind: .error)
-        }
+    @discardableResult
+    func updateNote(_ item: SearchItem, note: String) -> Bool {
+        changeLibrary("备注已保存") { try library.updateNote(item, note: note) }
     }
 
     // MARK: 阅读

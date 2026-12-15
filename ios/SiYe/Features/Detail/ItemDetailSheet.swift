@@ -79,7 +79,7 @@ struct ItemDetailSheet: View {
                 }
                 Button("保留", role: .cancel) {}
             } message: {
-                Text("取消收藏会把这条内容连同备注和收藏夹归属一起从本机移除。")
+                Text(model.removalMessage(for: item))
             }
         }
         .presentationDetents([.large])

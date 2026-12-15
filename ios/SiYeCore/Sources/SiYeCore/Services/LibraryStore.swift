@@ -143,6 +143,8 @@ public enum LibraryError: Error, Sendable, Equatable {
     case folderLimitReached(Int)
     case readOnly
     case folderNameTaken
+    case folderMissing
+    case entryMissing
     case persistence(String)
     case backupInvalid(String)
 
@@ -152,6 +154,8 @@ public enum LibraryError: Error, Sendable, Equatable {
         case .noteTooLong(let limit): "备注最多 \(limit) 字"
         case .folderNameInvalid: "收藏夹名称需要 1 至 24 个字"
         case .folderNameTaken: "已有同名收藏夹"
+        case .folderMissing: "收藏夹已更改，请重新选择"
+        case .entryMissing: "这条收藏已移除，请重新收藏后编辑"
         case .readOnly: "暂时无法读取本机资料，已保留原文件并暂停写入。请解锁设备后重新打开四野。"
         case .folderNameReserved: "这个名称是内置收藏夹，请换一个"
         case .folderLimitReached(let limit): "最多 \(limit) 个自建收藏夹"
@@ -338,7 +342,7 @@ public final class LibraryStore: @unchecked Sendable {
     public func toggleFavorite(_ item: SearchItem) throws -> Bool {
         try mutate { snapshot in
             if let index = snapshot.entries.firstIndex(where: { $0.id == item.id && $0.saved }) {
-                snapshot.entries.remove(at: index)
+                unmarkFavorite(at: index, in: &snapshot)
                 return false
             }
             return try save(item, in: &snapshot)
@@ -349,6 +353,26 @@ public final class LibraryStore: @unchecked Sendable {
     @discardableResult
     public func addFavorite(_ item: SearchItem) throws -> Bool {
         try mutate { try save(item, in: &$0) }
+    }
+
+    /// 取消收藏不改变独立的稍后再看状态。还有入口时保留备注。
+    public func removeFavorite(_ item: SearchItem) throws {
+        try mutate { snapshot in
+            guard let index = snapshot.entries.firstIndex(where: { $0.id == item.id && $0.saved }) else {
+                throw LibraryError.entryMissing
+            }
+            unmarkFavorite(at: index, in: &snapshot)
+        }
+    }
+
+    private func unmarkFavorite(at index: Int, in snapshot: inout LibrarySnapshot) {
+        if snapshot.entries[index].watchLater {
+            snapshot.entries[index].saved = false
+            snapshot.entries[index].folders = []
+            snapshot.entries[index].updatedAt = clock()
+        } else {
+            snapshot.entries.remove(at: index)
+        }
     }
 
     private func save(_ item: SearchItem, in snapshot: inout LibrarySnapshot) throws -> Bool {
@@ -419,6 +443,21 @@ public final class LibraryStore: @unchecked Sendable {
         }
     }
 
+    /// 编辑器一次保存备注和文件夹，避免一次编辑出现部分成功。
+    public func updateFavorite(_ item: SearchItem, note: String, folders: Set<String>) throws {
+        let trimmed = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.count <= Self.maxNoteLength else { throw LibraryError.noteTooLong(Self.maxNoteLength) }
+        try mutate { snapshot in
+            guard let index = snapshot.entries.firstIndex(where: { $0.id == item.id && $0.saved }) else {
+                throw LibraryError.entryMissing
+            }
+            guard folders.isSubset(of: Set(snapshot.folders.map(\.name))) else { throw LibraryError.folderMissing }
+            snapshot.entries[index].note = trimmed
+            snapshot.entries[index].folders = folders.sorted()
+            snapshot.entries[index].updatedAt = clock()
+        }
+    }
+
     public func updateNote(_ item: SearchItem, note: String) throws {
         let trimmed = note.trimmingCharacters(in: .whitespacesAndNewlines)
         guard trimmed.count <= Self.maxNoteLength else {
@@ -426,7 +465,7 @@ public final class LibraryStore: @unchecked Sendable {
         }
         try mutate { snapshot in
             guard let index = snapshot.entries.firstIndex(where: { $0.item.dedupKey == item.dedupKey }) else {
-                return
+                throw LibraryError.entryMissing
             }
             snapshot.entries[index].note = trimmed
             snapshot.entries[index].updatedAt = clock()
@@ -436,7 +475,7 @@ public final class LibraryStore: @unchecked Sendable {
     /// 设置一条内容属于哪些自建收藏夹（全量替换）。
     public func setFolders(_ item: SearchItem, folders: [String]) throws {
         try mutate { snapshot in
-            guard let index = snapshot.entries.firstIndex(where: { $0.id == item.id }) else { return }
+            guard let index = snapshot.entries.firstIndex(where: { $0.id == item.id }) else { throw LibraryError.entryMissing }
             let known = Set(snapshot.folders.map(\.name))
             let cleaned = folders.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
                 .filter { known.contains($0) }
@@ -477,34 +516,36 @@ public final class LibraryStore: @unchecked Sendable {
         return folder
     }
 
-    public func renameFolder(from oldName: String, to newName: String) throws {
+    @discardableResult
+    public func renameFolder(from oldName: String, to newName: String, summary: String? = nil) throws -> String {
         let trimmed = newName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, trimmed.count <= Self.maxFolderNameLength else {
             throw LibraryError.folderNameInvalid
         }
         guard !LibraryFolder.reservedNames.contains(trimmed) else { throw LibraryError.folderNameReserved }
         try mutate { snapshot in
-            guard let index = snapshot.folders.firstIndex(where: { $0.name == oldName }) else { return }
+            guard let index = snapshot.folders.firstIndex(where: { $0.name == oldName }) else { throw LibraryError.folderMissing }
             guard !snapshot.folders.contains(where: {
                 $0.name.lowercased() == trimmed.lowercased() && $0.name != oldName
             }) else {
                 throw LibraryError.folderNameTaken
             }
             snapshot.folders[index].name = trimmed
+            if let summary {
+                let value = summary.trimmingCharacters(in: .whitespacesAndNewlines)
+                snapshot.folders[index].summary = String(value.prefix(Self.maxFolderSummaryLength))
+            }
             for entryIndex in snapshot.entries.indices {
                 if let position = snapshot.entries[entryIndex].folders.firstIndex(of: oldName) {
                     snapshot.entries[entryIndex].folders[position] = trimmed
                 }
             }
         }
+        return trimmed
     }
 
     public func updateFolder(name: String, summary: String) throws {
-        let trimmed = summary.trimmingCharacters(in: .whitespacesAndNewlines)
-        try mutate { snapshot in
-            guard let index = snapshot.folders.firstIndex(where: { $0.name == name }) else { return }
-            snapshot.folders[index].summary = String(trimmed.prefix(Self.maxFolderSummaryLength))
-        }
+        try renameFolder(from: name, to: name, summary: summary)
     }
 
     /// 删除收藏夹默认保留内容，只解除归属。
