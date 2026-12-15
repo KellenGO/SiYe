@@ -194,3 +194,36 @@ def test_api_startup_prepares_storage_before_warming_workers():
 
     names = [fn.__name__ for fn in api_main.app.router.on_startup]
     assert names.index("_prepare_library_storage") < names.index("_warm_search_workers")
+
+
+def test_cancel_task_quietly_ignores_closed_loop_task():
+    import asyncio
+    from api.services.worker_process import cancel_task_quietly
+
+    async def noop():
+        await asyncio.sleep(10)
+
+    loop1 = asyncio.new_event_loop()
+    task = loop1.create_task(noop())
+    loop1.close()
+
+    asyncio.run(cancel_task_quietly(task))
+
+
+def test_app_repeated_testclient_lifespan_closes_warm_task_cleanly(monkeypatch, tmp_path):
+    from fastapi.testclient import TestClient
+    import api.main as api_main
+    from api.services.search_job_manager import search_job_manager
+
+    monkeypatch.setenv("SIYE_DATA_DIR", str(tmp_path))
+
+    async def slow_warm(_platforms):
+        import asyncio
+        await asyncio.sleep(5)
+
+    monkeypatch.setattr(search_job_manager.supervisor, "warm", slow_warm)
+
+    with TestClient(api_main.app) as client:
+        assert client.get("/api/health").status_code == 200
+    with TestClient(api_main.app) as client:
+        assert client.get("/api/health").status_code == 200

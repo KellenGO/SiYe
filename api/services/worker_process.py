@@ -155,6 +155,13 @@ async def cancel_task_quietly(task: Optional[asyncio.Task]) -> None:
     """取消一个后台读取任务并等它收尾（吞掉 CancelledError 等所有异常）。"""
     if task is None:
         return
+    try:
+        loop = task.get_loop()
+        running = asyncio.get_running_loop()
+    except RuntimeError:
+        return
+    if loop.is_closed() or loop is not running:
+        return
     if not task.done():
         task.cancel()
     await asyncio.gather(task, return_exceptions=True)

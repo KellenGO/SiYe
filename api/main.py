@@ -95,6 +95,16 @@ async def _shutdown_cleanup():
     from .routers.search import _cleanup_login_on_shutdown
     from .services.accounts import cancel_verify_tasks
 
+    warm_task = getattr(app.state, "warm_task", None)
+    if warm_task is not None:
+        app.state.warm_task = None
+        if not warm_task.done():
+            warm_task.cancel()
+        try:
+            await warm_task
+        except (asyncio.CancelledError, Exception):
+            pass
+
     await search_job_manager.cleanup()
     await favorites_job_manager.cleanup()
     from .services.reading import reading_service
