@@ -44,21 +44,21 @@ enum AccentColorChoice: String, CaseIterable, Identifiable, Codable {
     /// 浅色模式下的品牌色（色块预览也用这个）。
     var light: Color {
         switch self {
-        case .azure: Color(hex: 0x6573FF)
+        case .azure: Color(hex: 0x4C5BD2)
         case .graphite: Color(hex: 0x4B5563)
-        case .pine: Color(hex: 0x3D8A6A)
-        case .teal: Color(hex: 0x2A949A)
-        case .violet: Color(hex: 0x7C6AC7)
-        case .rose: Color(hex: 0xC75474)
+        case .pine: Color(hex: 0x286E53)
+        case .teal: Color(hex: 0x146F75)
+        case .violet: Color(hex: 0x684BB1)
+        case .rose: Color(hex: 0xAB375D)
         case .wine: Color(hex: 0x9B3C44)
-        case .ochre: Color(hex: 0xC17429)
+        case .ochre: Color(hex: 0xA35315)
         }
     }
 
     /// 深色模式下的品牌色：更亮、饱和度略降，否则在深底上会「糊」。
     var dark: Color {
         switch self {
-        case .azure: Color(hex: 0x98A2FF)
+        case .azure: Color(hex: 0x9CAAFF)
         case .graphite: Color(hex: 0xA7B0BD)
         case .pine: Color(hex: 0x7BC9A8)
         case .teal: Color(hex: 0x74CFD4)
@@ -110,17 +110,17 @@ struct ThemePalette {
 
     var textPrimary: Color { isDark ? Color(hex: 0xEEF3EF) : Color(hex: 0x172B3D) }
     var textSecondary: Color { isDark ? Color(hex: 0xA9B8C4) : Color(hex: 0x4A6072) }
-    var textTertiary: Color { isDark ? Color(hex: 0x7C8E9B) : Color(hex: 0x7D8F9C) }
+    var textTertiary: Color { isDark ? Color(hex: 0x94A5B4) : Color(hex: 0x5B6F7F) }
 
     var separator: Color { isDark ? Color(hex: 0x2B3944) : Color(hex: 0xDFE9F0) }
     var border: Color { isDark ? Color(hex: 0x33424E) : Color(hex: 0xD3E0E9) }
 
     var brand: Color { isDark ? accent.dark : accent.light }
     var brandSoft: Color { isDark ? accent.softDark : accent.softLight }
-    var onBrand: Color { .white }
+    var onBrand: Color { isDark ? Color(hex: 0x101723) : .white }
 
-    var ok: Color { isDark ? Color(hex: 0x5CD6A0) : Color(hex: 0x1F8F62) }
-    var warning: Color { isDark ? Color(hex: 0xF2B84B) : Color(hex: 0xC07A12) }
+    var ok: Color { isDark ? Color(hex: 0x5CD6A0) : Color(hex: 0x18724B) }
+    var warning: Color { isDark ? Color(hex: 0xF2B84B) : Color(hex: 0x945111) }
     var danger: Color { isDark ? Color(hex: 0xF27B7B) : Color(hex: 0xC23B3B) }
 
     /// 平台自身的品牌色（不随主题色变化 —— 与桌面端一致）。
@@ -180,13 +180,13 @@ enum Metrics {
 }
 
 enum Typography {
-    static let pageTitle = Font.system(size: 26, weight: .bold, design: .rounded)
-    static let sectionTitle = Font.system(size: 17, weight: .semibold)
-    static let cardTitle = Font.system(size: 16, weight: .semibold)
-    static let body = Font.system(size: 15)
-    static let secondary = Font.system(size: 13)
-    static let caption = Font.system(size: 12)
-    static let micro = Font.system(size: 11, weight: .medium)
+    static let pageTitle = Font.system(.largeTitle, design: .rounded, weight: .bold)
+    static let sectionTitle = Font.title3.weight(.semibold)
+    static let cardTitle = Font.headline
+    static let body = Font.body
+    static let secondary = Font.subheadline
+    static let caption = Font.footnote
+    static let micro = Font.caption.weight(.medium)
 }
 
 // MARK: - 常用组件
@@ -231,7 +231,7 @@ struct ChipButton: View {
                         .font(.system(size: 12, weight: .semibold))
                 }
                 Text(title)
-                    .font(.system(size: 14, weight: isSelected ? .semibold : .regular))
+                    .font(.subheadline.weight(isSelected ? .semibold : .regular))
                     .lineLimit(1)
             }
             .padding(.horizontal, 12)
@@ -245,10 +245,11 @@ struct ChipButton: View {
                 Capsule(style: .continuous)
                     .strokeBorder(isSelected ? (tint ?? theme.brand).opacity(0.55) : .clear, lineWidth: 1)
             )
-            .contentShape(Capsule())
+            .frame(minHeight: Metrics.minTap)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .frame(minHeight: Metrics.minTap)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
 
@@ -265,10 +266,10 @@ struct PrimaryButton: View {
             HStack(spacing: 6) {
                 if let systemImage {
                     Image(systemName: systemImage)
-                        .font(.system(size: 14, weight: .semibold))
+                        .font(.subheadline.weight(.semibold))
                 }
                 Text(title)
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(.headline)
             }
             .frame(maxWidth: .infinity, minHeight: 48)
             .foregroundStyle(theme.onBrand)
@@ -299,10 +300,10 @@ struct SecondaryButton: View {
                         .font(.system(size: 13, weight: .semibold))
                 }
                 Text(title)
-                    .font(.system(size: 14, weight: .semibold))
+                    .font(.subheadline.weight(.semibold))
             }
             .padding(.horizontal, 14)
-            .frame(minHeight: 40)
+            .frame(minHeight: Metrics.minTap)
             .foregroundStyle(tint ?? theme.textPrimary)
             .background(theme.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             .overlay(
@@ -330,7 +331,7 @@ struct EmptyStateView: View {
                 .font(.system(size: 40, weight: .light))
                 .foregroundStyle(theme.textTertiary)
             Text(title)
-                .font(.system(size: 17, weight: .semibold))
+                .font(.headline)
                 .foregroundStyle(theme.textPrimary)
                 .multilineTextAlignment(.center)
             if let message {
@@ -371,7 +372,7 @@ struct SectionHeader: View {
     }
 }
 
-/// 平台徽标（小圆点 + 名称）。
+/// 与桌面端 webui/src/components/ai/PlatformGlyph.tsx 共用品牌矢量路径。
 struct PlatformBadge: View {
     @Environment(\.theme) private var theme
     let platform: Platform
@@ -379,41 +380,27 @@ struct PlatformBadge: View {
 
     var body: some View {
         HStack(spacing: 5) {
-            Circle()
-                .fill(theme.platformColor(platform))
-                .frame(width: compact ? 6 : 8, height: compact ? 6 : 8)
+            PlatformGlyph(platform: platform, size: compact ? 14 : 17)
             Text(platform.displayName)
-                .font(.system(size: compact ? 11 : 12, weight: .medium))
-                .foregroundStyle(theme.platformColor(platform))
+                .font(compact ? .caption : .footnote.weight(.medium))
+                .foregroundStyle(theme.textSecondary)
                 .lineLimit(1)
         }
+        .accessibilityElement(children: .combine)
     }
 }
 
-/// 平台图标样式（圆形底 + 字标）。不请求网络图标。
 struct PlatformGlyph: View {
-    @Environment(\.theme) private var theme
     let platform: Platform
     var size: CGFloat = 28
 
     var body: some View {
-        ZStack {
-            Circle()
-                .fill(theme.platformSoft(platform))
-            Text(Self.glyph(platform))
-                .font(.system(size: size * 0.42, weight: .bold, design: .rounded))
-                .foregroundStyle(theme.platformColor(platform))
-        }
-        .frame(width: size, height: size)
-    }
-
-    static func glyph(_ platform: Platform) -> String {
-        switch platform {
-        case .xhs: "红"
-        case .douyin: "抖"
-        case .bilibili: "B"
-        case .zhihu: "知"
-        }
+        Image("Platform-\(platform.id)")
+            .renderingMode(.original)
+            .resizable()
+            .scaledToFit()
+            .frame(width: size, height: size)
+            .accessibilityHidden(true)
     }
 }
 
@@ -466,7 +453,7 @@ struct InlineNotice: View {
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
             Image(systemName: kind.icon())
-                .font(.system(size: 14, weight: .semibold))
+                .font(.subheadline.weight(.semibold))
                 .foregroundStyle(kind.color(theme))
                 .padding(.top, 1)
             Text(text)
@@ -505,39 +492,31 @@ struct RemoteCover: View {
     var cornerRadius: CGFloat = 10
 
     var body: some View {
-        ZStack {
-            theme.surfaceSecondary
-            if let url {
-                AsyncImage(url: url, transaction: Transaction(animation: .easeIn(duration: 0.15))) { phase in
-                    switch phase {
-                    case .success(let image):
-                        image.resizable().scaledToFill()
-                    case .failure:
-                        placeholder
-                    case .empty:
-                        placeholder
-                    @unknown default:
-                        placeholder
+        theme.surfaceSecondary
+            .aspectRatio(aspectRatio, contentMode: .fit)
+            .overlay {
+                if let url {
+                    AsyncImage(url: url) { phase in
+                        if case .success(let image) = phase {
+                            image.resizable().scaledToFill()
+                        } else {
+                            placeholder
+                        }
                     }
+                } else {
+                    placeholder
                 }
-            } else {
-                placeholder
             }
-        }
-        .aspectRatio(aspectRatio, contentMode: .fit)
-        .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+            .accessibilityHidden(true)
     }
 
     private var placeholder: some View {
-        ZStack {
-            LinearGradient(
-                colors: [theme.platformSoft(platform), theme.surfaceSecondary],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-            Text(PlatformGlyph.glyph(platform))
-                .font(.system(size: 26, weight: .bold, design: .rounded))
-                .foregroundStyle(theme.platformColor(platform).opacity(0.55))
-        }
+        LinearGradient(
+            colors: [theme.platformSoft(platform), theme.surfaceSecondary],
+            startPoint: .topLeading,
+            endPoint: .bottomTrailing
+        )
+        .overlay { PlatformGlyph(platform: platform, size: 27).opacity(0.72) }
     }
 }
