@@ -31,7 +31,7 @@ struct SettingsPage: View {
             .background(theme.background.ignoresSafeArea())
             .navigationBarHidden(true)
             .sheet(isPresented: $showOnboarding) {
-                OnboardingView(onFinish: { _ in showOnboarding = false })
+                OnboardingView()
                     .environment(\.theme, theme)
             }
             .sheet(isPresented: $showAbout) {
@@ -240,7 +240,7 @@ struct SettingsPage: View {
             SectionHeader(title: "帮助")
             Card {
                 VStack(spacing: 0) {
-                    settingsRow(icon: "sparkles", title: "重新查看新手引导", subtitle: "再看一遍首页、搜索与收藏怎么用") {
+                    settingsRow(icon: "sparkles", title: "使用指南", subtitle: "搜索、阅读与备份") {
                         showOnboarding = true
                     }
                     Divider().overlay(theme.separator)

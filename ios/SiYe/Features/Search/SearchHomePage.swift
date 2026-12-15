@@ -18,7 +18,6 @@ struct SearchHomePage: View {
 
     @State private var query = ""
     @FocusState private var searchFocused: Bool
-    @State private var showOnboarding = false
 
     var body: some View {
         ScrollView {
@@ -35,21 +34,6 @@ struct SearchHomePage: View {
         .scrollDismissesKeyboard(.immediately)
         .background(theme.background.ignoresSafeArea())
         .navigationBarHidden(true)
-        .onAppear {
-            if !preferences.onboardingCompleted && !preferences.onboardingDismissedForever {
-                showOnboarding = true
-            }
-        }
-        .sheet(isPresented: $showOnboarding) {
-            OnboardingView(onFinish: { dismissedForever in
-                preferences.onboardingCompleted = true
-                if dismissedForever {
-                    preferences.onboardingDismissedForever = true
-                }
-                showOnboarding = false
-            })
-            .environment(\.theme, theme)
-        }
     }
 
     // MARK: 品牌头

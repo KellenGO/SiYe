@@ -58,17 +58,6 @@ final class AppPreferences: ObservableObject {
         didSet { defaults.set(licenseAccepted, forKey: Keys.licenseAccepted) }
     }
 
-    /// 是否已看过新手引导（或选择跳过）。
-    @Published var onboardingCompleted: Bool {
-        didSet { defaults.set(onboardingCompleted, forKey: Keys.onboardingCompleted) }
-    }
-
-    /// 用户是否明确关闭了新手引导的自动弹出（与「已完成」分开：关闭后不再
-    /// 自动弹，但帮助页仍可手动重开）。
-    @Published var onboardingDismissedForever: Bool {
-        didSet { defaults.set(onboardingDismissedForever, forKey: Keys.onboardingDismissedForever) }
-    }
-
     // MARK: 阅读
 
     /// 站内阅读字号（16–24，默认 18）。
@@ -101,8 +90,6 @@ final class AppPreferences: ObservableObject {
         let limit = defaults.integer(forKey: Keys.limitPerPlatform)
         limitPerPlatform = limit == 0 ? Platform.defaultLimitPerPlatform : max(1, min(limit, Platform.maxLimitPerPlatform))
         licenseAccepted = defaults.bool(forKey: Keys.licenseAccepted)
-        onboardingCompleted = defaults.bool(forKey: Keys.onboardingCompleted)
-        onboardingDismissedForever = defaults.bool(forKey: Keys.onboardingDismissedForever)
         let fontSize = defaults.double(forKey: Keys.readerFontSize)
         readerFontSize = !fontSize.isFinite || fontSize == 0 ? 18 : max(16, min(fontSize, 24))
     }
@@ -126,8 +113,6 @@ final class AppPreferences: ObservableObject {
         static let gridLayout = "siye.gridLayout"
         static let limitPerPlatform = "siye.limitPerPlatform"
         static let licenseAccepted = "siye.licenseAccepted"
-        static let onboardingCompleted = "siye.onboardingCompleted"
-        static let onboardingDismissedForever = "siye.onboardingDismissedForever"
         static let readerFontSize = "siye.readerFontSize"
     }
 }
