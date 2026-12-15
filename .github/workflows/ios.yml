@@ -44,7 +44,7 @@ jobs:
           swift-version: "6.1"
 
       - name: Validate project and parse Swift
-        run: python3 ios/scripts/validate_project.py
+        run: python3 ios/scripts/validate_project.py --require-swift
 
       - name: Run SiYeCore tests
         working-directory: ios/SiYeCore

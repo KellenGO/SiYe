@@ -1,301 +1,178 @@
 #!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""校验 iOS 工程文件与 Swift 源码的基本一致性（不起 Xcode 也能跑）。
+"""在 Xcode 编译前检查工程、资源和 Swift 语法。只需 Python 3.10+ 和 Swift 6。
 
-CI 上的 `xcodebuild` 才是真正的编译验证，但每次都要等 macOS 运行器排队。
-这个脚本用于在 Windows / Linux 开发机上先挡掉最常见的一类问题：
-
-1. `project.pbxproj` 语法是否可解析、目标与文件引用是否对得上；
-2. Swift 源文件是否有明显语法问题（括号不配对、注释未闭合）；
-3. 工程引用的本地 Swift Package 与 `Package.swift` 的产物名一致；
-4. Info.plist / entitlements / 资产目录是否是合法 plist 或 JSON。
-
-用法：
-    python ios/scripts/validate_project.py            # 检查
-    python ios/scripts/validate_project.py --verbose  # 打印每个文件
-
-依赖：标准库 + 可选 `pbxproj`（`pip install pbxproj`）。没装时只跳过第 1 项的深度解析，
-仍会检查文件存在性与 plist/JSON 合法性。
+python ios/scripts/validate_project.py --verbose
+未安装 Swift 时只检查工程文件和资源，并明确报告缺少的语法检查。
 """
-
 from __future__ import annotations
 
 import argparse
+from collections import Counter
 import json
-import re
-import sys
-import plistlib
 from pathlib import Path
+import plistlib
+import re
+import shutil
+import subprocess
+import sys
+import xml.etree.ElementTree as ET
 
-ROOT = Path(__file__).resolve().parents[1]  # ios/
-PROJECT = ROOT / "SiYe.xcodeproj" / "project.pbxproj"
-APP_DIR = ROOT / "SiYe"
-CORE_DIR = ROOT / "SiYeCore"
-
-errors: list[str] = []
-warnings: list[str] = []
-
-
-def fail(message: str) -> None:
-    errors.append(message)
-
-
-def warn(message: str) -> None:
-    warnings.append(message)
+ROOT = Path(__file__).resolve().parents[1]
+APP = ROOT / "SiYe"
+XCODE = ROOT / "SiYe.xcodeproj"
+CORE = ROOT / "SiYeCore"
+TARGETS = ("SiYe", "SiYeTests", "SiYeUITests")
+BUNDLE = "com.kellengo.siye"
+MINIMUM = "27.0"
 
 
-# ── 1. 工程文件 ──────────────────────────────────────────────────────
+def check(condition: bool, message: str) -> None:
+    if not condition:
+        raise ValueError(message)
 
 
 def check_project() -> None:
-    if not PROJECT.is_file():
-        fail(f"缺少工程文件：{PROJECT}")
-        return
-    text = PROJECT.read_text(encoding="utf-8")
+    path = XCODE / "project.pbxproj"
+    project = path.read_text(encoding="utf-8")
+    versions = re.findall(r"IPHONEOS_DEPLOYMENT_TARGET\s*=\s*([^;]+);", project)
+    check(bool(versions) and set(versions) == {MINIMUM}, f"工程与测试的部署版本须为 {MINIMUM}，当前 {versions}")
+    identifiers = Counter(re.findall(r"PRODUCT_BUNDLE_IDENTIFIER\s*=\s*([^;]+);", project))
+    check(identifiers == {BUNDLE: 2, BUNDLE + ".tests": 2, BUNDLE + ".uitests": 2},
+          f"检查三个目标各自的 Debug 和 Release 包名，当前 {dict(identifiers)}")
+    check("XCLocalSwiftPackageReference" in project and "relativePath = SiYeCore;" in project,
+          "缺少 SiYeCore 本地包引用")
+    for relative in re.findall(r"\b(?:relativePath|INFOPLIST_FILE|CODE_SIGN_ENTITLEMENTS)\s*=\s*([^;]+);", project):
+        file = ROOT / relative.strip('"')
+        check(file.exists(), f"工程引用的路径不存在 {file}")
 
-    for required in ("SiYe.app", "SiYeTests.xctest", "XCLocalSwiftPackageReference", "SiYeCore"):
-        if required not in text:
-            fail(f"工程文件里缺少 {required}")
-    if "objectVersion = 77" not in text:
-        warn("objectVersion 不是 77（Xcode 16+ 的文件系统同步组格式）")
-
+    scheme = ET.parse(XCODE / "xcshareddata/xcschemes/SiYe.xcscheme")
+    tests = {node.get("BlueprintName") for node in
+             scheme.findall(".//TestableReference[@skipped='NO']/BuildableReference")}
+    check(tests == set(TARGETS[1:]), "共享方案须包含应用单测与界面测试")
+    check(scheme.find(".//BuildActionEntry[@buildForArchiving='YES']/BuildableReference[@BlueprintName='SiYe']")
+          is not None, "共享方案没有归档 SiYe")
+    for name in TARGETS:
+        check(f"path = {name};" in project and (ROOT / name).is_dir(), f"缺少同步目录 {name}")
+        ref = scheme.find(f".//BuildableReference[@BlueprintName='{name}']")
+        check(ref is not None and ref.get("ReferencedContainer") == "container:SiYe.xcodeproj",
+              f"共享方案没有引用 {name}")
+        target_id = ref.get("BlueprintIdentifier", "")
+        check(bool(re.search(re.escape(target_id) + r" /\* " + name + r" \*/ = \{\s+isa = PBXNativeTarget;", project)),
+              f"共享方案引用的目标不存在 {name}")
     try:
-        from pbxproj import XcodeProject  # type: ignore
+        from pbxproj import XcodeProject
     except ImportError:
-        warn("未安装 pbxproj，跳过工程结构深度解析（pip install pbxproj）")
-        return
-
-    project = XcodeProject.load(str(PROJECT))
-    if project is None:
-        fail("pbxproj 解析失败")
-        return
+        return  # 基本路径与方案校验不依赖第三方解析器。
     try:
-        targets = [t.name for t in project.objects.get_targets()]
-    except Exception as exc:  # noqa: BLE001
-        fail(f"pbxproj 目标读取失败：{exc}")
-        return
-    for name in ("SiYe", "SiYeTests"):
-        if name not in targets:
-            fail(f"工程缺少目标 {name}；现有：{targets}")
-
-    # 本地 Swift Package 的 relativePath 必须真实存在。
-    for match in re.finditer(r'relativePath = ([^;]+);', text):
-        relative = match.group(1).strip().strip('"')
-        if not (ROOT / relative).exists():
-            fail(f"工程引用了不存在的相对路径：{relative}")
-
-
-# ── 2. Swift 源码基本语法 ────────────────────────────────────────────
-
-
-def strip_comments_and_strings(source: str) -> str:
-    """去掉注释与字符串字面量，避免括号统计被它们干扰。"""
-    out: list[str] = []
-    index = 0
-    length = len(source)
-    block_depth = 0
-    in_line_comment = False
-    in_string = False
-    in_multiline_string = False
-    while index < length:
-        char = source[index]
-        two = source[index : index + 2]
-        three = source[index : index + 3]
-        if in_line_comment:
-            if char == "\n":
-                in_line_comment = False
-                out.append(char)
-            index += 1
-            continue
-        if block_depth > 0:
-            if two == "*/":
-                block_depth -= 1
-                index += 2
-                continue
-            if two == "/*":
-                block_depth += 1
-                index += 2
-                continue
-            index += 1
-            continue
-        if in_multiline_string:
-            if three == '"""':
-                in_multiline_string = False
-                index += 3
-                continue
-            index += 1
-            continue
-        if in_string:
-            if char == "\\":
-                index += 2
-                continue
-            if char == '"':
-                in_string = False
-            index += 1
-            continue
-        if two == "/*":
-            block_depth += 1
-            index += 2
-            continue
-        if two == "//":
-            in_line_comment = True
-            index += 2
-            continue
-        if three == '"""':
-            in_multiline_string = True
-            index += 3
-            continue
-        # Swift 的原始字符串（#"…"#）里可能包含大量引号，直接原样跳过。
-        if char == '"':
-            in_string = True
-            index += 1
-            continue
-        out.append(char)
-        index += 1
-    if block_depth > 0:
-        fail("存在未闭合的块注释")
-    if in_string or in_multiline_string:
-        fail("存在未闭合的字符串字面量")
-    return "".join(out)
-
-
-def check_swift_sources() -> None:
-    files = sorted(APP_DIR.rglob("*.swift")) + sorted((ROOT / "SiYeTests").rglob("*.swift"))
-    if not files:
-        fail("没有找到任何 Swift 源文件")
-        return
-    for path in files:
-        source = path.read_text(encoding="utf-8")
-        if not source.strip():
-            warn(f"{path.relative_to(ROOT)} 是空文件")
-            continue
-        if not source.startswith("//") and "import " not in source:
-            warn(f"{path.relative_to(ROOT)} 没有文件头注释")
-        stripped = strip_comments_and_strings(source)
-        for opening, closing in (("{", "}"), ("(", ")"), ("[", "]")):
-            if stripped.count(opening) != stripped.count(closing):
-                fail(
-                    f"{path.relative_to(ROOT)}：{opening}{closing} 不配对 "
-                    f"({stripped.count(opening)} vs {stripped.count(closing)})"
-                )
-        # 顶层 `import` 必须出现在文件靠前位置（Swift 允许后面写，但实际没人这么做；
-        # 这里只提示，不报错）。
-        first_import = source.find("\nimport ")
-        if first_import > 2000:
-            warn(f"{path.relative_to(ROOT)}：import 出现在很靠后的位置")
-
-
-# ── 3. Swift Package 一致性 ──────────────────────────────────────────
+        names = {target.name for target in XcodeProject.load(str(path)).objects.get_targets()}
+    except Exception as error:
+        raise ValueError(f"pbxproj 解析失败 {error}") from error
+    check(set(TARGETS) <= names, f"pbxproj 解析出的目标不完整 {names}")
 
 
 def check_package() -> None:
-    package = CORE_DIR / "Package.swift"
-    if not package.is_file():
-        fail("缺少 SiYeCore/Package.swift")
-        return
-    text = package.read_text(encoding="utf-8")
-    if 'products: [' not in text or '.library(name: "SiYeCore"' not in text:
-        fail("Package.swift 没有导出 SiYeCore library 产物")
-    sources = CORE_DIR / "Sources" / "SiYeCore"
-    if not sources.is_dir() or not any(sources.rglob("*.swift")):
-        fail("SiYeCore 没有源码")
-    tests = CORE_DIR / "Tests" / "SiYeCoreTests"
-    if not tests.is_dir():
-        fail("SiYeCore 缺少测试目标目录")
-    if "Fixtures" in text and not (tests / "Fixtures").is_dir():
-        fail("Package.swift 声明了 Fixtures 资源，但目录不存在")
+    text = (CORE / "Package.swift").read_text(encoding="utf-8")
+    check(f'.iOS("{MINIMUM}")' in text, f"SiYeCore 部署版本须为 iOS {MINIMUM}")
+    check('.library(name: "SiYeCore"' in text, "SiYeCore 产物缺失")
+    check((CORE / "Tests/SiYeCoreTests/Fixtures").is_dir(), "缺少核心测试样本目录")
 
 
-# ── 4. plist / 资产目录 ──────────────────────────────────────────────
+def read_plist(file: Path) -> dict:
+    try:
+        value = plistlib.loads(file.read_bytes())
+    except Exception as error:
+        raise ValueError(f"{file.relative_to(ROOT)} 无法读取 {error}") from error
+    check(isinstance(value, dict), f"{file.name} 根节点须为字典")
+    return value
 
 
 def check_plists() -> None:
-    for plist in (APP_DIR / "Info.plist", APP_DIR / "SiYe.entitlements"):
-        if not plist.is_file():
-            fail(f"缺少 {plist.relative_to(ROOT)}")
-            continue
-        try:
-            with plist.open("rb") as handle:
-                plistlib.load(handle)
-        except Exception as exc:  # noqa: BLE001
-            fail(f"{plist.relative_to(ROOT)} 不是合法 plist：{exc}")
-
-    info = plistlib.loads((APP_DIR / "Info.plist").read_bytes())
-    # 关键键：缺了会导致 App 装不上或启动即崩。
-    for key in ("CFBundleIdentifier", "CFBundleShortVersionString", "CFBundleVersion",
-                "UISupportedInterfaceOrientations", "CFBundleExecutable"):
-        if key not in info:
-            fail(f"Info.plist 缺少关键键 {key}")
-    if info.get("NSAppTransportSecurity", {}).get("NSAllowsArbitraryLoads") is True:
-        fail("Info.plist 允许任意 HTTP 明文加载（NSAllowsArbitraryLoads=true），不允许提交")
+    info = read_plist(APP / "Info.plist")
+    expected = {
+        "CFBundleIdentifier": "$(PRODUCT_BUNDLE_IDENTIFIER)",
+        "CFBundleShortVersionString": "$(MARKETING_VERSION)",
+        "CFBundleVersion": "$(CURRENT_PROJECT_VERSION)",
+        "CFBundleExecutable": "$(EXECUTABLE_NAME)",
+        "CFBundleDisplayName": "四野",
+        "CFBundleIconName": "AppIcon",
+    }
+    for key, value in expected.items():
+        check(info.get(key) == value, f"Info.plist 中的 {key} 应为 {value}")
+    check(bool(info.get("UISupportedInterfaceOrientations")), "未指定支持的设备方向")
+    check(info.get("UILaunchScreen", {}).get("UIColorName") == "LaunchBackground", "启动背景资源不一致")
+    ats = info.get("NSAppTransportSecurity", {})
+    check(not any(ats.get(key) for key in ("NSAllowsArbitraryLoads", "NSAllowsArbitraryLoadsInWebContent")),
+          "不允许放开任意明文加载")
+    check(not read_plist(APP / "SiYe.entitlements"), "自签版不应依赖额外的签名能力")
+    privacy = read_plist(APP / "Resources/PrivacyInfo.xcprivacy")
+    check(any(entry.get("NSPrivacyAccessedAPIType") == "NSPrivacyAccessedAPICategoryUserDefaults"
+              and "CA92.1" in entry.get("NSPrivacyAccessedAPITypeReasons", [])
+              for entry in privacy.get("NSPrivacyAccessedAPITypes", [])), "缺少 UserDefaults 隐私声明")
+    check((APP / "Resources/LICENSE.txt").stat().st_size > 0, "离线许可证为空")
 
 
 def check_assets() -> None:
-    assets = APP_DIR / "Resources" / "Assets.xcassets"
-    if not assets.is_dir():
-        fail("缺少 Assets.xcassets")
+    assets = APP / "Resources/Assets.xcassets"
+    for name in ("", "AccentColor.colorset", "LaunchBackground.colorset", "AppIcon.appiconset",
+                 "Platform-xhs.imageset", "Platform-douyin.imageset", "Platform-bilibili.imageset",
+                 "Platform-zhihu.imageset"):
+        contents = assets / name / "Contents.json"
+        value = json.loads(contents.read_text(encoding="utf-8"))
+        if name.endswith(".colorset"):
+            check(bool(value.get("colors")), f"缺少颜色定义 {name}")
+        if name.endswith((".imageset", ".appiconset")):
+            files = [entry["filename"] for entry in value.get("images", []) if entry.get("filename")]
+            check(bool(files), f"没有引用图像 {name}")
+            for filename in files:
+                path = contents.parent / filename
+                check(path.is_file() and path.stat().st_size > 0, f"缺少图像 {filename}")
+                if path.suffix == ".svg":
+                    ET.parse(path)
+                if name == "AppIcon.appiconset":
+                    data = path.read_bytes()
+                    check(data[:8] == b"\x89PNG\r\n\x1a\n" and len(data) >= 26, "App 图标必须为 PNG")
+                    size = (int.from_bytes(data[16:20], "big"), int.from_bytes(data[20:24], "big"))
+                    check(size == (1024, 1024) and data[25] == 2, "App 图标必须为不带透明通道的 1024×1024 RGB 图像")
+
+
+def check_swift(verbose: bool, require_swift: bool) -> None:
+    compiler = shutil.which("swiftc")
+    files = []
+    for directory in [*(ROOT / name for name in TARGETS), CORE / "Sources/SiYeCore", CORE / "Tests/SiYeCoreTests"]:
+        sources = sorted(directory.rglob("*.swift"))
+        check(bool(sources), f"没有 Swift 源码 {directory}")
+        names = Counter(path.name.casefold() for path in sources)
+        check(len(names) == len(sources), f"{directory.name} 包含重名的 Swift 文件")
+        for path in sources:
+            check(path.stat().st_size > 0, f"{path.name} 为空")
+            if verbose:
+                print(path.relative_to(ROOT))
+        files.extend(sources)
+    if not compiler:
+        check(not require_swift, "未安装 Swift 编译器，无法进行语法检查")
+        print("warning: 未找到 swiftc，本次没有检查 Swift 语法")
         return
-    for contents in assets.rglob("Contents.json"):
-        try:
-            json.loads(contents.read_text(encoding="utf-8"))
-        except json.JSONDecodeError as exc:
-            fail(f"{contents.relative_to(ROOT)} 不是合法 JSON：{exc}")
-    icon = assets / "AppIcon.appiconset" / "AppIcon-1024.png"
-    if not icon.is_file():
-        fail("缺少 1024×1024 App 图标")
-    else:
-        icon_bytes = icon.read_bytes()
-        if icon_bytes[:8] != b"\x89PNG\r\n\x1a\n":
-            fail("App 图标不是 PNG")
-        # PNG IHDR 宽高在 bytes 16..24。
-        width = int.from_bytes(icon_bytes[16:20], "big")
-        height = int.from_bytes(icon_bytes[20:24], "big")
-        if (width, height) != (1024, 1024):
-            fail(f"App 图标尺寸必须是 1024×1024，实际 {width}×{height}")
-
-
-# ── 5. 跨文件一致性 ──────────────────────────────────────────────────
-
-
-def check_consistency() -> None:
-    """工程里引用的 Bundle ID / 显示名与源码里写的是否一致。"""
-    text = PROJECT.read_text(encoding="utf-8")
-    bundle_ids = set(re.findall(r"PRODUCT_BUNDLE_IDENTIFIER = ([^;]+);", text))
-    for value in bundle_ids:
-        if value.strip().startswith("com.kellengo.siye"):
-            continue
-        warn(f"非常规 Bundle ID：{value}")
-    if "com.kellengo.siye" not in text:
-        fail("工程没有设置 com.kellengo.siye 的 Bundle ID")
+    result = subprocess.run([compiler, "-frontend", "-parse", *files], cwd=ROOT, check=False)
+    check(result.returncode == 0, "Swift 语法检查失败")
+    print(f"Swift 语法通过，包含应用、单元测试、界面测试和核心库共 {len(files)} 个文件")
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="校验四野 iOS 工程")
-    parser.add_argument("--verbose", action="store_true", help="打印每个被检查的文件")
+    parser.add_argument("--verbose", action="store_true", help="打印每个 Swift 文件")
+    parser.add_argument("--require-swift", action="store_true", help="缺少 Swift 编译器时失败")
     args = parser.parse_args()
-
-    check_project()
-    check_swift_sources()
-    check_package()
-    check_plists()
-    check_assets()
-    check_consistency()
-
-    swift_count = len(list(APP_DIR.rglob("*.swift"))) + len(list((ROOT / "SiYeTests").rglob("*.swift")))
-    core_count = len(list((CORE_DIR / "Sources").rglob("*.swift")))
-    core_test_count = len(list((CORE_DIR / "Tests").rglob("*.swift")))
-    if args.verbose:
-        print(f"App Swift 文件 {swift_count} 个；SiYeCore 源码 {core_count} 个；核心测试 {core_test_count} 个")
-
-    for message in warnings:
-        print(f"warning: {message}")
+    errors = 0
+    for validation in (check_project, check_package, check_plists, check_assets,
+                       lambda: check_swift(args.verbose, args.require_swift)):
+        try:
+            validation()
+        except (ValueError, OSError, ET.ParseError, TypeError, AttributeError) as error:
+            print(f"error: {error}", file=sys.stderr)
+            errors += 1
     if errors:
-        for message in errors:
-            print(f"error: {message}")
-        print(f"\n{len(errors)} 个错误，{len(warnings)} 个警告")
         return 1
-    print(f"iOS 工程校验通过（{swift_count + core_count + core_test_count} 个 Swift 文件，"
-          f"{len(warnings)} 个警告）")
+    print(f"四野 iOS {MINIMUM} 工程校验通过")
     return 0
 
 
