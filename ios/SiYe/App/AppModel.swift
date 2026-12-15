@@ -255,9 +255,16 @@ final class AppModel: ObservableObject {
     private func loadTrending(refresh: Bool) async {
         guard preferences.licenseAccepted, !trendingLoading else { return }
         trendingLoading = true
-        let results = await trending.loadAll(refresh: refresh)
-        trendingResults = results
-        trendingLoading = false
+        defer { trendingLoading = false }
+        _ = await trending.loadAll(refresh: refresh) { [weak self] result in
+            await self?.updateTrending(result)
+        }
+        if Task.isCancelled { trendingLoadedOnce = false }
+    }
+
+    private func updateTrending(_ result: TrendingResult) {
+        guard !Task.isCancelled else { return }
+        trendingResults[result.platform] = result
     }
 
     // MARK: 账号

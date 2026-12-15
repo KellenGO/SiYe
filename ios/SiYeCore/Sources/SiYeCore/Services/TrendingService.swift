@@ -51,19 +51,27 @@ public final class TrendingService: @unchecked Sendable {
             return cached
         }
         let result = await fetch(platform)
-        cache.update { $0[platform] = result }
+        if result.failed, let previous = cache.get()[platform] {
+            return TrendingResult(platform: platform, words: previous.words, failed: true)
+        }
+        if !result.failed, !Task.isCancelled { cache.update { $0[platform] = result } }
         return result
     }
 
     /// 并发取全部平台。单平台失败不影响其它平台。
-    public func loadAll(refresh: Bool = false) async -> [Platform: TrendingResult] {
+    public func loadAll(
+        refresh: Bool = false,
+        onUpdate: @Sendable (TrendingResult) async -> Void = { _ in }
+    ) async -> [Platform: TrendingResult] {
         var results: [Platform: TrendingResult] = [:]
         await withTaskGroup(of: TrendingResult.self) { group in
             for platform in TrendingEndpoints.platforms {
                 group.addTask { await self.load(platform: platform, refresh: refresh) }
             }
             for await result in group {
+                guard !Task.isCancelled else { break }
                 results[result.platform] = result
+                await onUpdate(result)
             }
         }
         return results
@@ -140,16 +148,18 @@ public final class TrendingService: @unchecked Sendable {
 
     public static func parseDouyin(_ body: Data) throws -> [TrendingWord] {
         let root = try JSONValue.jsonObject(from: body)
-        guard let list = JSONValue.array(root["word_list"]) else { return [] }
+        let data = JSONValue.object(root["data"]) ?? root
+        guard let list = JSONValue.array(data["word_list"]) else { return [] }
         var words: [TrendingWord] = []
+        var seen = Set<String>()
         for row in list.compactMap({ JSONValue.object($0) }) {
             let word = TextClean.plain(JSONValue.firstString(row, "word", "sentence", "name"))
-            guard !word.isEmpty else { continue }
+            guard !word.isEmpty, word.count <= 200, seen.insert(word).inserted else { continue }
             let heat = JSONValue.int(row["hot_value"])
             words.append(TrendingWord(word: word, heat: heat))
             if words.count >= TrendingEndpoints.maxWords { break }
         }
-        return unique(words)
+        return words
     }
 
     public static func parseBilibili(_ body: Data) throws -> [TrendingWord] {
@@ -157,31 +167,33 @@ public final class TrendingService: @unchecked Sendable {
         guard let trending = JSONValue.object(root["data"])?["trending"].flatMap(JSONValue.object),
               let list = JSONValue.array(trending["list"]) else { return [] }
         var words: [TrendingWord] = []
+        var seen = Set<String>()
         for row in list.compactMap({ JSONValue.object($0) }) {
             let word = TextClean.plain(JSONValue.firstString(row, "show_name", "keyword"))
-            guard !word.isEmpty else { continue }
+            guard !word.isEmpty, word.count <= 200, seen.insert(word).inserted else { continue }
             let heat = JSONValue.int(row["heat_score"])
             words.append(TrendingWord(word: word, heat: heat))
             if words.count >= TrendingEndpoints.maxWords { break }
         }
-        return unique(words)
+        return words
     }
 
     public static func parseZhihu(_ body: Data) throws -> [TrendingWord] {
         let root = try JSONValue.jsonObject(from: body)
         guard let items = JSONValue.array(root["data"]) else { return [] }
         var words: [TrendingWord] = []
+        var seen = Set<String>()
         for row in items.compactMap({ JSONValue.object($0) }) {
             guard let target = JSONValue.object(row["target"]), JSONValue.string(target["type"]) == "question" else {
                 continue
             }
             let word = TextClean.plain(JSONValue.string(target["title"]))
-            guard !word.isEmpty else { continue }
+            guard !word.isEmpty, word.count <= 200, seen.insert(word).inserted else { continue }
             let heat = zhihuHeat(JSONValue.string(row["detail_text"]))
             words.append(TrendingWord(word: word, heat: heat))
             if words.count >= TrendingEndpoints.maxWords { break }
         }
-        return unique(words)
+        return words
     }
 
     /// 知乎热榜的 `detail_text` 是「1091 万热度」这种文案。解析不出就不补数字。
@@ -205,10 +217,5 @@ public final class TrendingService: @unchecked Sendable {
             return Int(heat)
         }
         return nil
-    }
-
-    static func unique(_ words: [TrendingWord]) -> [TrendingWord] {
-        var seen = Set<String>()
-        return words.filter { seen.insert($0.word).inserted }
     }
 }
