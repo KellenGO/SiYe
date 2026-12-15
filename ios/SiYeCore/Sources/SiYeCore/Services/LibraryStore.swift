@@ -569,123 +569,19 @@ public final class LibraryStore: @unchecked Sendable {
 
     // MARK: 备份
 
+    public static let maxBackupBytes = 16 * 1024 * 1024
+
     public func exportBackup() throws -> Data {
         if let loadError { throw loadError }
-        let snapshot = state.get()
-        let backup = LibraryBackup(
-            entries: snapshot.entries.filter { $0.saved || $0.watchLater },
-            folders: snapshot.folders
-        )
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        encoder.dateEncodingStrategy = .iso8601
-        return try encoder.encode(backup)
+        return try LibraryBackupCodec.encode(state.get(), at: clock())
     }
 
-    /// 导入备份：只合并新增，不删除现有内容。
+    /// 一次合并，保留本机已有的备注和归属。
     @discardableResult
     public func importBackup(_ data: Data) throws -> Int {
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        guard let backup = try? decoder.decode(LibraryBackup.self, from: data) else {
-            // 也接受桌面端导出的 v5 结构（字段名不同），尽力而为。
-            if let count = try? Self.importDesktopPayload(data, into: self) {
-                return count
-            }
-            throw LibraryError.backupInvalid("缺少必要的收藏条目")
-        }
-        var imported = 0
-        try mutate { snapshot in
-            for folder in backup.folders where !snapshot.folders.contains(where: {
-                $0.name.lowercased() == folder.name.lowercased()
-            }) {
-                snapshot.folders.append(folder)
-            }
-            for entry in backup.entries {
-                if let index = snapshot.entries.firstIndex(where: { $0.item.dedupKey == entry.item.dedupKey }) {
-                    // 已存在：只补缺失的归属和备注，不改收藏时间。
-                    var existing = snapshot.entries[index]
-                    existing.saved = existing.saved || entry.saved
-                    existing.watchLater = existing.watchLater || entry.watchLater
-                    existing.folders = Array(Set(existing.folders + entry.folders)).sorted()
-                    if existing.note.isEmpty { existing.note = entry.note }
-                    existing.item = Self.mergeItem(existing: existing.item, incoming: entry.item)
-                    snapshot.entries[index] = existing
-                } else if snapshot.entries.count < Self.maxEntries * 2 {
-                    snapshot.entries.append(entry)
-                    imported += 1
-                }
-            }
-        }
-        return imported
-    }
-
-    /// 桌面端备份（v5）只带 `result` 字典与 `collections`，字段名与移动端不同。
-    /// 这里做一次宽松解析：认不出的条目直接跳过，不整体失败。
-    static func importDesktopPayload(_ data: Data, into store: LibraryStore) throws -> Int {
-        guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let rawItems = JSONValue.array(root["items"]) else {
-            throw LibraryError.backupInvalid("缺少 items 数组")
-        }
-        var imported = 0
-        var folderNames: Set<String> = []
-        for raw in rawItems {
-            guard let dict = JSONValue.object(raw) else { continue }
-            let result = JSONValue.object(dict["result"]) ?? dict
-            guard let platformRaw = JSONValue.string(result["platform"]),
-                  let platform = Platform(rawValue: platformRaw),
-                  let contentID = JSONValue.string(result["content_id"]) else { continue }
-            let typeRaw = JSONValue.string(result["content_type"]) ?? "video"
-            let contentType = ContentType(rawValue: typeRaw) ?? .video
-            let title = TextClean.title(JSONValue.string(result["title"]))
-            guard !title.isEmpty else { continue }
-            let item = SearchItem(
-                platform: platform,
-                contentID: contentID,
-                contentType: contentType,
-                title: title,
-                snippet: TextClean.snippet(JSONValue.string(result["snippet"])),
-                author: JSONValue.string(result["author"]),
-                url: JSONValue.string(result["url"]) ?? "",
-                coverURL: JSONValue.string(result["cover_url"]),
-                publishedAt: JSONValue.date(result["published_at"]),
-                durationSeconds: JSONValue.int(result["duration_seconds"]),
-                metrics: JSONValue.object(result["metrics"])?.compactMapValues { JSONValue.int($0) } ?? [:],
-                rank: 0
-            )
-            let note = String((JSONValue.string(dict["note"]) ?? "").prefix(Self.maxNoteLength))
-            let savedFlag = JSONValue.bool(dict["saved"]) ?? true
-            let laterFlag = JSONValue.bool(dict["watch_later"]) ?? false
-            guard savedFlag || laterFlag else { continue }
-            try store.mutate { snapshot in
-                if let index = snapshot.entries.firstIndex(where: { $0.item.dedupKey == item.dedupKey }) {
-                    var existing = snapshot.entries[index]
-                    existing.saved = existing.saved || savedFlag
-                    existing.watchLater = existing.watchLater || laterFlag
-                    if existing.note.isEmpty { existing.note = note }
-                    snapshot.entries[index] = existing
-                } else if snapshot.entries.count < Self.maxEntries * 2 {
-                    snapshot.entries.append(LibraryEntry(
-                        item: item,
-                        savedAt: JSONValue.date(dict["saved_at"]) ?? Date(),
-                        saved: savedFlag,
-                        watchLater: laterFlag,
-                        note: note
-                    ))
-                    imported += 1
-                }
-            }
-            for name in JSONValue.array(dict["collections"])?.compactMap({ JSONValue.string($0) }) ?? [] {
-                let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-                if !trimmed.isEmpty, !LibraryFolder.reservedNames.contains(trimmed) {
-                    folderNames.insert(trimmed)
-                }
-            }
-        }
-        for name in folderNames {
-            _ = try? store.createFolder(name: name)
-        }
-        return imported
+        if let loadError { throw loadError }
+        let backup = try LibraryBackupCodec.decode(data, now: clock())
+        return try mutate { try LibraryBackupCodec.merge(backup, into: &$0) }
     }
 
     // MARK: 内部

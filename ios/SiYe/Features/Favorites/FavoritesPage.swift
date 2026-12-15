@@ -27,6 +27,7 @@ struct FavoritesPage: View {
     @State private var exportDocument: BackupDocument?
     @State private var importError: String?
     @State private var importSummary: String?
+    @State private var backupBusy = false
 
     enum FolderSelection: Hashable, Identifiable {
         case all
@@ -298,22 +299,23 @@ struct FavoritesPage: View {
 
     private var backupSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            SectionHeader(title: "备份", subtitle: "导出的 JSON 包含收藏、归属与备注，不包含登录资料")
+            SectionHeader(title: "备份", subtitle: "可与桌面版互导，包含收藏、稍后再看和备注。")
             Card {
                 VStack(spacing: 10) {
                     HStack(spacing: 10) {
-                        SecondaryButton(title: "导出全部收藏", systemImage: "square.and.arrow.up") {
-                            do {
-                                let data = try model.library.exportBackup()
-                                exportDocument = BackupDocument(data: data)
-                                showExport = true
-                            } catch {
-                                model.toast = ToastMessage(text: "导出失败", kind: .error)
-                            }
+                        SecondaryButton(title: "导出备份", systemImage: "square.and.arrow.up") {
+                            prepareExport()
                         }
                         SecondaryButton(title: "导入备份", systemImage: "square.and.arrow.down") {
                             showImport = true
                         }
+                    }
+                    .disabled(backupBusy || model.library.loadError != nil)
+                    if backupBusy { ProgressView("正在处理备份…") }
+                    if let error = model.library.loadError {
+                        Text(error.userMessage)
+                            .font(.footnote)
+                            .foregroundStyle(theme.danger)
                     }
                     if let importSummary {
                         Text(importSummary)
@@ -374,25 +376,51 @@ struct FavoritesPage: View {
         }
     }
 
+    private func prepareExport() {
+        backupBusy = true
+        importSummary = nil
+        importError = nil
+        let library = model.library
+        Task {
+            defer { backupBusy = false }
+            do {
+                let data = try await Task.detached(priority: .userInitiated) {
+                    try library.exportBackup()
+                }.value
+                exportDocument = BackupDocument(data: data)
+                showExport = true
+            } catch {
+                importError = (error as? LibraryError)?.userMessage ?? "无法生成备份"
+            }
+        }
+    }
+
     private func handleImport(_ result: Result<URL, Error>) {
         importSummary = nil
         importError = nil
-        do {
-            let url = try result.get()
-            let scoped = url.startAccessingSecurityScopedResource()
-            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-            let data = try Data(contentsOf: url)
-            guard data.count <= 16 * 1024 * 1024 else {
-                importError = "备份文件过大（上限 16 MB）"
-                return
+        guard case .success(let url) = result else {
+            if case .failure(let error) = result, (error as? CocoaError)?.code != .userCancelled {
+                importError = "无法打开所选文件"
             }
-            let count = try model.library.importBackup(data)
-            importSummary = "已合并 \(count) 条新收藏，原有内容保持不变。"
-            model.toast = ToastMessage(text: "收藏备份已导入", kind: .success)
-        } catch let error as LibraryError {
-            importError = error.userMessage
-        } catch {
-            importError = "备份文件无法读取"
+            return
+        }
+        backupBusy = true
+        let library = model.library
+        Task {
+            defer { backupBusy = false }
+            do {
+                let count = try await Task.detached(priority: .userInitiated) {
+                    let scoped = url.startAccessingSecurityScopedResource()
+                    defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                    let file = try FileHandle(forReadingFrom: url)
+                    defer { try? file.close() }
+                    let data = try file.read(upToCount: LibraryStore.maxBackupBytes + 1) ?? Data()
+                    return try library.importBackup(data)
+                }.value
+                importSummary = "合并完成，新增 \(count) 条，已保留本机备注。"
+            } catch {
+                importError = (error as? LibraryError)?.userMessage ?? "备份文件无法读取"
+            }
         }
     }
 

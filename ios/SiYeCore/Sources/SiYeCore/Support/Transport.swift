@@ -179,7 +179,7 @@ public enum JSONValue {
             if let parsed = MetricFormatter.parseCount(trimmed) { return parsed.value }
             return nil
         case let double as Double:
-            guard double.isFinite else { return nil }
+            guard double.isFinite, double >= Double(Int.min), double < Double(Int.max) else { return nil }
             return Int(double)
         default:
             return nil
@@ -228,7 +228,7 @@ public enum JSONValue {
     public static func date(_ value: Any?) -> Date? {
         guard let raw = double(value), raw > 0 else { return nil }
         let seconds = raw > 1_000_000_000_000 ? raw / 1000 : raw
-        guard seconds > 946_684_800 else { return nil } // 2000 年之前视为无效
+        guard seconds.isFinite, seconds > 946_684_800, seconds < 253_402_300_800 else { return nil }
         return Date(timeIntervalSince1970: seconds)
     }
 

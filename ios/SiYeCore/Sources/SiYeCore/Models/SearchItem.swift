@@ -209,7 +209,7 @@ public struct MetricValue: Sendable, Equatable {
 public enum MetricFormatter {
     public static func compact(_ value: Int) -> String {
         let negative = value < 0
-        let magnitude = abs(value)
+        let magnitude = value.magnitude
         let prefix = negative ? "-" : ""
         switch magnitude {
         case 0..<10_000:

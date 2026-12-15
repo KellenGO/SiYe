@@ -220,7 +220,7 @@ final class LibraryStoreTests: XCTestCase {
     }
 
     private func sample(_ id: String = "1") -> SearchItem {
-        makeItem(.bilibili, id: id, title: "内容 \(id)", metrics: ["like_count": 10])
+        makeItem(.bilibili, id: id, title: "内容 \(id)", url: "https://www.bilibili.com/video/\(id)", metrics: ["like_count": 10])
     }
 
     func testToggleFavoriteAddsAndRemovesCompletely() throws {
