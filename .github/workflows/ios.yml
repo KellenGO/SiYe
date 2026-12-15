@@ -1,23 +1,6 @@
 name: iOS Client
 
-# 四野 iOS 客户端的构建与测试。
-#
-# 为什么必须放在 CI 上：开发机是 Windows，没有 Xcode，SwiftUI / UIKit 层
-# 无法本地编译。`SiYeCore` 是纯 Swift，可以在 Windows / Linux 的 SwiftPM 上
-# 跑测试；但 App 层与最终的 IPA 只能在 macOS + Xcode 上验证。
-#
-# 两层职责刻意分开：
-# - `core-tests` 跑在 Ubuntu 上（只为 Swift 装工具链），不占 macOS 运行器；
-# - `build-and-package` 跑在 `xcode-27` 上（Xcode 27.1 + iOS 27.0 SDK），
-#   做模拟器单元测试、真机架构编译并打包未签名 IPA。
-#
-# 产物：
-#   - `SiYe-iOS-unsigned.ipa`：未签名 IPA，供使用者自行用 AltStore / Sideloadly
-#     等工具重签安装。
-#   - `SiYe-iOS-simulator.app.zip`：模拟器构建，便于在 Mac 上直接试。
-#
-# 不在此工作流里做代码签名：仓库没有也不应该持有开发者的证书与描述文件。
-
+# 只构建未签名产物，CI 不需要开发者证书或描述文件。
 on:
   push:
     branches: [master]
@@ -30,6 +13,13 @@ on:
       - "ios/**"
       - ".github/workflows/ios.yml"
   workflow_dispatch:
+    inputs:
+      mode:
+        description: Run the complete suite or a focused verification
+        required: true
+        type: choice
+        default: all
+        options: [all, build, ui]
 
 permissions:
   contents: read
@@ -53,6 +43,9 @@ jobs:
         with:
           swift-version: "6.1"
 
+      - name: Validate project and parse Swift
+        run: python3 ios/scripts/validate_project.py
+
       - name: Run SiYeCore tests
         working-directory: ios/SiYeCore
         run: |
@@ -70,160 +63,70 @@ jobs:
 
   build-and-package:
     name: Build app and package IPA
+    if: github.event_name != 'workflow_dispatch' || inputs.mode != 'ui'
     runs-on: xcode-27
+    timeout-minutes: 40
     needs: core-tests
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Show toolchain
-        run: |
-          xcodebuild -version
-          xcrun --sdk iphoneos --show-sdk-version
-          xcrun simctl list devices available | grep -E "iPhone" | head -5
-
-      - name: Run unit tests on simulator
-        run: |
-          set -o pipefail
-          # 只做单元测试，不依赖任何真实平台账号与网络。
-          # 设备名随运行器镜像变化，用 `-only-testing` 与通用 destination 兜底。
-          xcodebuild test \
-            -project ios/SiYe.xcodeproj \
-            -scheme SiYe \
-            -destination 'platform=iOS Simulator,name=iPhone 18 Pro' \
-            -only-testing:SiYeTests \
-            -skip-testing:SiYeUITests \
-            CODE_SIGNING_ALLOWED=NO \
-            | tee /tmp/xcode-test.log
-
-      - name: Build for device (unsigned)
-        run: |
-          set -o pipefail
-          xcodebuild build \
-            -project ios/SiYe.xcodeproj \
-            -scheme SiYe \
-            -configuration Release \
-            -sdk iphoneos \
-            -destination 'generic/platform=iOS' \
-            -derivedDataPath ios/build/DerivedData \
-            CODE_SIGNING_ALLOWED=NO \
-            CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGN_IDENTITY="" \
-            | tee /tmp/xcode-build.log
-
-      - name: Package unsigned IPA
-        run: |
-          set -euo pipefail
-          APP="ios/build/DerivedData/Build/Products/Release-iphoneos/SiYe.app"
-          test -d "$APP"
-          mkdir -p ios/build/ipa/Payload
-          cp -R "$APP" ios/build/ipa/Payload/
-          (cd ios/build/ipa && /usr/bin/zip -qry ../SiYe-iOS-unsigned.ipa Payload)
-          # 包体自检：必须包含主二进制与 Info.plist，且架构含 arm64。
-          unzip -l ios/build/SiYe-iOS-unsigned.ipa | head -20
-          lipo -info "$APP/SiYe" | tee ios/build/lipo.txt
-          grep -q arm64 ios/build/lipo.txt
-
-      - name: Build for simulator
-        run: |
-          set -o pipefail
-          xcodebuild build \
-            -project ios/SiYe.xcodeproj \
-            -scheme SiYe \
-            -configuration Debug \
-            -sdk iphonesimulator \
-            -destination 'generic/platform=iOS Simulator' \
-            -derivedDataPath ios/build/SimulatorDerivedData \
-            CODE_SIGNING_ALLOWED=NO \
-            | tee /tmp/xcode-sim.log
-          (cd ios/build/SimulatorDerivedData/Build/Products/Debug-iphonesimulator \
-            && /usr/bin/zip -qry ../../../../SiYe-iOS-simulator.app.zip SiYe.app)
-
-      - name: Upload artifacts
+      - uses: actions/checkout@v4
+      - name: Run application tests and build simulator app
+        run: bash ios/scripts/ios.sh test
+      - name: Build and validate unsigned IPA
+        run: bash ios/scripts/ios.sh package
+      - name: Upload verified packages
         uses: actions/upload-artifact@v4
         with:
           name: siye-ios
           path: |
             ios/build/SiYe-iOS-unsigned.ipa
+            ios/build/SiYe-iOS-unsigned.ipa.sha256
             ios/build/SiYe-iOS-simulator.app.zip
             ios/build/lipo.txt
           if-no-files-found: error
           retention-days: 14
-
-      - name: Upload logs on failure
+      - name: Save failure logs
         if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: siye-ios-logs
-          path: |
-            /tmp/xcode-test.log
-            /tmp/xcode-build.log
-            /tmp/xcode-sim.log
+          path: ios/build/*.log
           if-no-files-found: ignore
 
   ui-smoke:
     name: UI smoke + screenshots
-    # 只允许手动触发：UI 测试要起模拟器、比单元测试慢很多，而且它只是版式巡检，
-    # 不应当在每次 ios/** 推送时都跑。
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && inputs.mode != 'build'
     runs-on: xcode-27
+    timeout-minutes: 40
     needs: core-tests
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Pick an available iPhone simulator
-        id: device
-        run: |
-          set -euo pipefail
-          # 运行器镜像的设备名会变（iPhone 17 / 18 / Air …），这里动态挑第一个可用的。
-          NAME=$(xcrun simctl list devices available | sed -n 's/^ *\(iPhone[^(]*\) (.*/\1/p' | head -1 | sed 's/[[:space:]]*$//')
-          test -n "$NAME"
-          echo "name=$NAME" >> "$GITHUB_OUTPUT"
-          echo "using simulator: $NAME"
-
-      - name: Run UI smoke tests and collect screenshots
-        run: |
-          set -o pipefail
-          xcodebuild test \
-            -project ios/SiYe.xcodeproj \
-            -scheme SiYe \
-            -destination "platform=iOS Simulator,name=${{ steps.device.outputs.name }}" \
-            -only-testing:SiYeUITests \
-            -resultBundlePath ios/build/SiYeUISmoke.xcresult \
-            CODE_SIGNING_ALLOWED=NO \
-            | tee /tmp/xcode-ui.log
-
-      - name: Extract screenshots from the result bundle
+      - uses: actions/checkout@v4
+      - name: Exercise the app on an iPhone simulator
+        run: bash ios/scripts/ios.sh ui
+      - name: Export UI test attachments
         if: always()
         run: |
-          set -u
+          set -euo pipefail
           mkdir -p ios/build/screenshots
-          if [ -d ios/build/SiYeUISmoke.xcresult ]; then
-            # Xcode 16+ 的 xcresulttool 用 export attachments；老版本没有这个子命令时
-            # 兜底用 legacy 格式。两条都失败也不影响其它步骤。
-            xcrun xcresulttool export attachments \
-              --path ios/build/SiYeUISmoke.xcresult \
-              --output-path ios/build/screenshots 2>&1 \
-              || xcrun xcresulttool export --type directory --path ios/build/SiYeUISmoke.xcresult \
-                   --output-path ios/build/screenshots 2>&1 \
-              || echo "screenshot export not available in this Xcode"
-          fi
-          find ios/build/screenshots -type f | head -40
-
+          for bundle in ios/build/ui-results.*/*.xcresult; do
+            [[ -d "$bundle" ]] || continue
+            target="ios/build/screenshots/$(basename "$bundle" .xcresult)"
+            mkdir -p "$target"
+            xcrun xcresulttool export attachments --path "$bundle" --output-path "$target"
+          done
       - name: Upload screenshots
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: siye-ios-screenshots
           path: ios/build/screenshots
-          if-no-files-found: warn
+          if-no-files-found: error
           retention-days: 14
-
-      - name: Upload UI test log
+      - name: Save UI test log
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: siye-ios-ui-log
-          path: /tmp/xcode-ui.log
+          path: |
+            ios/build/ui-*.log
+            ios/build/boot.png
           if-no-files-found: ignore
