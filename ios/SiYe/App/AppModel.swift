@@ -194,9 +194,8 @@ final class AppModel: ObservableObject {
             : "这条内容的备注和收藏夹归属也会移除。"
     }
 
-    @discardableResult
-    func updateNote(_ item: SearchItem, note: String) -> Bool {
-        changeLibrary("备注已保存") { try library.updateNote(item, note: note) }
+    func recordVisit(_ item: SearchItem) {
+        changeLibrary { try library.recordVisit(item) }
     }
 
     // MARK: 阅读
@@ -204,7 +203,7 @@ final class AppModel: ObservableObject {
     func openReading(_ item: SearchItem, fromSnapshot: Bool = true) {
         activeReading = ReadingTarget(item: item)
         if fromSnapshot {
-            try? library.recordVisit(item)
+            recordVisit(item)
         }
     }
 

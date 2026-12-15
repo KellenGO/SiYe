@@ -112,7 +112,7 @@ public struct SearchItem: Identifiable, Codable, Sendable, Hashable {
     /// B站视频进入阅读页只会得到「不支持」，所以直接走详情。
     public var supportsInAppReading: Bool {
         if contentType.supportsInAppReading { return true }
-        return contentType == .video && (platform == .douyin || (platform == .zhihu && contentID.hasPrefix("zvideo:")))
+        return contentType == .video && platform == .douyin
     }
 
     public static func makeDedupKey(platform: Platform, contentID: String) -> String {

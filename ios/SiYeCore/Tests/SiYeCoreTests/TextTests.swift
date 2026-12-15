@@ -165,6 +165,8 @@ final class TextTests: XCTestCase {
         XCTAssertTrue(douyinVideo.supportsInAppReading)
         let bilibiliVideo = SearchItem(platform: .bilibili, contentID: "BV1", contentType: .video, title: "t")
         XCTAssertFalse(bilibiliVideo.supportsInAppReading)
+        let zhihuVideo = SearchItem(platform: .zhihu, contentID: "zvideo:42", contentType: .video, title: "视频")
+        XCTAssertFalse(zhihuVideo.supportsInAppReading)
     }
 
     func testFailureKindUncheckPolicy() {
