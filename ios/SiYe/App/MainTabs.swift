@@ -56,10 +56,6 @@ struct MainTabs: View {
         .onChange(of: model.searchSnapshot.keyword) { _, keyword in
             if keyword.isEmpty { showsResults = false }
         }
-        .onReceive(NotificationCenter.default.publisher(for: .siyeSwitchToSearch)) { _ in
-            tab = .search
-            showsResults = false
-        }
     }
 
     private var searchTab: some View {

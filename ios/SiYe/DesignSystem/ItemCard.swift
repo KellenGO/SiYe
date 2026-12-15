@@ -138,3 +138,27 @@ struct ItemCard: View {
             }
     }
 }
+
+struct LibraryRoute {
+    var detail: SearchItem?
+    var reading: ReadingTarget?
+
+    mutating func open(_ item: SearchItem) {
+        if item.supportsInAppReading { reading = ReadingTarget(item: item) }
+        else { detail = item }
+    }
+}
+
+extension View {
+    func libraryDestinations(_ route: Binding<LibraryRoute>) -> some View {
+        navigationDestination(item: route.reading) { target in
+            ReadingView(target: target)
+        }
+        .sheet(item: route.detail) { item in
+            ItemDetailSheet(item: item, onOpenReading: {
+                route.wrappedValue.detail = nil
+                route.wrappedValue.reading = ReadingTarget(item: item)
+            })
+        }
+    }
+}
