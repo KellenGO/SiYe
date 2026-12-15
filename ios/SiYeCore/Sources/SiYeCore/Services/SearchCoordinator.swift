@@ -181,6 +181,20 @@ public final class SearchCoordinator: Sendable {
         if changed { publish() }
     }
 
+    /// 退出账号时连同已完成的结果一起清理，旧请求随后返回也无法重新发布。
+    public func reset() {
+        let pending = state.update { run -> [Pending] in
+            let tasks = Array(run.pending.values)
+            run.pending.removeAll()
+            run.snapshot = SearchSnapshot(keyword: "", platforms: [], states: [:], results: [], groups: [],
+                                          sortMode: run.snapshot.sortMode, isRunning: false, startedAt: clock(),
+                                          revision: run.snapshot.revision + 1)
+            return tasks
+        }
+        for request in pending { request.task.cancel() }
+        publish()
+    }
+
     public func cancel() {
         let pending = state.update { run -> [Pending] in
             guard !run.pending.isEmpty else { return [] }

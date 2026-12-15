@@ -25,6 +25,8 @@ final class AppModel: ObservableObject {
     @Published private(set) var trendingResults: [Platform: TrendingResult] = [:]
     @Published private(set) var trendingLoading = false
     @Published private(set) var sessionStatuses: [Platform: SessionStore.SessionStatus] = [:]
+    @Published private(set) var isClearingSessions = false
+    @Published private(set) var sessionChecks: [Platform: UUID] = [:]
     @Published var toast: ToastMessage?
     /// 当前阅读的内容（从搜索结果 / 收藏 / 历史进入）。
     @Published var activeReading: ReadingTarget?
@@ -99,6 +101,7 @@ final class AppModel: ObservableObject {
     // MARK: 搜索
 
     func search(keyword: String) {
+        guard preferences.licenseAccepted, !isClearingSessions else { return }
         let trimmed = keyword.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
             toast = ToastMessage(text: "先输入要搜的关键词", kind: .info)
@@ -239,7 +242,7 @@ final class AppModel: ObservableObject {
 
     /// 进入 App 时取一次全部平台热词。
     func loadTrendingIfNeeded() async {
-        guard !trendingLoadedOnce else { return }
+        guard preferences.licenseAccepted, !trendingLoadedOnce else { return }
         trendingLoadedOnce = true
         await loadTrending(refresh: false)
     }
@@ -250,6 +253,7 @@ final class AppModel: ObservableObject {
     }
 
     private func loadTrending(refresh: Bool) async {
+        guard preferences.licenseAccepted, !trendingLoading else { return }
         trendingLoading = true
         let results = await trending.loadAll(refresh: refresh)
         trendingResults = results
@@ -259,8 +263,19 @@ final class AppModel: ObservableObject {
     // MARK: 账号
 
     /// 探测一个平台的登录态（进入账号页、或网页登录完成后调用）。
-    func refreshSessionStatus(for platform: Platform) async {
+    func refreshSessionStatus(for platform: Platform, afterLogin: Bool = false) async {
+        guard preferences.licenseAccepted, !isClearingSessions else { return }
+        if afterLogin {
+            reading.clearCache()
+            SessionStore.shared.setStatus(.unknown, for: platform)
+            sessionStatuses[platform] = .unknown
+        } else if sessionChecks[platform] != nil { return }
+        let request = UUID()
+        sessionChecks[platform] = request
         let result = await webBridge.probeSession(platform: platform)
+        guard sessionChecks[platform] == request else { return }
+        sessionChecks[platform] = nil
+        guard !Task.isCancelled, !isClearingSessions else { return }
         let status: SessionStore.SessionStatus
         switch result {
         case .authenticated: status = .signedIn
@@ -268,23 +283,25 @@ final class AppModel: ObservableObject {
         case .unknown: status = .unknown
         }
         SessionStore.shared.setStatus(status, for: platform)
-        sessionStatuses = SessionStore.shared.allStatuses()
-        if status == .signedIn {
-            // 账号变化后，之前缓存的正文可能来自旧会话，清掉。
-            reading.clearCache()
-        }
-    }
-
-    func refreshAllSessions() async {
-        for platform in Platform.allCases {
-            await refreshSessionStatus(for: platform)
+        sessionStatuses[platform] = status
+        if afterLogin, status == .signedIn, let failure = searchSnapshot.states[platform]?.failure,
+           failure.kind == .loginRequired || failure.kind == .challenge {
+            coordinator.refreshPlatform(platform)
         }
     }
 
     func signOutAll() async {
-        await SessionStore.shared.clearWebData()
+        guard !isClearingSessions else { return }
+        isClearingSessions = true
+        sessionChecks.removeAll()
+        sessionStatuses.removeAll()
+        coordinator.reset()
+        searchSnapshot = coordinator.snapshot()
+        activeReading = nil
+        webBridge.cancelAll()
         reading.clearCache()
-        sessionStatuses = [:]
+        await SessionStore.shared.clearWebData()
+        isClearingSessions = false
         toast = ToastMessage(text: "已清除本机网页登录数据", kind: .info)
     }
 }

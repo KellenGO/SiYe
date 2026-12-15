@@ -77,6 +77,29 @@ final class SearchCoordinatorTests: XCTestCase {
         return coordinator.snapshot()
     }
 
+    func testResetClearsFinishedAndInFlightResultsAndKeepsObservers() async {
+        let coordinator = SearchCoordinator(transport: makeTransport(), cookies: { _ in "" })
+        let seen = Locked<UInt64>(0)
+        coordinator.observe { value in seen.swap(value.revision) }
+        coordinator.search(keyword: "首次", platforms: [.bilibili])
+        let first = await waitForTerminal(coordinator)
+        XCTAssertFalse(first.results.isEmpty)
+        coordinator.reset()
+        XCTAssertGreaterThan(coordinator.snapshot().revision, first.revision)
+        XCTAssertTrue(coordinator.snapshot().groups.isEmpty)
+        coordinator.search(keyword: "第二次", platforms: [.bilibili])
+        coordinator.reset()
+        let empty = coordinator.snapshot()
+        XCTAssertEqual(empty.keyword, "")
+        XCTAssertTrue(empty.states.isEmpty)
+        XCTAssertTrue(empty.results.isEmpty)
+        XCTAssertTrue(empty.platformsForNextPage.isEmpty)
+        XCTAssertFalse(empty.isRunning)
+        try? await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(coordinator.snapshot(), empty)
+        XCTAssertEqual(seen.get(), empty.revision)
+    }
+
     func testSearchStreamsAndTerminatesWithGroups() async {
         let coordinator = SearchCoordinator(
             transport: makeTransport(),

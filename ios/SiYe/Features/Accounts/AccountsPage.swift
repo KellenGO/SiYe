@@ -15,7 +15,6 @@ struct AccountsPage: View {
     @Binding var focusPlatform: Platform?
 
     @State private var browserPlatform: Platform?
-    @State private var refreshing: Platform?
     @State private var confirmSignOut = false
 
     var body: some View {
@@ -36,7 +35,7 @@ struct AccountsPage: View {
             .navigationBarHidden(true)
             .sheet(item: $browserPlatform) { platform in
                 OfficialLoginSheet(platform: platform) {
-                    Task { await model.refreshSessionStatus(for: platform) }
+                    Task { await model.refreshSessionStatus(for: platform, afterLogin: true) }
                 }
                 .environmentObject(model)
                 .environment(\.theme, theme)
@@ -49,8 +48,7 @@ struct AccountsPage: View {
             } message: {
                 Text("会清除四个平台在本机的网页登录状态；收藏、历史与设置不受影响。清除后需要重新登录。")
             }
-            .task {
-                await model.refreshAllSessions()
+            .onAppear {
                 if let focusPlatform {
                     browserPlatform = focusPlatform
                     self.focusPlatform = nil
@@ -111,7 +109,7 @@ struct AccountsPage: View {
                             .lineLimit(2)
                     }
                     Spacer()
-                    if refreshing == platform {
+                    if model.sessionChecks[platform] != nil {
                         ProgressView().scaleEffect(0.7)
                     }
                 }
@@ -121,12 +119,9 @@ struct AccountsPage: View {
                         browserPlatform = platform
                     }
                     SecondaryButton(title: "刷新状态", systemImage: "arrow.clockwise") {
-                        Task {
-                            refreshing = platform
-                            await model.refreshSessionStatus(for: platform)
-                            refreshing = nil
-                        }
+                        Task { await model.refreshSessionStatus(for: platform) }
                     }
+                    .disabled(model.sessionChecks[platform] != nil)
                 }
 
                 HStack(spacing: 8) {
@@ -235,6 +230,7 @@ struct OfficialLoginSheet: View {
                 )
             }
             .background(theme.background)
+            .onDisappear(perform: onFinish)
             .navigationTitle("\(platform.displayName) · 官方页面")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -244,7 +240,6 @@ struct OfficialLoginSheet: View {
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("我已完成登录") {
-                        onFinish()
                         dismiss()
                     }
                     .fontWeight(.semibold)
@@ -256,7 +251,7 @@ struct OfficialLoginSheet: View {
                     Image(systemName: "info.circle")
                         .font(.system(size: 12))
                         .foregroundStyle(theme.textTertiary)
-                    Text("在这里完成登录或验证后，点右上角「我已完成登录」，再回账号页刷新状态。")
+                    Text("关闭页面后，四野会自动检查本机登录状态。")
                         .font(.system(size: 11.5))
                         .foregroundStyle(theme.textTertiary)
                 }

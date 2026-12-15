@@ -12,7 +12,6 @@ import SiYeCore
 @main
 struct SiYeApp: App {
     @StateObject private var model = AppModel()
-    @Environment(\.scenePhase) private var scenePhase
 
     init() {
         // 未选中的标签图标默认是纯黑（很重），改成系统次要文字色；选中色由
@@ -26,30 +25,10 @@ struct SiYeApp: App {
             RootView()
                 .environmentObject(model)
                 .environmentObject(model.preferences)
-                .tint(model.preferences.palette(systemIsDark: true).brand)
-                .preferredColorScheme(preferredScheme)
-                .task {
-                    await model.loadTrendingIfNeeded()
-                }
-        }
-        .onChange(of: scenePhase) { _, phase in
-            // 回到前台时刷新登录状态：用户可能刚在别的 App 里登录了平台。
-            if phase == .active {
-                Task { await model.refreshAllSessions() }
-            }
-        }
-    }
-
-    private var preferredScheme: ColorScheme? {
-        switch model.preferences.themeMode {
-        case .light: .light
-        case .dark: .dark
-        case .system: nil
         }
     }
 }
 
-/// 应用根视图：负责深浅色、主题色注入与首次使用须知。
 struct RootView: View {
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var preferences: AppPreferences
@@ -64,6 +43,8 @@ struct RootView: View {
             palette.background.ignoresSafeArea()
             if preferences.licenseAccepted {
                 MainTabs()
+                    .disabled(model.isClearingSessions)
+                    .task { await model.loadTrendingIfNeeded() }
                     .transition(.opacity)
             } else {
                 LicenseGateView { accepted in
@@ -74,18 +55,22 @@ struct RootView: View {
                 .transition(.opacity)
             }
         }
-        .environment(\.theme, palette)
+        .tint(palette.brand)
         .preferredColorScheme(preferredScheme)
         .animation(.easeInOut(duration: 0.2), value: preferences.licenseAccepted)
         .overlay(alignment: .bottom) {
             if let toast = model.toast {
                 ToastView(toast: toast)
-                    .padding(.bottom, 12)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .allowsHitTesting(false)
+                    .padding(.bottom, 76)
+                    .onAppear {
+                        UIAccessibility.post(notification: .announcement, argument: toast.text)
+                    }
+                    .transition(.opacity)
                     .task(id: toast.id) {
                         // 4 秒后自动消失；每条 toast 独立计时。
                         try? await Task.sleep(nanoseconds: 4_000_000_000)
-                        if model.toast?.id == toast.id {
+                        if !Task.isCancelled, model.toast?.id == toast.id {
                             withAnimation(.easeOut(duration: 0.2)) {
                                 model.toast = nil
                             }
@@ -94,6 +79,7 @@ struct RootView: View {
             }
         }
         .animation(.easeInOut(duration: 0.2), value: model.toast?.id)
+        .environment(\.theme, palette)
     }
 
     private var preferredScheme: ColorScheme? {
