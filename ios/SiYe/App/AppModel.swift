@@ -34,9 +34,6 @@ final class AppModel: ObservableObject {
     private var searchObserver: UUID?
     private var libraryObserver: UUID?
     private var trendingLoadedOnce = false
-    /// 已经提示过「自动取消勾选」的关键词 + 平台组合，避免同一次终态被重复观察时
-    /// 反复弹 toast（协调器每次终态变化都会回调）。
-    private var uncheckNotified = Set<String>()
 
     init(
         preferences: AppPreferences? = nil,
@@ -60,7 +57,8 @@ final class AppModel: ObservableObject {
             transport: transport,
             cookies: cookies,
             webBridge: bridge,
-            limitPerPlatform: preferences.limitPerPlatform
+            limitPerPlatform: preferences.limitPerPlatform,
+            sortMode: preferences.sortMode
         )
         self.reading = ReadingService(
             transport: transport,
@@ -75,8 +73,8 @@ final class AppModel: ObservableObject {
 
         self.searchObserver = coordinator.observe { [weak self] snapshot in
             Task { @MainActor [weak self] in
-                self?.searchSnapshot = snapshot
-                self?.handle(snapshot: snapshot)
+                guard let self, snapshot.revision > self.searchSnapshot.revision else { return }
+                self.searchSnapshot = snapshot
             }
         }
         self.libraryObserver = store.observe { [weak self] snapshot in
@@ -121,36 +119,11 @@ final class AppModel: ObservableObject {
         )
     }
 
-    /// 换一批：往后翻页，新内容叠加在已有结果后面。
-    ///
-    /// B站/知乎支持页码；小红书/抖音的官方网页只有首屏，翻页对它们没有新内容
-    /// （协调器会返回空页）。所以这里只对「还有下一页」的平台翻页；全都没有时
-    /// 明确告诉用户，而不是发一轮注定空手而归的请求。
     func loadMore() {
         let snapshot = searchSnapshot
-        guard !snapshot.keyword.isEmpty, !snapshot.isRunning else { return }
-        let platforms = snapshot.platforms.filter { platform in
-            let state = snapshot.states[platform]
-            let succeeded = (state?.status ?? .empty) == .succeeded
-            let webOnlyFirstPage = platform == .xhs || platform == .douyin
-            return succeeded && !webOnlyFirstPage
-        }
-        guard !platforms.isEmpty else {
-            let webOnly = snapshot.platforms.allSatisfy { $0 == .xhs || $0 == .douyin }
-            toast = ToastMessage(
-                text: webOnly
-                    ? "小红书与抖音的官方网页只提供首屏结果，暂时无法继续翻页"
-                    : "没有可以继续翻页的平台",
-                kind: .info
-            )
-            return
-        }
-        coordinator.search(
-            keyword: snapshot.keyword,
-            platforms: platforms,
-            mode: .append,
-            limitPerPlatform: preferences.limitPerPlatform
-        )
+        let platforms = snapshot.platformsForNextPage
+        guard !snapshot.isRunning, !platforms.isEmpty else { return }
+        coordinator.search(keyword: snapshot.keyword, platforms: platforms, mode: .append)
     }
 
     /// 刷新结果：整组重搜，替换当前视图。
@@ -177,30 +150,6 @@ final class AppModel: ObservableObject {
 
     func cancelSearch() {
         coordinator.cancel()
-    }
-
-    private func handle(snapshot: SearchSnapshot) {
-        // 某个平台失败且属于「重试也不会好」的原因时，自动取消它的勾选，
-        // 并提示一次（与桌面端一致：下次不白搜一遍）。
-        guard !snapshot.isRunning, snapshot.isTerminal else { return }
-        let toUncheck = snapshot.platformsToUncheck
-        for platform in toUncheck {
-            preferences.selectedPlatforms.removeAll { $0 == platform }
-        }
-        if !toUncheck.isEmpty {
-            let signature = snapshot.keyword + "|" + toUncheck.map(\.rawValue).sorted().joined(separator: ",")
-            guard !uncheckNotified.contains(signature) else { return }
-            uncheckNotified.insert(signature)
-            let names = toUncheck.map(\.displayName).joined(separator: "、")
-            let reasons = toUncheck.compactMap { snapshot.states[$0]?.failure?.userMessage }.unique
-            let detail = reasons.isEmpty ? "" : "：\(reasons.joined(separator: "；"))"
-            toast = ToastMessage(
-                text: "\(names) 本轮未搜到，已取消勾选\(detail)",
-                kind: .warning
-            )
-        }
-        // 知乎：把搜索响应里带的正文留给阅读（零额外请求）。当前知乎搜索走
-        // `ZhihuAdapter.search`，正文只在详情接口返回，因此这里只做状态收尾。
     }
 
     // MARK: 收藏 / 稍后再看
@@ -363,11 +312,4 @@ struct ToastMessage: Identifiable, Equatable {
     let id = UUID()
     let text: String
     let kind: Kind
-}
-
-extension Array where Element: Hashable {
-    var unique: [Element] {
-        var seen = Set<Element>()
-        return filter { seen.insert($0).inserted }
-    }
 }

@@ -207,3 +207,132 @@ final class SearchCoordinatorTests: XCTestCase {
         XCTAssertEqual(snapshot.states[.xhs]?.failure?.kind, .unsupported)
     }
 }
+
+private struct TestSearchBridge: WebReadingBridge {
+    var response: @Sendable (Platform, String) async throws -> [SearchItem]
+
+    func search(platform: Platform, keyword: String, page: Int) async throws -> SearchPage {
+        let items = try await response(platform, keyword)
+        return SearchPage(items: items, hasMore: true, page: page)
+    }
+
+    func readDetail(for item: SearchItem) async throws -> ReadingDetail { throw PlatformError(.unsupported) }
+    func probeSession(platform: Platform) async -> SessionProbeResult { .unknown }
+}
+
+extension SearchCoordinatorTests {
+    func testRetryDoesNotStopAnotherPlatformStillSearching() async {
+        let attempts = Locked(0)
+        let (gate, signal) = AsyncStream<Void>.makeStream()
+        defer { signal.finish() }
+        let bridge = TestSearchBridge { platform, keyword in
+            if platform == .douyin {
+                for await _ in gate { break }
+                try Task.checkCancellation()
+            } else if attempts.update({ $0 += 1; return $0 }) == 1 {
+                throw PlatformError(.network)
+            }
+            return [makeItem(platform, title: keyword)]
+        }
+        let coordinator = SearchCoordinator(transport: FakeTransport(), cookies: { _ in "" }, webBridge: bridge)
+        coordinator.search(keyword: "山", platforms: [.xhs, .douyin])
+        for _ in 0..<200 where coordinator.snapshot().states[.xhs]?.status != .failed {
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertTrue(coordinator.snapshot().isRunning)
+        coordinator.refreshPlatform(.xhs)
+        signal.yield()
+        let done = await waitForTerminal(coordinator)
+        XCTAssertEqual(done.succeededCount, 2)
+        XCTAssertEqual(done.results.count, 2)
+        XCTAssertTrue(done.platformsForNextPage.isEmpty, "网页平台不能凭页面的 hasMore 盲目翻页")
+    }
+
+    func testNewSearchRejectsLateResponsesAndDuplicatePlatforms() async {
+        let started = Locked(false)
+        let cancelled = Locked(false)
+        let bridge = TestSearchBridge { platform, keyword in
+            if keyword == "旧" {
+                started.swap(true)
+                do { try await Task.sleep(for: .seconds(10)) }
+                catch { cancelled.swap(true) }
+            }
+            return [makeItem(platform, id: keyword, title: keyword)]
+        }
+        let coordinator = SearchCoordinator(transport: FakeTransport(), cookies: { _ in "" }, webBridge: bridge)
+        coordinator.search(keyword: "旧", platforms: [.xhs])
+        for _ in 0..<200 where !started.get() { try? await Task.sleep(for: .milliseconds(10)) }
+        coordinator.search(keyword: "新", platforms: [.xhs, .xhs, .douyin])
+        let done = await waitForTerminal(coordinator)
+        XCTAssertTrue(cancelled.get())
+        XCTAssertEqual(done.results.map(\.title), ["新", "新"])
+        XCTAssertEqual(done.platforms, [.xhs, .douyin])
+        XCTAssertFalse(done.isRunning)
+    }
+
+    func testNextPageFailurePreservesPreviousItemsThenRetriesSamePage() async throws {
+        let attempts = Locked(0)
+        let transport = FakeTransport()
+        transport.enqueue(pathContains: "www.bilibili.com/", status: 200, text: "")
+        transport.enqueue(pathContains: BilibiliAdapter.navPath, status: 200, body: try Fixtures.data("bilibili_nav.json"))
+        transport.enqueue(pathContains: BilibiliAdapter.searchPath) { url, _ in
+            let attempt = attempts.update { $0 += 1; return $0 }
+            if attempt == 2 { throw TransportError.offline }
+            let page = attempt == 1 ? 1 : 2
+            return HTTPResponse(status: 200, body: Self.jsonData(page), url: url)
+        }
+        let coordinator = SearchCoordinator(transport: transport, cookies: { _ in "" })
+        coordinator.search(keyword: "帐篷", platforms: [.bilibili], limitPerPlatform: 8)
+        let first = await waitForTerminal(coordinator)
+        coordinator.search(keyword: "帐篷", platforms: [.bilibili], mode: .append, limitPerPlatform: 24)
+        let failed = await waitForTerminal(coordinator)
+        XCTAssertEqual(failed.results, first.results)
+        XCTAssertEqual(failed.states[.bilibili]?.resultCount, 2)
+        XCTAssertEqual(failed.states[.bilibili]?.failure?.kind, .network)
+        coordinator.refreshPlatform(.bilibili)
+        let done = await waitForTerminal(coordinator)
+        XCTAssertEqual(done.states[.bilibili]?.items.count, 4)
+        XCTAssertEqual(done.results.map(\.rank), [0, 1, 2, 3])
+        let queries = transport.requests.filter { $0.url.path == BilibiliAdapter.searchPath }.map {
+            URLComponents(url: $0.url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        }
+        XCTAssertEqual(queries.compactMap { $0.first { $0.name == "page" }?.value }, ["1", "2", "2"])
+        XCTAssertEqual(queries.compactMap { $0.first { $0.name == "page_size" }?.value }, ["8", "8", "8"])
+    }
+
+    func testExhaustedPagesHaveNoFurtherRequests() async {
+        let transport = makeTransport()
+        let coordinator = SearchCoordinator(transport: transport, cookies: { _ in "" })
+        for page in 1...5 {
+            coordinator.search(keyword: "测试", platforms: [.bilibili], mode: page == 1 ? .replace : .append)
+            let done = await waitForTerminal(coordinator)
+            XCTAssertEqual(done.states[.bilibili]?.page, page)
+        }
+        let finished = coordinator.snapshot()
+        coordinator.search(keyword: "测试", platforms: [.bilibili], mode: .append)
+        XCTAssertEqual(finished, coordinator.snapshot())
+        XCTAssertTrue(finished.platformsForNextPage.isEmpty)
+        XCTAssertEqual(transport.requests.filter { $0.url.path == BilibiliAdapter.searchPath }.count, 5)
+    }
+
+    func testMergedSourcesAndUserSortSurviveRefreshAndResorting() async {
+        let bridge = TestSearchBridge { platform, _ in
+            let item = makeItem(platform, title: "同一个完整标题", author: "同一人")
+            return [item, item]
+        }
+        let coordinator = SearchCoordinator(transport: FakeTransport(), cookies: { _ in "" },
+                                            webBridge: bridge, sortMode: .latest)
+        coordinator.search(keyword: "同一个", platforms: [.xhs, .douyin])
+        let first = await waitForTerminal(coordinator)
+        XCTAssertEqual(first.sortMode, .latest)
+        XCTAssertEqual(first.groups.count, 1)
+        XCTAssertEqual(first.results.count, 2)
+        coordinator.setSortMode(.engagement)
+        XCTAssertEqual(coordinator.snapshot().results.count, 2)
+        coordinator.refreshPlatform(.xhs)
+        let done = await waitForTerminal(coordinator)
+        XCTAssertEqual(done.groups.first?.sources.count, 2)
+        XCTAssertEqual(done.sortMode, .engagement)
+        XCTAssertGreaterThan(done.revision, first.revision)
+    }
+}

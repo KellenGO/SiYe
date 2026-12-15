@@ -71,6 +71,9 @@ struct SearchResultsPage: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 12) {
                     platformStatusRow
+                    if !snapshot.failedPlatforms.isEmpty && (!snapshot.results.isEmpty || snapshot.isRunning) {
+                        failureState(snapshot.failedPlatforms)
+                    }
                     if !snapshot.isTerminal || !snapshot.results.isEmpty {
                         controls
                     }
@@ -81,7 +84,7 @@ struct SearchResultsPage: View {
                     } else {
                         resultList
                     }
-                    if snapshot.isTerminal && !snapshot.results.isEmpty {
+                    if snapshot.isTerminal && (!snapshot.results.isEmpty || !snapshot.platformsForNextPage.isEmpty) {
                         footerActions
                     }
                 }
@@ -203,7 +206,15 @@ struct SearchResultsPage: View {
         let state = snapshot.states[platform] ?? PlatformSearchState(platform: platform)
         let isFiltering = activePlatformFilter == platform
         return Button {
-            activePlatformFilter = isFiltering ? nil : platform
+            if state.status == .failed && state.items.isEmpty {
+                if state.failure?.kind == .loginRequired || state.failure?.kind == .challenge {
+                    openAccounts(platform)
+                } else {
+                    model.refreshPlatform(platform)
+                }
+            } else {
+                activePlatformFilter = isFiltering ? nil : platform
+            }
         } label: {
             HStack(spacing: 6) {
                 statusIcon(state)
@@ -214,7 +225,8 @@ struct SearchResultsPage: View {
                     .font(.system(size: 11.5, weight: .medium))
                     .foregroundStyle(theme.textTertiary)
                 if state.status == .failed {
-                    Image(systemName: "arrow.clockwise")
+                    Image(systemName: state.failure?.kind == .loginRequired || state.failure?.kind == .challenge
+                          ? "person.crop.circle" : "arrow.clockwise")
                         .font(.system(size: 10, weight: .bold))
                         .foregroundStyle(theme.brand)
                 }
@@ -267,7 +279,7 @@ struct SearchResultsPage: View {
         case .running: "搜索中"
         case .succeeded: "\(state.resultCount) 条"
         case .empty: "无结果"
-        case .failed: "失败"
+        case .failed: state.failure?.kind == .cancelled ? "已停止" : (state.items.isEmpty ? "未完成" : "保留 \(state.items.count) 条")
         }
     }
 
@@ -434,37 +446,45 @@ struct SearchResultsPage: View {
     }
 
     private func failureState(_ failed: [Platform]) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 8) {
             ForEach(failed, id: \.self) { platform in
-                let state = snapshot.states[platform]
-                Card {
-                    VStack(alignment: .leading, spacing: 8) {
-                        HStack(spacing: 8) {
-                            PlatformGlyph(platform: platform, size: 24)
-                            Text(platform.displayName)
-                                .font(.system(size: 15, weight: .semibold))
-                                .foregroundStyle(theme.textPrimary)
-                            Spacer()
-                            if state?.status == .failed {
-                                FailureTag(failure: state?.failure)
-                            }
-                        }
-                        Text(state?.failure?.userMessage ?? "这个平台本轮没有返回结果")
-                            .font(.system(size: 13.5))
+                let failure = snapshot.states[platform]?.failure
+                let login = failure?.kind == .loginRequired || failure?.kind == .challenge
+                HStack(spacing: 10) {
+                    PlatformGlyph(platform: platform, size: 24)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(platform.displayName)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(theme.textPrimary)
+                        Text(failure?.userMessage ?? "未返回结果")
+                            .font(.footnote)
                             .foregroundStyle(theme.textSecondary)
                             .fixedSize(horizontal: false, vertical: true)
-                        HStack(spacing: 8) {
-                            if state?.failure?.kind == .loginRequired {
-                                SecondaryButton(title: "去登录", systemImage: "person.crop.circle") {
-                                    openAccounts(platform)
-                                }
-                            }
-                            SecondaryButton(title: "重试", systemImage: "arrow.clockwise") {
-                                model.refreshPlatform(platform)
-                            }
-                        }
                     }
+                    Spacer(minLength: 0)
+                    if login {
+                        Button(failure?.kind == .challenge ? "去验证" : "去登录") {
+                            openAccounts(platform)
+                        }
+                        .font(.subheadline.weight(.semibold))
+                        .fixedSize()
+                        .frame(minHeight: 44)
+                    }
+                    Button {
+                        model.refreshPlatform(platform)
+                    } label: {
+                        Image(systemName: "arrow.clockwise")
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .accessibilityLabel("重试\(platform.displayName)")
+                    .accessibilityIdentifier("retry-\(platform.rawValue)")
                 }
+                .buttonStyle(.plain)
+                .foregroundStyle(theme.brand)
+                .padding(.leading, 12)
+                .padding(.vertical, 6)
+                .background(theme.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             }
         }
     }
@@ -544,8 +564,15 @@ struct SearchResultsPage: View {
 
     private var footerActions: some View {
         HStack(spacing: 10) {
-            SecondaryButton(title: "换一批", systemImage: "arrow.forward.circle") {
-                model.loadMore()
+            if !snapshot.platformsForNextPage.isEmpty {
+                SecondaryButton(title: "加载更多", systemImage: "arrow.down.circle") {
+                    model.loadMore()
+                }
+                .accessibilityIdentifier("loadMoreResults")
+            } else if !snapshot.groups.isEmpty {
+                Text("已显示全部可用结果")
+                    .font(.footnote)
+                    .foregroundStyle(theme.textSecondary)
             }
             SecondaryButton(title: "刷新结果", systemImage: "arrow.clockwise") {
                 model.refreshResults()
@@ -569,43 +596,6 @@ struct SearchResultsPage: View {
             pendingRemove = item
         } else {
             model.toggleFavorite(item)
-        }
-    }
-}
-
-/// 失败原因标签。
-struct FailureTag: View {
-    @Environment(\.theme) private var theme
-    let failure: PlatformError?
-
-    var body: some View {
-        let kind = failure?.kind ?? .network
-        Text(label(kind))
-            .font(.system(size: 11, weight: .semibold))
-            .foregroundStyle(color(kind))
-            .padding(.horizontal, 8)
-            .padding(.vertical, 3)
-            .background(color(kind).opacity(0.12), in: Capsule(style: .continuous))
-    }
-
-    private func label(_ kind: FailureKind) -> String {
-        switch kind {
-        case .loginRequired: "需要登录"
-        case .challenge: "需要验证"
-        case .rateLimited: "限流"
-        case .network: "网络"
-        case .signature: "校验失败"
-        case .parse: "解析失败"
-        case .unsupported: "不支持"
-        case .cancelled: "已取消"
-        }
-    }
-
-    private func color(_ kind: FailureKind) -> Color {
-        switch kind {
-        case .loginRequired, .challenge, .rateLimited: theme.warning
-        case .network, .cancelled: theme.textSecondary
-        default: theme.danger
         }
     }
 }
