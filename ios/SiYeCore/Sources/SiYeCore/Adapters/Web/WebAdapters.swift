@@ -475,3 +475,52 @@ public enum OfficialPageURLs {
         }
     }
 }
+
+/// 网页先渲染外壳，再填入数据。nil 表示仍需等待，只有明确的空态才算没有结果。
+public enum OfficialPageResponse {
+    public static func search(
+        _ envelope: WebScriptEnvelope, at url: URL, platform: Platform, keyword: String, page: Int
+    ) throws -> SearchPage? {
+        try validate(envelope, at: url, platform: platform, requiresLogin: envelope.items.isEmpty)
+        guard OfficialPageURLs.matchesSearch(url, platform: platform, keyword: keyword) else { return nil }
+        if let origin = envelope.url {
+            guard let location = URL(string: origin),
+                  OfficialPageURLs.matchesSearch(location, platform: platform, keyword: keyword) else { return nil }
+        }
+        if envelope.items.isEmpty {
+            return envelope.empty ? SearchPage(items: [], hasMore: false, page: page) : nil
+        }
+        let parsed: SearchPage
+        switch platform {
+        case .xhs: parsed = try XHSWebParser.parseResults(envelope, page: page)
+        case .douyin: parsed = try DouyinWebParser.parseResults(envelope, page: page)
+        case .bilibili, .zhihu: throw PlatformError(.unsupported)
+        }
+        return parsed.items.isEmpty ? nil : parsed
+    }
+
+    public static func detail(
+        _ envelope: WebScriptEnvelope, at url: URL, item: SearchItem
+    ) throws -> ReadingDetail? {
+        try validate(envelope, at: url, platform: item.platform, requiresLogin: true)
+        guard JSONValue.bool(envelope.raw["complete"]) == true,
+              url.lastPathComponent.lowercased() == item.contentID.lowercased() else { return nil }
+        switch item.platform {
+        case .xhs: return try XHSWebParser.parseNoteDetail(envelope, item: item)
+        case .douyin: return try DouyinWebParser.parseVideoDetail(envelope, item: item)
+        case .bilibili, .zhihu: throw PlatformError(.unsupported)
+        }
+    }
+
+    private static func validate(
+        _ envelope: WebScriptEnvelope, at url: URL, platform: Platform, requiresLogin: Bool
+    ) throws {
+        guard URLSafety.contentURL(url.absoluteString, platform: platform) != nil else {
+            throw PlatformError(.unsupported, "已离开官方页面")
+        }
+        if envelope.challenge { throw PlatformError(.challenge) }
+        if (requiresLogin && envelope.loginVisible) || OfficialPageURLs.isLoginRedirect(url, platform: platform) {
+            throw PlatformError(.loginRequired, "请在账号页登录\(platform.displayName)")
+        }
+    }
+}

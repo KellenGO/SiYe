@@ -302,6 +302,36 @@ final class WebAdapterTests: XCTestCase {
         XCTAssertFalse(OfficialPageURLs.matchesSearch(foreign, platform: .douyin, keyword: "test"))
     }
 
+    func testRenderedSearchDistinguishesPendingEmptyAndError() throws {
+        let url = try XCTUnwrap(OfficialPageURLs.searchURL(platform: .xhs, keyword: "春日"))
+        func result(_ row: [String: Any]) throws -> SearchPage? {
+            try OfficialPageResponse.search(WebScriptEnvelope(json: row), at: url, platform: .xhs, keyword: "春日", page: 1)
+        }
+        XCTAssertNil(try result([:]))
+        XCTAssertNil(try result(["items": [["id": "loading"]]]))
+        XCTAssertNil(try result(["url": "https://www.xiaohongshu.com/", "empty": true]))
+        XCTAssertEqual(try result(["empty": true])?.hasMore, false)
+        let item = ["id": xhsID, "title": "春游", "url": "https://www.xiaohongshu.com/explore/\(xhsID)"]
+        XCTAssertEqual(try result(["items": [item]])?.items.first?.contentID, xhsID)
+        XCTAssertThrowsError(try result(["challenge": true])) { XCTAssertEqual(($0 as? PlatformError)?.kind, .challenge) }
+        XCTAssertThrowsError(try result(["loginVisible": true, "empty": true])) {
+            XCTAssertEqual(($0 as? PlatformError)?.kind, .loginRequired)
+        }
+    }
+
+    func testDetailWaitsForMatchingPageAndStopsOnLogin() throws {
+        let item = makeItem(.xhs, id: xhsID, title: "原文", type: .note)
+        let url = try XCTUnwrap(URL(string: "https://www.xiaohongshu.com/explore/\(xhsID)"))
+        let finished = WebScriptEnvelope(json: ["id": xhsID, "complete": true, "limited": false, "description": "正文"])
+        XCTAssertNil(try OfficialPageResponse.detail(WebScriptEnvelope(json: [:]), at: url, item: item))
+        XCTAssertNil(try OfficialPageResponse.detail(finished, at: url.deletingLastPathComponent(), item: item))
+        XCTAssertEqual(try OfficialPageResponse.detail(finished, at: url, item: item)?.item.id, item.id)
+        let login = try XCTUnwrap(URL(string: "https://www.xiaohongshu.com/login"))
+        XCTAssertThrowsError(try OfficialPageResponse.detail(finished, at: login, item: item)) {
+            XCTAssertEqual(($0 as? PlatformError)?.kind, .loginRequired)
+        }
+    }
+
     // MARK: 搜索 URL
 
     func testSearchURLsEncodeKeyword() {
