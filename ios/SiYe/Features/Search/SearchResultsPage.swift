@@ -19,7 +19,8 @@ struct SearchResultsPage: View {
     @State private var query = ""
     @FocusState private var searchFocused: Bool
     @State private var filterText = ""
-    @State private var contentFilter: ContentFilter = .all
+    @State private var exclusionText = ""
+    @State private var contentFilter: ResultFilter.Format = .all
     @State private var showFilters = false
     @State private var detailItem: SearchItem?
     @State private var pendingRemove: SearchItem?
@@ -27,45 +28,21 @@ struct SearchResultsPage: View {
     /// 已展开「查看全部来源」的分组。
     @State private var expandedGroups = Set<String>()
 
-    private enum ContentFilter: String, CaseIterable, Identifiable {
-        case all, video, text
-        var id: String { rawValue }
-        var label: String {
-            switch self {
-            case .all: "全部"
-            case .video: "视频"
-            case .text: "图文"
-            }
-        }
-    }
-
     private var snapshot: SearchSnapshot { model.searchSnapshot }
 
-    private var filteredGroups: [ResultGroup] {
-        let keyword = TextClean.normalizeForMatch(filterText.trimmingCharacters(in: .whitespaces))
-        return snapshot.groups.filter { group in
-            if let platform = activePlatformFilter, group.representative.platform != platform {
-                return false
-            }
-            switch contentFilter {
-            case .all: break
-            case .video:
-                if group.representative.contentType != .video { return false }
-            case .text:
-                if group.representative.contentType == .video { return false }
-            }
-            if keyword.isEmpty { return true }
-            let haystack = TextClean.normalizeForMatch(
-                [group.representative.title, group.representative.snippet,
-                 group.representative.author ?? "", group.representative.parentQuestionTitle ?? ""]
-                    .joined(separator: " ")
-            )
-            // 空格分隔的多个词都命中才算匹配。
-            return keyword.split(separator: " ").allSatisfy { haystack.contains($0) }
-        }
+    private var filter: ResultFilter {
+        ResultFilter(platform: activePlatformFilter, format: contentFilter, text: filterText, excluding: exclusionText)
+    }
+
+    private func clearFilters() {
+        activePlatformFilter = nil
+        filterText = ""
+        exclusionText = ""
+        contentFilter = .all
     }
 
     var body: some View {
+        let filteredGroups = filter.apply(to: snapshot.groups)
         VStack(spacing: 0) {
             header
             ScrollView {
@@ -75,14 +52,14 @@ struct SearchResultsPage: View {
                         failureState(snapshot.failedPlatforms)
                     }
                     if !snapshot.isTerminal || !snapshot.results.isEmpty {
-                        controls
+                        controls(visibleCount: filteredGroups.count)
                     }
                     if snapshot.isRunning && snapshot.results.isEmpty {
                         searchingPlaceholder
                     } else if filteredGroups.isEmpty {
                         emptyState
                     } else {
-                        resultList
+                        resultList(filteredGroups)
                     }
                     if snapshot.isTerminal && (!snapshot.results.isEmpty || !snapshot.platformsForNextPage.isEmpty) {
                         footerActions
@@ -92,6 +69,7 @@ struct SearchResultsPage: View {
                 .padding(.top, 8)
                 .padding(.bottom, 96)
             }
+            .id(snapshot.keyword)
             .scrollDismissesKeyboard(.immediately)
         }
         .background(theme.background.ignoresSafeArea())
@@ -102,6 +80,9 @@ struct SearchResultsPage: View {
         }
         .onChange(of: snapshot.keyword) { _, newValue in
             query = newValue
+            clearFilters()
+            showFilters = false
+            expandedGroups.removeAll()
         }
         .sheet(item: $detailItem) { item in
             ItemDetailSheet(item: item, onOpenReading: {
@@ -285,7 +266,7 @@ struct SearchResultsPage: View {
 
     // MARK: 控制区
 
-    private var controls: some View {
+    private func controls(visibleCount: Int) -> some View {
         VStack(spacing: 10) {
             HStack(spacing: 8) {
                 // 排序
@@ -320,7 +301,7 @@ struct SearchResultsPage: View {
 
                 Spacer()
 
-                Text("\(snapshot.results.count) 条结果")
+                Text(hasActiveFilters ? "\(visibleCount) / \(snapshot.groups.count) 条" : "\(visibleCount) 条结果")
                     .font(.system(size: 12.5))
                     .foregroundStyle(theme.textTertiary)
 
@@ -344,7 +325,7 @@ struct SearchResultsPage: View {
     }
 
     private var hasActiveFilters: Bool {
-        !filterText.isEmpty || contentFilter != .all || activePlatformFilter != nil
+        filter.isActive
     }
 
     private var filterPanel: some View {
@@ -353,7 +334,8 @@ struct SearchResultsPage: View {
                 Image(systemName: "magnifyingglass")
                     .font(.system(size: 13))
                     .foregroundStyle(theme.textTertiary)
-                TextField("在结果中查找，多个词用空格分开", text: $filterText)
+                TextField("结果中查找，用空格分开", text: $filterText)
+                    .accessibilityIdentifier("filterTerms")
                     .font(.system(size: 14))
                     .foregroundStyle(theme.textPrimary)
                     .autocorrectionDisabled()
@@ -375,18 +357,37 @@ struct SearchResultsPage: View {
             .background(theme.surfaceSecondary, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
 
             HStack(spacing: 8) {
-                ForEach(ContentFilter.allCases) { filter in
+                Image(systemName: "minus.circle")
+                    .font(.footnote)
+                    .foregroundStyle(theme.textTertiary)
+                TextField("排除词，用空格分开", text: $exclusionText)
+                    .font(.subheadline)
+                    .foregroundStyle(theme.textPrimary)
+                    .autocorrectionDisabled()
+                    .textInputAutocapitalization(.never)
+                    .accessibilityIdentifier("excludeTerms")
+                if !exclusionText.isEmpty {
+                    Button { exclusionText = "" } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .foregroundStyle(theme.textTertiary)
+                            .frame(width: 32, height: 44)
+                    }
+                    .accessibilityLabel("清空排除词")
+                }
+            }
+            .padding(.horizontal, 10)
+            .frame(minHeight: 44)
+            .background(theme.surfaceSecondary, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+
+            HStack(spacing: 8) {
+                ForEach(ResultFilter.Format.allCases) { filter in
                     ChipButton(title: filter.label, isSelected: contentFilter == filter) {
                         contentFilter = filter
                     }
                 }
                 Spacer()
                 if hasActiveFilters {
-                    Button("清除筛选") {
-                        filterText = ""
-                        contentFilter = .all
-                        activePlatformFilter = nil
-                    }
+                    Button("重置", action: clearFilters)
                     .font(.system(size: 12.5, weight: .medium))
                     .foregroundStyle(theme.brand)
                     .buttonStyle(.plain)
@@ -429,11 +430,7 @@ struct SearchResultsPage: View {
                 title: "当前筛选下没有匹配",
                 message: "可以清空结果内查找或切换平台筛选，已搜到的结果不会被删除。",
                 actionTitle: "清除筛选",
-                action: {
-                    filterText = ""
-                    contentFilter = .all
-                    activePlatformFilter = nil
-                }
+                action: clearFilters
             ))
         }
         return AnyView(EmptyStateView(
@@ -491,7 +488,7 @@ struct SearchResultsPage: View {
 
     // MARK: 结果列表
 
-    private var resultList: some View {
+    private func resultList(_ filteredGroups: [ResultGroup]) -> some View {
         LazyVStack(alignment: .leading, spacing: 10) {
             ForEach(filteredGroups) { group in
                 VStack(spacing: 8) {
