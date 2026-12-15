@@ -22,9 +22,9 @@ public final class Locked<Value>: @unchecked Sendable {
 
     /// 原子地读-改-写，返回闭包结果。
     @discardableResult
-    public func update<T>(_ body: (inout Value) -> T) -> T {
-        queue.sync {
-            body(&value)
+    public func update<T>(_ body: (inout Value) throws -> T) rethrows -> T {
+        try queue.sync {
+            try body(&value)
         }
     }
 

@@ -392,11 +392,79 @@ final class LibraryStoreTests: XCTestCase {
         XCTAssertEqual(reloaded.searchHistory().count, 1)
     }
 
-    func testCorruptedFileStartsEmptyInsteadOfCrashing() {
-        let storage = MemoryLibraryStorage(data: Data("{not json".utf8))
-        let store = LibraryStore(storage: storage)
-        XCTAssertTrue(store.favorites().isEmpty)
-        XCTAssertNoThrow(try store.toggleFavorite(sample()))
+    func testDamagedOrNewerLibraryCannotBeOverwrittenByFirstSearch() throws {
+        let newer = try JSONEncoder().encode(LibrarySnapshot(version: 999))
+        for data in [Data("{not json".utf8), newer, Data()] {
+            let storage = MemoryLibraryStorage(data: data)
+            let store = LibraryStore(storage: storage)
+            XCTAssertEqual(store.loadError, .readOnly)
+            XCTAssertThrowsError(try store.recordSearch(keyword: "新词", platforms: [.xhs]))
+            XCTAssertThrowsError(try store.addFavorite(sample()))
+            XCTAssertThrowsError(try store.exportBackup())
+            XCTAssertEqual(storage.rawData(), data)
+        }
+    }
+
+    func testDiskStorageRepeatedWritesAndReopen() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appendingPathComponent("library.json")
+        let store = LibraryStore.defaultStore(fileURL: url)
+        XCTAssertNil(store.loadError)
+        try store.addFavorite(sample())
+        try store.updateNote(sample(), note: "第一次写入")
+        try store.recordVisit(sample("visit"))
+        let reopened = LibraryStore.defaultStore(fileURL: url)
+        XCTAssertEqual(reopened.entry(for: sample())?.note, "第一次写入")
+        XCTAssertEqual(reopened.history().count, 1)
+    }
+
+    func testStoreReadAndWriteFailuresKeepOriginalState() throws {
+        struct BrokenStorage: LibraryStorage {
+            let failRead: Bool
+            func read() throws -> Data? {
+                if failRead { throw CocoaError(.fileReadNoPermission) }
+                return nil
+            }
+            func write(_ data: Data) throws { throw CocoaError(.fileWriteOutOfSpace) }
+        }
+        let locked = LibraryStore(storage: BrokenStorage(failRead: true))
+        XCTAssertEqual(locked.loadError, .readOnly)
+        let full = LibraryStore(storage: BrokenStorage(failRead: false))
+        let calls = Locked(0)
+        full.observe { _ in calls.update { $0 += 1 } }
+        XCTAssertThrowsError(try full.addFavorite(sample())) { error in
+            XCTAssertEqual(error as? LibraryError, .persistence("write-failed"))
+        }
+        XCTAssertTrue(full.favorites().isEmpty)
+        XCTAssertEqual(calls.get(), 1, "写入失败不能通知界面保存成功")
+    }
+
+    func testConcurrentMutationsKeepAllCommittedRecords() {
+        let (store, storage) = makeStore()
+        let items = (0..<32).map { sample("item\($0)") }
+        DispatchQueue.concurrentPerform(iterations: items.count) { index in
+            do {
+                try store.addFavorite(items[index])
+                try store.recordVisit(items[index])
+            } catch { XCTFail("保存失败 \(error)") }
+        }
+        let reloaded = LibraryStore(storage: storage)
+        XCTAssertEqual(reloaded.favorites().count, items.count)
+        XCTAssertEqual(reloaded.history().count, items.count)
+    }
+
+    func testWatchLaterCannotBypassFavoriteLimit() throws {
+        let saved = (0..<LibraryStore.maxEntries).map { LibraryEntry(item: sample(String($0)), savedAt: Date()) }
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        let store = LibraryStore(storage: MemoryLibraryStorage(data: try encoder.encode(LibrarySnapshot(entries: saved))))
+        let extra = sample("extra")
+        try store.addWatchLater(extra)
+        XCTAssertThrowsError(try store.addFavorite(extra))
+        XCTAssertNoThrow(try store.addFavorite(sample("1")))
+        XCTAssertTrue(store.isWatchLater(extra))
+        XCTAssertFalse(store.isFavorite(extra))
     }
 
     func testFavoriteLimitIsEnforced() throws {

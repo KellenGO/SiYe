@@ -1,6 +1,6 @@
 // 四野 iOS 核心库 —— 本地收藏库。
 //
-// 数据落在沙盒里的一个 JSON 文件（`Library/library.json`），不用 SQLite：
+// 数据落在沙盒里的一个 JSON 文件（`Documents/SiYe/library.json`），不用 SQLite：
 // 上限只有 500 条收藏 + 1000 条历史，JSON + 原子写完全够用，而且能在
 // Windows/Linux 上跑单元测试（`SQLite3` 模块在非 Apple 平台不可用）。
 //
@@ -141,6 +141,8 @@ public enum LibraryError: Error, Sendable, Equatable {
     case folderNameInvalid
     case folderNameReserved
     case folderLimitReached(Int)
+    case readOnly
+    case folderNameTaken
     case persistence(String)
     case backupInvalid(String)
 
@@ -148,7 +150,9 @@ public enum LibraryError: Error, Sendable, Equatable {
         switch self {
         case .favoriteLimitReached(let limit): "收藏已达 \(limit) 条上限，请先清理不需要的内容"
         case .noteTooLong(let limit): "备注最多 \(limit) 字"
-        case .folderNameInvalid: "收藏夹名称不能为空"
+        case .folderNameInvalid: "收藏夹名称需要 1 至 24 个字"
+        case .folderNameTaken: "已有同名收藏夹"
+        case .readOnly: "暂时无法读取本机资料，已保留原文件并暂停写入。请解锁设备后重新打开四野。"
         case .folderNameReserved: "这个名称是内置收藏夹，请换一个"
         case .folderLimitReached(let limit): "最多 \(limit) 个自建收藏夹"
         case .persistence: "收藏数据保存失败"
@@ -176,8 +180,11 @@ public final class FileLibraryStorage: LibraryStorage, @unchecked Sendable {
 
     public func read() throws -> Data? {
         try queue.sync {
-            guard FileManager.default.fileExists(atPath: fileURL.path) else { return nil }
-            return try Data(contentsOf: fileURL)
+            do {
+                return try Data(contentsOf: fileURL)
+            } catch CocoaError.fileReadNoSuchFile {
+                return nil
+            }
         }
     }
 
@@ -185,13 +192,7 @@ public final class FileLibraryStorage: LibraryStorage, @unchecked Sendable {
         try queue.sync {
             let directory = fileURL.deletingLastPathComponent()
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            let temporary = directory.appendingPathComponent(".\(fileURL.lastPathComponent).tmp-\(UUID().uuidString)")
-            try data.write(to: temporary, options: .atomic)
-            if FileManager.default.fileExists(atPath: fileURL.path) {
-                _ = try FileManager.default.replaceItemAt(fileURL, withItemAt: temporary)
-            } else {
-                try FileManager.default.moveItem(at: temporary, to: fileURL)
-            }
+            try data.write(to: fileURL, options: .atomic)
         }
     }
 }
@@ -233,23 +234,30 @@ public final class LibraryStore: @unchecked Sendable {
     private let storage: any LibraryStorage
     private let clock: @Sendable () -> Date
     private let state: Locked<LibrarySnapshot>
+    /// 文件不可读或来自更新版本时，仍允许浏览与搜索，但不覆盖原文件。
+    public let loadError: LibraryError?
     /// 变更回调（SwiftUI 侧订阅刷新）。
     private let listeners = Locked<[UUID: @Sendable (LibrarySnapshot) -> Void]>([:])
 
     public init(storage: any LibraryStorage, clock: @escaping @Sendable () -> Date = { Date() }) {
         self.storage = storage
         self.clock = clock
-        var snapshot = LibrarySnapshot()
-        if let data = try? storage.read() {
-            if let decoded = try? Self.decoder.decode(LibrarySnapshot.self, from: data) {
-                snapshot = Self.migrate(decoded)
+        do {
+            if let data = try storage.read() {
+                let decoded = try Self.decoder.decode(LibrarySnapshot.self, from: data)
+                guard decoded.version == LibrarySnapshot.currentVersion else { throw LibraryError.readOnly }
+                self.state = Locked(Self.migrate(decoded))
+            } else {
+                self.state = Locked(LibrarySnapshot())
             }
-            // 读不出来就当作新库：宁可丢偏好，也不能启动即崩溃。
+            self.loadError = nil
+        } catch {
+            self.state = Locked(LibrarySnapshot())
+            self.loadError = .readOnly
         }
-        self.state = Locked(snapshot)
     }
 
-    /// 便捷构造：沙盒 Documents/Library/library.json。
+    /// 便捷构造：沙盒 Documents/SiYe/library.json。
     public static func defaultStore(fileURL: URL) -> LibraryStore {
         LibraryStore(storage: FileLibraryStorage(fileURL: fileURL))
     }
@@ -328,40 +336,42 @@ public final class LibraryStore: @unchecked Sendable {
     /// 切换收藏状态。返回切换后的状态。
     @discardableResult
     public func toggleFavorite(_ item: SearchItem) throws -> Bool {
-        if isFavorite(item) {
-            try remove(item)
-            return false
+        try mutate { snapshot in
+            if let index = snapshot.entries.firstIndex(where: { $0.id == item.id && $0.saved }) {
+                snapshot.entries.remove(at: index)
+                return false
+            }
+            return try save(item, in: &snapshot)
         }
-        return try addFavorite(item)
     }
 
-    /// 幂等「收藏」。已经收藏时不报错，**保留首次收藏时间与已有备注**，
-    /// 只刷新内容快照并补全缺失的指标。
-    ///
-    /// 与 ``toggleFavorite`` 分开是必要的：从搜索结果再次点收藏、或从另一个
-    /// 列表（收藏页批量收藏、备份导入）加入同一条内容时，不该把备注清掉。
+    /// 重复收藏只补全内容，保留首次收藏时间与备注。
     @discardableResult
     public func addFavorite(_ item: SearchItem) throws -> Bool {
-        try mutate { snapshot in
-            if let index = snapshot.entries.firstIndex(where: { $0.item.dedupKey == item.dedupKey }) {
-                var entry = snapshot.entries[index]
-                let wasSaved = entry.saved
-                entry.saved = true
-                entry.updatedAt = clock()
-                if !wasSaved {
-                    entry.savedAt = clock()
-                }
-                entry.item = Self.mergeItem(existing: entry.item, incoming: item)
-                snapshot.entries[index] = entry
-                return true
-            }
-            let favoriteCount = snapshot.entries.filter(\.saved).count
-            guard favoriteCount < Self.maxEntries else {
+        try mutate { try save(item, in: &$0) }
+    }
+
+    private func save(_ item: SearchItem, in snapshot: inout LibrarySnapshot) throws -> Bool {
+        let index = snapshot.entries.firstIndex { $0.id == item.id }
+        let alreadySaved = index.map { snapshot.entries[$0].saved } ?? false
+        if !alreadySaved {
+            guard snapshot.entries.lazy.filter(\.saved).count < Self.maxEntries,
+                  index != nil || snapshot.entries.count < Self.maxEntries * 2 else {
                 throw LibraryError.favoriteLimitReached(Self.maxEntries)
             }
-            snapshot.entries.append(LibraryEntry(item: item, savedAt: clock(), saved: true))
-            return true
         }
+        let now = clock()
+        if let index {
+            var entry = snapshot.entries[index]
+            if !entry.saved { entry.savedAt = now }
+            entry.saved = true
+            entry.updatedAt = now
+            entry.item = Self.mergeItem(existing: entry.item, incoming: item)
+            snapshot.entries[index] = entry
+        } else {
+            snapshot.entries.append(LibraryEntry(item: item, savedAt: now))
+        }
+        return true
     }
 
     /// 幂等「稍后再看」。与收藏完全独立。
@@ -425,14 +435,11 @@ public final class LibraryStore: @unchecked Sendable {
 
     /// 设置一条内容属于哪些自建收藏夹（全量替换）。
     public func setFolders(_ item: SearchItem, folders: [String]) throws {
-        let known = Set(state.get().folders.map(\.name))
-        let cleaned = folders
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty && known.contains($0) }
         try mutate { snapshot in
-            guard let index = snapshot.entries.firstIndex(where: { $0.item.dedupKey == item.dedupKey }) else {
-                return
-            }
+            guard let index = snapshot.entries.firstIndex(where: { $0.id == item.id }) else { return }
+            let known = Set(snapshot.folders.map(\.name))
+            let cleaned = folders.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { known.contains($0) }
             snapshot.entries[index].folders = Array(Set(cleaned)).sorted()
             snapshot.entries[index].updatedAt = clock()
         }
@@ -453,19 +460,18 @@ public final class LibraryStore: @unchecked Sendable {
         guard !trimmed.isEmpty else { throw LibraryError.folderNameInvalid }
         guard trimmed.count <= Self.maxFolderNameLength else { throw LibraryError.folderNameInvalid }
         guard !LibraryFolder.reservedNames.contains(trimmed) else { throw LibraryError.folderNameReserved }
-        let current = state.get()
-        guard !current.folders.contains(where: { $0.name.lowercased() == trimmed.lowercased() }) else {
-            throw LibraryError.folderNameInvalid
-        }
-        guard current.folders.count < Self.maxFolders else {
-            throw LibraryError.folderLimitReached(Self.maxFolders)
-        }
         let folder = LibraryFolder(
             name: trimmed,
             summary: String(summary.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Self.maxFolderSummaryLength)),
             createdAt: clock()
         )
         try mutate { snapshot in
+            guard !snapshot.folders.contains(where: { $0.name.lowercased() == trimmed.lowercased() }) else {
+                throw LibraryError.folderNameTaken
+            }
+            guard snapshot.folders.count < Self.maxFolders else {
+                throw LibraryError.folderLimitReached(Self.maxFolders)
+            }
             snapshot.folders.append(folder)
         }
         return folder
@@ -482,7 +488,7 @@ public final class LibraryStore: @unchecked Sendable {
             guard !snapshot.folders.contains(where: {
                 $0.name.lowercased() == trimmed.lowercased() && $0.name != oldName
             }) else {
-                throw LibraryError.folderNameInvalid
+                throw LibraryError.folderNameTaken
             }
             snapshot.folders[index].name = trimmed
             for entryIndex in snapshot.entries.indices {
@@ -564,6 +570,7 @@ public final class LibraryStore: @unchecked Sendable {
     // MARK: 备份
 
     public func exportBackup() throws -> Data {
+        if let loadError { throw loadError }
         let snapshot = state.get()
         let backup = LibraryBackup(
             entries: snapshot.entries.filter { $0.saved || $0.watchLater },
@@ -721,20 +728,21 @@ public final class LibraryStore: @unchecked Sendable {
     /// 统一入口：改快照 → 落盘 → 通知。落盘失败要回滚内存状态，
     /// 否则界面显示「已收藏」但重启后丢失。
     private func mutate<T>(_ body: (inout LibrarySnapshot) throws -> T) throws -> T {
-        let snapshot = state.get()
-        var draft = snapshot
-        let result = try body(&draft)
-        do {
-            try Self.persist(draft, storage: storage)
-        } catch {
-            throw LibraryError.persistence("write-failed")
-        }
-        state.swap(draft)
-        listeners.update { map in
-            for listener in map.values {
-                listener(draft)
+        if let loadError { throw loadError }
+        // 同一次互斥操作中读、改、写，防止相邻的历史与收藏更新互相覆盖。
+        let (result, draft) = try state.update { current in
+            var draft = current
+            let result = try body(&draft)
+            do {
+                try Self.persist(draft, storage: storage)
+            } catch {
+                throw LibraryError.persistence("write-failed")
             }
+            current = draft
+            return (result, draft)
         }
+        // 外部回调可能取消订阅或再次写库，不能持锁调用。
+        for listener in listeners.get().values { listener(draft) }
         return result
     }
 
