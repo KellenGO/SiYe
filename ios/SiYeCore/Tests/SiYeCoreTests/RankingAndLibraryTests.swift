@@ -165,6 +165,50 @@ final class RankingTests: XCTestCase {
         XCTAssertGreaterThan(groups.count, 1)
     }
 
+    func testBoundedSimilarityMatchesFullDistanceNearThresholds() {
+        func distance(_ a: [Character], _ b: [Character]) -> Int {
+            var row = Array(0...b.count)
+            for (i, x) in a.enumerated() {
+                let previous = row
+                row[0] = i + 1
+                for (j, y) in b.enumerated() {
+                    row[j + 1] = x == y ? previous[j] : 1 + min(previous[j], previous[j + 1], row[j])
+                }
+            }
+            return row[b.count]
+        }
+        let text = Array("在城市的边界散步会遇见不一样的故事🍃允许自己慢一点再往前走")
+        for n in 4...text.count {
+            let a = Array(text.prefix(n))
+            for drop in 0..<4 {
+                for insert in 0..<4 {
+                    var b = Array(a.dropFirst(drop))
+                    b.insert(contentsOf: Array("不同字".prefix(insert)), at: b.count / 2)
+                    let score = 1 - Double(distance(a, b)) / Double(max(a.count, b.count))
+                    for threshold in [0.86, 0.88, 0.9] {
+                        XCTAssertEqual(Deduplication.similar(a, b, threshold: threshold), score >= threshold)
+                        XCTAssertEqual(Deduplication.similar(b, a, threshold: threshold), score >= threshold)
+                    }
+                }
+            }
+        }
+    }
+
+    func testLatestSortUsesSubsecondOrdering() {
+        let items = [0.0, 0.4, 0.8].enumerated().map { offset, delta in
+            item(.xhs, "\(offset)", title: "样例", published: now.addingTimeInterval(delta))
+        }
+        XCTAssertEqual(Ranking.latest(items).map(\.contentID), ["2", "1", "0"])
+    }
+
+    func testMatchingLongDescriptionsCannotCreateUnboundedDistanceMatrix() {
+        let a = Array(String(repeating: "海", count: 12_000))
+        var b = a
+        b[0] = "山"
+        XCTAssertFalse(Deduplication.similar(a, b, threshold: 0.88))
+        XCTAssertTrue(Deduplication.similar(a, a, threshold: 0.88))
+    }
+
     func testRepresentativePrefersMoreCompleteResult() {
         let thin = item(.bilibili, "1", title: "露营装备选购", author: "作者")
         let rich = item(.zhihu, "2", title: "露营装备选购",

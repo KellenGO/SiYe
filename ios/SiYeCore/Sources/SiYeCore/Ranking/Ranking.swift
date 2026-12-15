@@ -177,28 +177,24 @@ public enum Ranking {
 
     /// 组内相对名次分（0–1）。组里只有一个取值时给中性 0.5 ——
     /// 桌面端踩过这个坑：唯一一条 rank=0 被判成最差，单平台的唯一命中被系统性压底。
-    static func relativeRankScore(_ value: Double, _ values: [Double], descending: Bool) -> Double {
-        let unique = Array(Set(values)).sorted(by: descending ? (>) : (<))
-        if unique.count <= 1 { return 0.5 }
-        guard let index = unique.firstIndex(of: value) else { return 0.5 }
-        return 1 - Double(index) / Double(unique.count - 1)
-    }
-
-    /// 平台内相对互动分。跨平台公平的前提：各平台量级差两个数量级。
-    public static func platformRelativeEngagement(_ items: [SearchItem]) -> [Double] {
-        var grouped: [Platform: [Int]] = [:]
-        for (index, item) in items.enumerated() {
-            grouped[item.platform, default: []].append(index)
-        }
-        var scores = [Double](repeating: 0, count: items.count)
-        for (_, indexes) in grouped {
-            let values = indexes.map { engagementScore(items[$0].metrics) }
-            for (offset, index) in indexes.enumerated() {
-                // 用该条目自己的互动分，不是组里第一条的 —— 否则整组会拿到同一个分数。
-                scores[index] = relativeRankScore(values[offset], values, descending: true)
+    private static func relativeScores(
+        _ items: [SearchItem], descending: Bool, value: (SearchItem) -> Double
+    ) -> [Double] {
+        var scores = [Double](repeating: 0.5, count: items.count)
+        for indices in Dictionary(grouping: items.indices, by: { items[$0].platform }).values {
+            let values = indices.map { value(items[$0]) }
+            let sorted = Set(values).sorted(by: descending ? (>) : (<))
+            guard sorted.count > 1 else { continue }
+            let ranks = Dictionary(uniqueKeysWithValues: sorted.enumerated().map { ($1, $0) })
+            for (index, score) in zip(indices, values) {
+                if let rank = ranks[score] { scores[index] = 1 - Double(rank) / Double(sorted.count - 1) }
             }
         }
         return scores
+    }
+
+    public static func platformRelativeEngagement(_ items: [SearchItem]) -> [Double] {
+        relativeScores(items, descending: true) { engagementScore($0.metrics) }
     }
 
     static func freshnessScore(_ publishedAt: Date?, now: Date) -> Double {
@@ -335,20 +331,14 @@ public enum Ranking {
     ) -> [SearchItem] {
         guard items.count > 1 else { return items }
 
-        var grouped: [Platform: [Int]] = [:]
-        for (index, item) in items.enumerated() {
-            grouped[item.platform, default: []].append(index)
-        }
+        let ranks = relativeScores(items, descending: false) { Double(max(0, $0.rank)) }
         let engagementScores = platformRelativeEngagement(items)
 
         var scored: [Scored] = []
         scored.reserveCapacity(items.count)
         for (index, item) in items.enumerated() {
-            let platformIndexes = grouped[item.platform] ?? [index]
-            let ranks = platformIndexes.map { Double(max(0, items[$0].rank)) }
-            let rankValue = Double(max(0, item.rank))
             let relevance = searchQuality(item, keyword: keyword)
-            let rank = relativeRankScore(rankValue, ranks, descending: false)
+            let rank = ranks[index]
             let freshness = freshnessScore(item.publishedAt, now: now)
             let baseScore = weightRelevance * relevance
                 + weightRank * rank
@@ -429,7 +419,7 @@ public enum Ranking {
             .sorted { left, right in
                 let leftTime = left.item.publishedAt?.timeIntervalSince1970 ?? 0
                 let rightTime = right.item.publishedAt?.timeIntervalSince1970 ?? 0
-                if abs(leftTime - rightTime) > 0.5 { return leftTime > rightTime }
+                if leftTime != rightTime { return leftTime > rightTime }
                 return left.offset < right.offset
             }
         let undated = indexed.filter { $0.item.publishedAt == nil }
@@ -499,66 +489,75 @@ public enum Deduplication {
         return text
     }
 
-    /// 编辑距离相似度（1 - 距离 / 较长串长度）。中文按字符算，不是 UTF-16 单元。
-    static func similarity(_ left: String, _ right: String) -> Double {
-        let a = Array(left)
-        let b = Array(right)
-        if a.isEmpty || b.isEmpty { return 0 }
+    // 每条数据只做一次 Unicode 规整。平台间成对比较时复用结果。
+    private struct Candidate {
+        let platform: Platform
+        let title: String
+        let characters: [Character]
+        let author: String
+        let snippet: String
+
+        init(_ item: SearchItem) {
+            platform = item.platform
+            title = normalizedTitle(item.title)
+            characters = Array(title)
+            author = normalizedText(item.author)
+            let text = normalizedText(item.snippet)
+            snippet = text.count >= minSnippetLength && text != title ? text : ""
+        }
+    }
+
+    /// 只需判断是否达到阈值，长度差或当前行最小距离已超限即可停止。
+    static func similar(_ a: [Character], _ b: [Character], threshold: Double) -> Bool {
+        let count = max(a.count, b.count)
+        guard !a.isEmpty, !b.isEmpty else { return false }
+        if a == b { return true }
+        let budget = Int((Double(count) * (1 - threshold) + 1e-9).rounded(.down))
+        guard budget > 0, abs(a.count - b.count) <= budget, count <= 512 else { return false }
         var previous = Array(0...b.count)
         var current = [Int](repeating: 0, count: b.count + 1)
         for i in 1...a.count {
             current[0] = i
-            for j in 1...b.count {
+            let start = max(1, i - budget)
+            let end = min(b.count, i + budget)
+            if start > 1 { current[start - 1] = budget + 1 }
+            if end < b.count { current[end + 1] = budget + 1 }
+            var best = budget + 1
+            for j in start...end {
                 current[j] = a[i - 1] == b[j - 1]
                     ? previous[j - 1]
                     : 1 + min(previous[j - 1], previous[j], current[j - 1])
+                best = min(best, current[j])
             }
+            if best > budget { return false }
             swap(&previous, &current)
         }
-        return 1 - Double(previous[b.count]) / Double(max(a.count, b.count))
+        return previous[b.count] <= budget
     }
 
-    static func sameAuthor(_ left: String?, _ right: String?) -> Bool {
-        let a = normalizedText(left)
-        let b = normalizedText(right)
+    private static func sameAuthor(_ a: String, _ b: String) -> Bool {
         if a.isEmpty || b.isEmpty { return false }
         if a == b { return true }
         let shorter = a.count <= b.count ? a : b
         let longer = a.count <= b.count ? b : a
-        // 「秋芝」与「秋芝2046」：只接受明确的四位数字后缀，不泛化成别名库。
-        guard shorter.count >= 2, longer.hasPrefix(shorter) else { return false }
-        let suffix = String(longer.dropFirst(shorter.count))
-        return suffix.count == 4 && suffix.allSatisfy(\.isNumber)
+        guard shorter.count >= 2, longer.count == shorter.count + 4, longer.hasPrefix(shorter) else { return false }
+        return longer.suffix(4).allSatisfy(\.isNumber)
     }
 
-    static func similarSnippets(_ left: SearchItem, _ right: SearchItem, leftTitle: String, rightTitle: String) -> Bool {
-        let a = normalizedText(left.snippet)
-        let b = normalizedText(right.snippet)
-        guard min(a.count, b.count) >= minSnippetLength else { return false }
-        guard a != leftTitle, b != rightTitle else { return false }
-        return similarity(a, b) >= 0.88
-    }
-
-    static func isDuplicate(_ left: SearchItem, _ right: SearchItem) -> Bool {
+    private static func isDuplicate(_ left: Candidate, _ right: Candidate) -> Bool {
         guard left.platform != right.platform else { return false }
-        let leftTitle = normalizedTitle(left.title)
-        let rightTitle = normalizedTitle(right.title)
-        guard min(leftTitle.count, rightTitle.count) >= minExactTitleLength else { return false }
+        let minLength = min(left.characters.count, right.characters.count)
+        guard minLength >= minExactTitleLength else { return false }
         let same = sameAuthor(left.author, right.author)
-        if leftTitle == rightTitle {
-            return same || similarSnippets(left, right, leftTitle: leftTitle, rightTitle: rightTitle)
+        if !same && (left.snippet.isEmpty || right.snippet.isEmpty) { return false }
+        if left.title != right.title {
+            guard minLength >= minTitleLength else { return false }
+            let maxLength = max(left.characters.count, right.characters.count)
+            if same && Double(minLength) / Double(maxLength) >= 0.65 &&
+                (left.title.contains(right.title) || right.title.contains(left.title)) { return true }
+            guard similar(left.characters, right.characters, threshold: same ? 0.86 : fuzzyThreshold) else { return false }
         }
-        guard min(leftTitle.count, rightTitle.count) >= minTitleLength else { return false }
-
-        let shorter = leftTitle.count <= rightTitle.count ? leftTitle : rightTitle
-        let longer = leftTitle.count <= rightTitle.count ? rightTitle : leftTitle
-        let coreContained = shorter.count >= minTitleLength
-            && Double(shorter.count) / Double(max(1, longer.count)) >= 0.65
-            && longer.contains(shorter)
-        let titleSimilarity = similarity(leftTitle, rightTitle)
-        if same && (coreContained || titleSimilarity >= 0.86) { return true }
-        if titleSimilarity < fuzzyThreshold { return false }
-        return same || similarSnippets(left, right, leftTitle: leftTitle, rightTitle: rightTitle)
+        return same || similar(Array(left.snippet), Array(right.snippet), threshold: 0.88)
     }
 
     static func completenessScore(_ item: SearchItem) -> Double {
@@ -599,6 +598,7 @@ public enum Deduplication {
         guard items.count > 1 else {
             return items.map { ResultGroup(representative: $0, sources: [$0]) }
         }
+        let candidates = items.map(Candidate.init)
         var parent = Array(0..<items.count)
         func find(_ index: Int) -> Int {
             var current = index
@@ -614,7 +614,7 @@ public enum Deduplication {
 
         for i in 0..<items.count {
             for j in (i + 1)..<items.count {
-                guard isDuplicate(items[i], items[j]) else { continue }
+                guard isDuplicate(candidates[i], candidates[j]) else { continue }
                 let leftRoot = find(i)
                 let rightRoot = find(j)
                 if leftRoot == rightRoot { continue }
@@ -678,7 +678,7 @@ public enum Merging {
         _ byPlatform: [Platform: [SearchItem]],
         platformOrder: [Platform] = Platform.allCases
     ) -> [SearchItem] {
-        var queues = platformOrder.map { byPlatform[$0] ?? [] }
+        var queues = platformOrder.map { (byPlatform[$0] ?? [])[...] }
         var merged: [SearchItem] = []
         var seen = Set<String>()
         var progressed = true
