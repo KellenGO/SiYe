@@ -209,6 +209,31 @@ final class ZhihuTests: XCTestCase {
         XCTAssertTrue(parsed.blocks.contains { if case .paragraph(let t) = $0 { t == "正文" } else { false } })
     }
 
+    func testReadingPreservesParagraphRhythmBreaksAndPreformattedText() {
+        let html = "<p>甲<br>乙</p><p>丙 &amp; <strong>丁</strong></p>" +
+            "<pre><code>if x &lt; 4:<br/>    print(x)\n    return</code></pre>"
+        XCTAssertEqual(ReadingHTMLParser.parse(html).blocks, [
+            .paragraph("甲\n乙"), .paragraph("丙 & 丁"), .code("if x < 4:\n    print(x)\n    return"),
+        ])
+    }
+
+    func testReadingKeepsNumberedItemsContainingParagraphs() {
+        let html = "<ol><li><p>步骤一</p><p>补充</p></li><li>步骤二</li></ol><ul><li>工具</li></ul><p>完成</p>"
+        XCTAssertEqual(ReadingHTMLParser.parse(html).blocks, [
+            .listItem(ordered: true, text: "步骤一\n补充"), .listItem(ordered: true, text: "步骤二"),
+            .listItem(ordered: false, text: "工具"), .paragraph("完成"),
+        ])
+    }
+
+    func testReadingIgnoresCommentsAndFallsBackToSafeLazyImage() {
+        let html = #"<p>开始</p><!-- x > <p>隐藏</p> --><embed src="x"><img src="data:invalid" data-original="http://bad" data-actualsrc="https://pic.zhimg.com/a.jpg"><img src="https://pic.zhimg.com/a.jpg"><p>结尾</p>"#
+        let parsed = ReadingHTMLParser.parse(html)
+        XCTAssertEqual(parsed.images, ["https://pic.zhimg.com/a.jpg"])
+        XCTAssertEqual(parsed.blocks.filter { if case .image = $0 { true } else { false } }.count, 1)
+        XCTAssertFalse(parsed.blocks.contains(.paragraph("隐藏")))
+        XCTAssertEqual(parsed.blocks.last, .paragraph("结尾"))
+    }
+
     func testReadingHTMLParserDropsEmptyBlocks() {
         let parsed = ReadingHTMLParser.parse("<p>   </p><p></p><div> </div>")
         XCTAssertTrue(parsed.blocks.isEmpty)

@@ -116,7 +116,7 @@ public enum ReadingHTMLParser {
         var codeText = ""
         var headingLevel: Int?
         var headingText = ""
-        var listStack: [(ordered: Bool, depth: Int)] = []
+        var listStack: [Bool] = []
         var figureCaption = ""
         var inFigure = false
         var figureImageIndex: Int?
@@ -126,6 +126,11 @@ public enum ReadingHTMLParser {
         var unsupportedDepth = 0
 
         func flushText() {
+            if inCode {
+                codeText += currentText
+                currentText = ""
+                return
+            }
             let cleaned = cleanInline(currentText)
             currentText = ""
             guard !cleaned.isEmpty else { return }
@@ -133,16 +138,10 @@ public enum ReadingHTMLParser {
                 quoteText += (quoteText.isEmpty ? "" : "\n") + cleaned
             } else if headingLevel != nil {
                 headingText += cleaned
-            } else if inCode {
-                codeText += (codeText.isEmpty ? "" : "\n") + cleaned
+            } else if let ordered = currentListOrdered {
+                blocks.append(.listItem(ordered: ordered, text: cleaned))
             } else {
                 blocks.append(.paragraph(cleaned))
-            }
-        }
-
-        func flushListIfNeeded() {
-            if !listStack.isEmpty {
-                listStack.removeAll()
             }
         }
 
@@ -167,8 +166,7 @@ public enum ReadingHTMLParser {
                     unsupportedDepth += 1
                 case "p", "div":
                     if skipDepth == 0 && unsupportedDepth == 0 {
-                        flushText()
-                        if !inBlockquote && headingLevel == nil && !inCode { flushListIfNeeded() }
+                        if currentListOrdered == nil { flushText() } else { currentText += "\n" }
                     }
                 case "h1", "h2", "h3", "h4", "h5", "h6":
                     guard skipDepth == 0, unsupportedDepth == 0 else { break }
@@ -185,17 +183,23 @@ public enum ReadingHTMLParser {
                 case "ol", "ul":
                     guard skipDepth == 0, unsupportedDepth == 0 else { break }
                     flushText()
-                    listStack.append((ordered: name == "ol", depth: listStack.count))
+                    currentListOrdered = nil
+                    listStack.append(name == "ol")
                 case "li":
                     guard skipDepth == 0, unsupportedDepth == 0 else { break }
                     flushText()
+                    currentListOrdered = listStack.last ?? false
                 case "br":
-                    break
+                    if skipDepth == 0, unsupportedDepth == 0 {
+                        if inFigure { figureCaption += "\n" } else { currentText += "\n" }
+                    }
                 case "img":
                     guard skipDepth == 0, unsupportedDepth == 0 else { break }
-                    if let source = attributes["data-original"] ?? attributes["src"] ?? attributes["data-actualsrc"],
-                       let url = URLSafety.httpsURL(source, allowedHosts: imageHosts)?.absoluteString {
-                        if !images.contains(url) { images.append(url) }
+                    let candidates = [attributes["data-original"], attributes["data-actualsrc"], attributes["src"]]
+                    if images.count < 60, let url = candidates.lazy.compactMap({
+                        URLSafety.httpsURL($0, allowedHosts: imageHosts)?.absoluteString
+                    }).first, !images.contains(url) {
+                        images.append(url)
                         if inFigure {
                             // 图片在 <figure> 里：先记下位置，等 </figure> 拿到
                             // figcaption 后再补说明。
@@ -226,7 +230,7 @@ public enum ReadingHTMLParser {
                     if unsupportedDepth > 0 { unsupportedDepth -= 1 }
                 case "p", "div":
                     if skipDepth == 0, unsupportedDepth == 0 {
-                        flushText()
+                        if currentListOrdered == nil { flushText() }
                     }
                 case "h1", "h2", "h3", "h4", "h5", "h6":
                     guard skipDepth == 0, unsupportedDepth == 0 else { break }
@@ -250,22 +254,21 @@ public enum ReadingHTMLParser {
                 case "pre":
                     guard skipDepth == 0, unsupportedDepth == 0 else { break }
                     flushText()
-                    let text = codeText.trimmingCharacters(in: .whitespacesAndNewlines)
+                    let text = codeText.trimmingCharacters(in: .newlines)
                     codeText = ""
                     inCode = false
                     if !text.isEmpty {
                         blocks.append(.code(text))
                     }
                 case "ol", "ul":
+                    guard skipDepth == 0, unsupportedDepth == 0 else { break }
+                    flushText()
+                    currentListOrdered = nil
                     if !listStack.isEmpty { listStack.removeLast() }
                 case "li":
                     guard skipDepth == 0, unsupportedDepth == 0 else { break }
-                    let ordered = listStack.last?.ordered ?? false
-                    let cleaned = cleanInline(currentText)
-                    currentText = ""
-                    if !cleaned.isEmpty {
-                        blocks.append(.listItem(ordered: ordered, text: cleaned))
-                    }
+                    flushText()
+                    currentListOrdered = nil
                 case "figure":
                     guard skipDepth == 0, unsupportedDepth == 0 else { break }
                     inFigure = false
@@ -297,7 +300,7 @@ public enum ReadingHTMLParser {
             if !text.isEmpty { blocks.append(.quote(text)) }
         }
         if inCode {
-            let text = codeText.trimmingCharacters(in: .whitespacesAndNewlines)
+            let text = codeText.trimmingCharacters(in: .newlines)
             if !text.isEmpty { blocks.append(.code(text)) }
         }
 
@@ -308,21 +311,7 @@ public enum ReadingHTMLParser {
             notices.append("知乎标记该内容可能不完整，请以原文为准")
             break
         }
-        blocks = mergeBlocks(blocks)
         return (blocks, images, notices, limited)
-    }
-
-    /// 合并相邻的零碎段落，避免每个 `<span>` 断行都变成一个独立段落。
-    static func mergeBlocks(_ blocks: [ReadingBlock]) -> [ReadingBlock] {
-        var out: [ReadingBlock] = []
-        for block in blocks {
-            if case .paragraph(let text) = block, case .paragraph(let previous) = out.last {
-                out[out.count - 1] = .paragraph(previous + "\n" + text)
-            } else {
-                out.append(block)
-            }
-        }
-        return out
     }
 
     static func cleanInline(_ text: String) -> String {
@@ -359,6 +348,12 @@ public enum ReadingHTMLParser {
             let character = characters[index]
             if character == "<", index + 1 < characters.count {
                 let next = characters[index + 1]
+                if next == "!", characters[index...].starts(with: "<!--") {
+                    index += 4
+                    while index + 2 < characters.count, !characters[index...].starts(with: "-->") { index += 1 }
+                    index = min(index + 3, characters.count)
+                    continue
+                }
                 if next == "!" {
                     // 注释 / DOCTYPE / CDATA：跳到最近的 `>`
                     flushText()
@@ -438,13 +433,8 @@ public enum ReadingHTMLParser {
                     }
                     flushText()
                     let lowerName = name.lowercased()
-                    if !selfClosing || ["img", "br", "hr", "input", "meta", "link", "source"].contains(lowerName) {
-                        tokens.append(.startTag(lowerName, attributes))
-                        if ["img", "br", "hr", "input", "meta", "link", "source"].contains(lowerName) {
-                            tokens.append(.endTag(lowerName))
-                        }
-                    } else {
-                        tokens.append(.startTag(lowerName, attributes))
+                    tokens.append(.startTag(lowerName, attributes))
+                    if selfClosing || ["img", "br", "hr", "input", "meta", "link", "source", "embed"].contains(lowerName) {
                         tokens.append(.endTag(lowerName))
                     }
                     index = cursor + 1
