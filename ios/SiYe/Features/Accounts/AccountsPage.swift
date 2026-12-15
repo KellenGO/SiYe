@@ -1,266 +1,123 @@
-// 四野 iOS —— 账号与登录。
-//
-// 每个平台一张卡片：状态 + 「打开官方页面登录」+「确认登录状态」+「清除该平台」。
-// 登录必须发生在**官方页面**里（四野不代填账号密码、不代过验证码）。
-// 登录完成后回到 App，点「刷新状态」确认；确认已登录的平台才能在搜索里可用。
-
+// 登录、验证和状态检查都由用户主动发起。
 import SwiftUI
 import SiYeCore
-import WebKit
 
 struct AccountsPage: View {
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var preferences: AppPreferences
     @Environment(\.theme) private var theme
     @Binding var focusPlatform: Platform?
-
     @State private var browserPlatform: Platform?
     @State private var confirmSignOut = false
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    header
-                    intro
+            List {
+                Section {
                     ForEach(Platform.allCases) { platform in
-                        platformCard(platform)
+                        accountRow(platform)
                     }
-                    sessionTools
+                } header: {
+                    Text("平台登录")
+                } footer: {
+                    Text("在平台官方网页登录或完成验证。关闭网页后会自动检查状态，也可以点刷新单独检查。")
                 }
-                .padding(.horizontal, Metrics.screenPadding)
-                .padding(.bottom, 96)
+
+                Section("用于搜索") {
+                    ForEach(Platform.allCases) { platform in
+                        Toggle(platform.displayName, isOn: enabled(platform))
+                    }
+                }
+
+                Section {
+                    Button(role: .destructive) {
+                        confirmSignOut = true
+                    } label: {
+                        HStack {
+                            Label("清除网页登录数据", systemImage: "trash")
+                            Spacer()
+                            if model.isClearingSessions { ProgressView() }
+                        }
+                    }
+                    .accessibilityIdentifier("clearWebData")
+                } footer: {
+                    Text("登录数据只保存在这台设备上。清除后需要重新登录，收藏和历史会保留。")
+                }
             }
-            .background(theme.background.ignoresSafeArea())
-            .navigationBarHidden(true)
+            .scrollContentBackground(.hidden)
+            .background(theme.background)
+            .navigationTitle("账号")
             .sheet(item: $browserPlatform) { platform in
-                OfficialLoginSheet(platform: platform) {
-                    Task { await model.refreshSessionStatus(for: platform, afterLogin: true) }
-                }
-                .environmentObject(model)
-                .environment(\.theme, theme)
+                OfficialPageSheet(platform: platform, url: platform.loginURL, forLogin: true)
+                    .onDisappear {
+                        Task { await model.refreshSessionStatus(for: platform, afterLogin: true) }
+                    }
             }
-            .confirmationDialog("清除本机全部网页登录数据？", isPresented: $confirmSignOut, titleVisibility: .visible) {
+            .confirmationDialog("清除所有平台在本机的网页登录数据？", isPresented: $confirmSignOut, titleVisibility: .visible) {
                 Button("清除登录数据", role: .destructive) {
                     Task { await model.signOutAll() }
                 }
                 Button("取消", role: .cancel) {}
-            } message: {
-                Text("会清除四个平台在本机的网页登录状态；收藏、历史与设置不受影响。清除后需要重新登录。")
             }
-            .onAppear {
-                if let focusPlatform {
-                    browserPlatform = focusPlatform
-                    self.focusPlatform = nil
-                }
-            }
-            .onChange(of: focusPlatform) { _, newValue in
-                if let newValue {
-                    browserPlatform = newValue
+            .onChange(of: focusPlatform, initial: true) { _, platform in
+                if let platform {
+                    browserPlatform = platform
                     focusPlatform = nil
                 }
             }
         }
     }
 
-    private var header: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text("账号")
-                .font(Typography.pageTitle)
-                .foregroundStyle(theme.textPrimary)
-            Text("登录在平台官方页面完成，四野不保存账号密码")
-                .font(.system(size: 12))
-                .foregroundStyle(theme.textTertiary)
-        }
-        .padding(.top, 8)
-    }
-
-    private var intro: some View {
-        HStack(alignment: .top, spacing: 8) {
-            Image(systemName: "lock.shield")
-                .font(.system(size: 14))
-                .foregroundStyle(theme.brand)
-            Text("先登录常用的 1–2 个平台就够。登录状态只保存在本机；某个平台提示「需要登录」时回来这里重新登录即可，不影响其它平台。")
-                .font(.system(size: 12.5))
-                .foregroundStyle(theme.textSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .padding(12)
-        .background(theme.brandSoft, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-    }
-
-    private func platformCard(_ platform: Platform) -> some View {
+    private func accountRow(_ platform: Platform) -> some View {
         let status = model.sessionStatuses[platform] ?? .unknown
-        let isSelected = preferences.selectedPlatforms.contains(platform)
-        return Card {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack(spacing: 10) {
-                    PlatformGlyph(platform: platform, size: 36)
-                    VStack(alignment: .leading, spacing: 2) {
-                        HStack(spacing: 6) {
-                            Text(platform.displayName)
-                                .font(.system(size: 16, weight: .semibold))
-                                .foregroundStyle(theme.textPrimary)
-                            statusBadge(status)
-                        }
-                        Text(capabilityNote(platform))
-                            .font(.system(size: 11.5))
-                            .foregroundStyle(theme.textTertiary)
-                            .lineLimit(2)
+        let checking = model.sessionChecks[platform] != nil
+        return HStack(spacing: 10) {
+            Button {
+                browserPlatform = platform
+            } label: {
+                HStack(spacing: 12) {
+                    PlatformGlyph(platform: platform, size: 38).accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(platform.displayName).font(.headline).foregroundStyle(theme.textPrimary)
+                        Text(checking ? "正在检查…" : status.displayName)
+                            .font(.subheadline)
+                            .foregroundStyle(status == .signedIn ? theme.ok : theme.textSecondary)
                     }
-                    Spacer()
-                    if model.sessionChecks[platform] != nil {
-                        ProgressView().scaleEffect(0.7)
-                    }
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.right").font(.caption.weight(.semibold))
+                        .foregroundStyle(.tertiary)
                 }
-
-                HStack(spacing: 8) {
-                    SecondaryButton(title: "打开官方页面", systemImage: "safari") {
-                        browserPlatform = platform
-                    }
-                    SecondaryButton(title: "刷新状态", systemImage: "arrow.clockwise") {
-                        Task { await model.refreshSessionStatus(for: platform) }
-                    }
-                    .disabled(model.sessionChecks[platform] != nil)
-                }
-
-                HStack(spacing: 8) {
-                    Text("用于搜索")
-                        .font(.system(size: 13))
-                        .foregroundStyle(theme.textSecondary)
-                    Toggle("用于搜索", isOn: Binding(
-                        get: { isSelected },
-                        set: { newValue in
-                            if newValue {
-                                if !preferences.selectedPlatforms.contains(platform) {
-                                    preferences.selectedPlatforms.append(platform)
-                                }
-                            } else {
-                                preferences.selectedPlatforms.removeAll { $0 == platform }
-                            }
-                        }
-                    ))
-                    .labelsHidden()
-                    .tint(theme.platformColor(platform))
-                    Spacer()
-                }
+                .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
+            .accessibilityHint("打开官方页面登录或验证")
+            .accessibilityIdentifier("account.\(platform.id)")
+            Divider().frame(height: 24)
+            Button {
+                Task { await model.refreshSessionStatus(for: platform) }
+            } label: {
+                Group {
+                    if checking { ProgressView() }
+                    else { Image(systemName: "arrow.clockwise") }
+                }
+                .frame(width: Metrics.minTap, height: Metrics.minTap)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel("刷新\(platform.displayName)登录状态")
+            .disabled(checking)
         }
+        .padding(.vertical, 4)
     }
 
-    private func statusBadge(_ status: SessionStore.SessionStatus) -> some View {
-        let color: Color
-        switch status {
-        case .signedIn: color = theme.ok
-        case .signedOut: color = theme.textTertiary
-        case .unknown: color = theme.warning
-        }
-        return Text(status.displayName)
-            .font(.system(size: 10.5, weight: .semibold))
-            .foregroundStyle(color)
-            .padding(.horizontal, 7)
-            .padding(.vertical, 2)
-            .background(color.opacity(0.13), in: Capsule(style: .continuous))
-    }
-
-    private func capabilityNote(_ platform: Platform) -> String {
-        switch platform {
-        case .bilibili:
-            return "搜索与视频信息走原生请求；视频播放需在官方页面"
-        case .zhihu:
-            return "搜索与回答正文需要登录；未登录时搜索会提示登录"
-        case .xhs:
-            return "搜索与笔记正文通过官方网页读取，需要登录"
-        case .douyin:
-            return "搜索与视频文字通过官方网页读取，需要登录"
-        }
-    }
-
-    private var sessionTools: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            SectionHeader(title: "会话", subtitle: "所有登录数据只保存在本机，卸载 App 即清除")
-            Card {
-                VStack(spacing: 10) {
-                    HStack {
-                        Text("清除全部网页登录数据")
-                            .font(.system(size: 14))
-                            .foregroundStyle(theme.textPrimary)
-                        Spacer()
-                        Button("清除") {
-                            confirmSignOut = true
-                        }
-                        .font(.system(size: 13.5, weight: .semibold))
-                        .foregroundStyle(theme.danger)
-                        .buttonStyle(.plain)
-                    }
-                    Divider().overlay(theme.separator)
-                    Text("四野没有云端服务，所有请求都从这台设备直接发往各平台。")
-                        .font(.system(size: 12))
-                        .foregroundStyle(theme.textTertiary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+    private func enabled(_ platform: Platform) -> Binding<Bool> {
+        Binding(
+            get: { preferences.selectedPlatforms.contains(platform) },
+            set: { selected in
+                preferences.selectedPlatforms = Platform.allCases.filter {
+                    $0 == platform ? selected : preferences.selectedPlatforms.contains($0)
                 }
             }
-        }
-    }
-}
-
-/// 官方登录页（可见 WebView）。用户在里面扫码/输密码；四野不读取表单内容。
-struct OfficialLoginSheet: View {
-    @EnvironmentObject private var model: AppModel
-    @Environment(\.theme) private var theme
-    @Environment(\.dismiss) private var dismiss
-    let platform: Platform
-    let onFinish: () -> Void
-
-    @State private var isLoading = true
-    @State private var hasNavigated = false
-
-    var body: some View {
-        NavigationStack {
-            VStack(spacing: 0) {
-                if isLoading {
-                    ProgressView(value: 0.5)
-                        .progressViewStyle(.linear)
-                        .tint(theme.brand)
-                }
-                OfficialWebView(
-                    url: platform.loginURL ?? platform.homeURL ?? URL(string: "https://www.bilibili.com")!,
-                    isLoading: $isLoading,
-                    onFinish: { hasNavigated = true }
-                )
-            }
-            .background(theme.background)
-            .onDisappear(perform: onFinish)
-            .navigationTitle("\(platform.displayName) · 官方页面")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button("关闭") { dismiss() }
-                        .foregroundStyle(theme.textSecondary)
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("我已完成登录") {
-                        dismiss()
-                    }
-                    .fontWeight(.semibold)
-                    .foregroundStyle(theme.brand)
-                }
-            }
-            .safeAreaInset(edge: .bottom) {
-                HStack(spacing: 8) {
-                    Image(systemName: "info.circle")
-                        .font(.system(size: 12))
-                        .foregroundStyle(theme.textTertiary)
-                    Text("关闭页面后，四野会自动检查本机登录状态。")
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(theme.textTertiary)
-                }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 10)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(.ultraThinMaterial)
-            }
-        }
-        .presentationDetents([.large])
+        )
     }
 }

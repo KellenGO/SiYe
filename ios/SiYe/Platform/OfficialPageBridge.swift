@@ -212,62 +212,173 @@ final class OfficialPageBridge: WebReadingBridge {
     }
 }
 
-/// 账号页用的「可见」官方页面（用户在里面登录 / 处理验证码）。
+/// 只在用户点开时展示的官方网页。登录和正文共享 WebKit 的本机网站数据。
 struct OfficialWebView: UIViewRepresentable {
+    let platform: Platform
     let url: URL
-    @Binding var isLoading: Bool
-    /// 页面每次导航结束都会回调，用于刷新登录状态。
-    var onFinish: (() -> Void)? = nil
+    let forLogin: Bool
+    @Binding var state: BrowserState
+
+    struct BrowserState {
+        var loading = true
+        var host: String?
+        var failure: String?
+    }
 
     func makeUIView(context: Context) -> WKWebView {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .default()
-        configuration.defaultWebpagePreferences.preferredContentMode = .desktop
+        configuration.allowsInlineMediaPlayback = true
+        configuration.mediaTypesRequiringUserActionForPlayback = .all
+        configuration.defaultWebpagePreferences.preferredContentMode = forLogin ? .desktop : .recommended
         let view = WKWebView(frame: .zero, configuration: configuration)
         view.navigationDelegate = context.coordinator
         view.allowsBackForwardNavigationGestures = true
-        view.load(URLRequest(url: url))
+        view.load(URLRequest(url: url, timeoutInterval: 30))
         return view
     }
 
-    func updateUIView(_ uiView: WKWebView, context: Context) {
-        // 只有切换到别的平台时才重新加载，否则每次状态刷新都会把页面重置。
-        let current = uiView.url?.host()
-        let target = url.host()
-        if current != target {
-            uiView.load(URLRequest(url: url))
-        }
+    // 网站登录可能在多个官方子域之间跳转。SwiftUI 更新时不能把它重载回起点。
+    func updateUIView(_ uiView: WKWebView, context: Context) {}
+
+    static func dismantleUIView(_ uiView: WKWebView, coordinator: Coordinator) {
+        uiView.navigationDelegate = nil
+        uiView.stopLoading()
     }
 
-    func makeCoordinator() -> Coordinator {
-        Coordinator(isLoading: $isLoading, onFinish: onFinish)
-    }
+    func makeCoordinator() -> Coordinator { Coordinator(platform: platform, state: $state) }
 
+    @MainActor
     final class Coordinator: NSObject, WKNavigationDelegate {
-        private let isLoading: Binding<Bool>
-        private let onFinish: (() -> Void)?
+        private let platform: Platform
+        private let state: Binding<BrowserState>
 
-        init(isLoading: Binding<Bool>, onFinish: (() -> Void)?) {
-            self.isLoading = isLoading
-            self.onFinish = onFinish
+        init(platform: Platform, state: Binding<BrowserState>) {
+            self.platform = platform
+            self.state = state
+        }
+
+        func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
+            if action.targetFrame?.isMainFrame == false { return .allow }
+            guard let url = action.request.url,
+                  URLSafety.contentURL(url.absoluteString, platform: platform) != nil else {
+                if webView.url == nil { failed("该链接不属于平台官方网页") }
+                return .cancel
+            }
+            if action.targetFrame == nil {
+                if action.navigationType == .linkActivated { webView.load(action.request) }
+                return .cancel
+            }
+            return .allow
         }
 
         func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
-            isLoading.wrappedValue = true
+            state.wrappedValue.loading = true
+        }
+
+        func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+            state.wrappedValue.host = webView.url?.host
         }
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-            isLoading.wrappedValue = false
-            onFinish?()
+            state.wrappedValue = BrowserState(loading: false, host: webView.url?.host)
         }
 
         func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: any Error) {
-            isLoading.wrappedValue = false
+            handle(error)
         }
 
         func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: any Error) {
-            isLoading.wrappedValue = false
+            handle(error)
+        }
+
+        func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+            failed("网页已停止运行，请重新载入")
+        }
+
+        private func handle(_ error: any Error) {
+            let failure = error as NSError
+            if failure.domain == NSURLErrorDomain && failure.code == NSURLErrorCancelled { return }
+            failed("请检查网络连接后重试")
+        }
+
+        private func failed(_ message: String) {
+            state.wrappedValue = BrowserState(loading: false, failure: message)
         }
     }
 }
 
+struct OfficialPageSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.theme) private var theme
+    @Environment(\.openURL) private var openURL
+    let platform: Platform
+    let url: URL?
+    var forLogin = false
+    @State private var state = OfficialWebView.BrowserState()
+    @State private var attempt = UUID()
+
+    private var destination: URL? { URLSafety.contentURL(url?.absoluteString, platform: platform) }
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if let destination {
+                    if let failure = state.failure {
+                        ContentUnavailableView {
+                            Label("网页加载失败", systemImage: "wifi.exclamationmark")
+                        } description: {
+                            Text(failure)
+                        } actions: {
+                            Button("重新载入", action: reload).buttonStyle(.borderedProminent)
+                        }
+                    } else {
+                        OfficialWebView(platform: platform, url: destination, forLogin: forLogin, state: $state)
+                            .id(attempt)
+                    }
+                } else {
+                    ContentUnavailableView("原文链接不可用", systemImage: "link.badge.plus")
+                }
+            }
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(forLogin ? "完成" : "关闭") { dismiss() }
+                        .accessibilityIdentifier("closeOfficialPage")
+                }
+                ToolbarItem(placement: .principal) {
+                    VStack(spacing: 1) {
+                        HStack(spacing: 5) {
+                            if state.loading && destination != nil { ProgressView().controlSize(.mini) }
+                            Text(platform.displayName).font(.headline)
+                        }
+                        if let host = state.host ?? destination?.host {
+                            Text(host).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                        }
+                    }
+                }
+                if let destination {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        if forLogin {
+                            Button("重新载入", systemImage: "arrow.clockwise", action: reload).labelStyle(.iconOnly)
+                        } else {
+                            Menu {
+                                Button("重新载入", systemImage: "arrow.clockwise", action: reload)
+                                Button("在外部打开", systemImage: "arrow.up.right.square") { openURL(destination) }
+                            } label: {
+                                Image(systemName: "ellipsis.circle")
+                            }
+                            .accessibilityLabel("网页选项")
+                        }
+                    }
+                }
+            }
+        }
+        .tint(theme.brand)
+    }
+
+    private func reload() {
+        state = OfficialWebView.BrowserState()
+        attempt = UUID()
+    }
+}
