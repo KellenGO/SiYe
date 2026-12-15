@@ -12,7 +12,7 @@ import SiYeCore
 final class AppPreferences: ObservableObject {
     static let shared = AppPreferences()
 
-    private let defaults = UserDefaults.standard
+    private let defaults: UserDefaults
 
     // MARK: 外观
 
@@ -46,9 +46,8 @@ final class AppPreferences: ObservableObject {
             let clamped = max(Platform.minLimitPerPlatform, min(limitPerPlatform, Platform.maxLimitPerPlatform))
             if clamped != limitPerPlatform {
                 limitPerPlatform = clamped
-                return
             }
-            defaults.set(limitPerPlatform, forKey: Keys.limitPerPlatform)
+            defaults.set(clamped, forKey: Keys.limitPerPlatform)
         }
     }
 
@@ -75,27 +74,16 @@ final class AppPreferences: ObservableObject {
     /// 站内阅读字号（16–24，默认 18）。
     @Published var readerFontSize: Double {
         didSet {
-            let clamped = max(16, min(readerFontSize, 24))
+            let clamped = readerFontSize.isFinite ? max(16, min(readerFontSize, 24)) : 18
             if clamped != readerFontSize {
                 readerFontSize = clamped
-                return
             }
-            defaults.set(readerFontSize, forKey: Keys.readerFontSize)
+            defaults.set(clamped, forKey: Keys.readerFontSize)
         }
     }
 
-    private init() {
-        let defaults = UserDefaults.standard
-        // UI 冒烟测试用：每次都以「全新安装」状态启动（不认已接受的使用须知、
-        // 已完成的引导与上次勾选），保证截图与断言可重复。只在调试/测试进程里用。
-        if ProcessInfo.processInfo.arguments.contains("-siye.uiTestReset") {
-            for key in [Keys.themeMode, Keys.accent, Keys.selectedPlatforms, Keys.sortMode,
-                        Keys.gridLayout, Keys.limitPerPlatform, Keys.licenseAccepted,
-                        Keys.onboardingCompleted, Keys.onboardingDismissedForever,
-                        Keys.readerFontSize] {
-                defaults.removeObject(forKey: key)
-            }
-        }
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
         let modeRaw = defaults.string(forKey: Keys.themeMode) ?? ""
         themeMode = ThemeMode(rawValue: modeRaw) ?? .system
         let accentRaw = defaults.string(forKey: Keys.accent) ?? ""
@@ -116,7 +104,7 @@ final class AppPreferences: ObservableObject {
         onboardingCompleted = defaults.bool(forKey: Keys.onboardingCompleted)
         onboardingDismissedForever = defaults.bool(forKey: Keys.onboardingDismissedForever)
         let fontSize = defaults.double(forKey: Keys.readerFontSize)
-        readerFontSize = fontSize == 0 ? 18 : max(16, min(fontSize, 24))
+        readerFontSize = !fontSize.isFinite || fontSize == 0 ? 18 : max(16, min(fontSize, 24))
     }
 
     /// 根据系统深浅解析出当前调色板。

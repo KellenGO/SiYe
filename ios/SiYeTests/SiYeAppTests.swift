@@ -32,12 +32,52 @@ final class SiYeAppTests: XCTestCase {
         XCTAssertEqual(light.platformColor(.bilibili), dark.platformColor(.bilibili))
     }
 
-    func testDefaultSelectedPlatformsWhenNothingStored() {
-        // 新装 App：默认勾 B站 + 知乎（都走原生 HTTP，首次搜索更容易直接成功）。
-        let defaults = AppPreferences.shared
-        XCTAssertFalse(defaults.limitPerPlatform < Platform.minLimitPerPlatform)
-        XCTAssertTrue((Platform.minLimitPerPlatform...Platform.maxLimitPerPlatform).contains(defaults.limitPerPlatform))
+    func testPreferenceBoundsAndDeliberateEmptySelectionPersist() throws {
+        let name = "com.kellengo.siye.test.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let settings = AppPreferences(defaults: defaults)
+        XCTAssertEqual(settings.selectedPlatforms, [.bilibili, .zhihu])
+        XCTAssertFalse(settings.licenseAccepted)
+        settings.limitPerPlatform = 1_000
+        settings.readerFontSize = 40
+        settings.selectedPlatforms = []
+        settings.usesGridLayout = true
+        let restored = AppPreferences(defaults: defaults)
+        XCTAssertEqual(restored.limitPerPlatform, Platform.maxLimitPerPlatform)
+        XCTAssertEqual(restored.readerFontSize, 24)
+        XCTAssertEqual(restored.selectedPlatforms, [])
+        XCTAssertTrue(restored.usesGridLayout)
+        restored.readerFontSize = .nan
+        XCTAssertEqual(restored.readerFontSize, 18)
     }
+
+    #if DEBUG
+    func testOfflineModelRequiresConsentAndRestoresReaderFromSearch() async throws {
+        let model = UITestFixtures.makeModel()
+        await model.loadTrendingIfNeeded()
+        XCTAssertTrue(model.trendingResults.isEmpty)
+        model.search(keyword: "徒步")
+        XCTAssertTrue(model.coordinator.snapshot().keyword.isEmpty)
+        model.preferences.licenseAccepted = true
+        await model.loadTrendingIfNeeded()
+        XCTAssertEqual(model.trendingResults.count, 3)
+        XCTAssertTrue(model.trendingResults.values.allSatisfy { !$0.failed })
+        model.search(keyword: "徒步")
+        for _ in 0..<150 where model.coordinator.snapshot().isRunning {
+            try await Task.sleep(for: .milliseconds(40))
+        }
+        let response = model.coordinator.snapshot()
+        XCTAssertEqual(response.succeededCount, 2)
+        let article = try XCTUnwrap(response.results.first { $0.contentType == .article })
+        let page = try await model.loadReading(article)
+        XCTAssertEqual(page.source, .search)
+        XCTAssertTrue(page.blocks.contains(.heading(level: 2, text: "从地图上的一个点开始")))
+        model.toggleFavorite(article)
+        XCTAssertTrue(model.library.isFavorite(article))
+        XCTAssertTrue(UITestFixtures.makeModel().library.snapshot().entries.isEmpty)
+    }
+    #endif
 
     func testLibraryStoreRoundTripOnDisk() throws {
         let directory = FileManager.default.temporaryDirectory

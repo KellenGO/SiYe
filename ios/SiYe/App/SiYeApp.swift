@@ -11,7 +11,16 @@ import SiYeCore
 
 @main
 struct SiYeApp: App {
-    @StateObject private var model = AppModel()
+    @StateObject private var model = makeLaunchModel()
+
+    private static func makeLaunchModel() -> AppModel {
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-siye.uiTestReset") {
+            return UITestFixtures.makeModel()
+        }
+        #endif
+        return AppModel()
+    }
 
     init() {
         // 未选中的标签图标默认是纯黑（很重），改成系统次要文字色；选中色由

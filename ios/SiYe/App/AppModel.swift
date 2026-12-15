@@ -15,8 +15,7 @@ final class AppModel: ObservableObject {
     let coordinator: SearchCoordinator
     let reading: ReadingService
     let trending: TrendingService
-    let webBridge: OfficialPageBridge
-    let transport: URLSessionTransport
+    private let webBridge: any WebReadingBridge
 
     // MARK: 对外状态
 
@@ -40,21 +39,20 @@ final class AppModel: ObservableObject {
     init(
         preferences: AppPreferences? = nil,
         library: LibraryStore? = nil,
-        transport: URLSessionTransport = URLSessionTransport(),
-        webBridge: OfficialPageBridge? = nil
+        transport: any HTTPTransport = URLSessionTransport(),
+        webBridge: (any WebReadingBridge)? = nil,
+        cookies: @escaping @Sendable (Platform) async -> String = SessionCookies.reader()
     ) {
         // 不用 `= .shared` 作默认参数：`AppPreferences` 是 `@MainActor` 的，
         // 默认参数表达式在调用方上下文求值，容易踩隔离规则的坑。在这里取
         // 单例（本类同样 MainActor 隔离），语义一样。
         let preferences = preferences ?? AppPreferences.shared
         self.preferences = preferences
-        self.transport = transport
         let bridge = webBridge ?? OfficialPageBridge()
         self.webBridge = bridge
         let store = library ?? AppModel.makeDefaultLibrary()
         self.library = store
 
-        let cookies = SessionCookies.reader()
         let reader = ReadingService(transport: transport, cookies: cookies, webBridge: bridge)
         self.reading = reader
         self.coordinator = SearchCoordinator(
@@ -305,7 +303,7 @@ final class AppModel: ObservableObject {
         coordinator.reset()
         searchSnapshot = coordinator.snapshot()
         activeReading = nil
-        webBridge.cancelAll()
+        (webBridge as? OfficialPageBridge)?.cancelAll()
         reading.clearCache()
         await SessionStore.shared.clearWebData()
         isClearingSessions = false
