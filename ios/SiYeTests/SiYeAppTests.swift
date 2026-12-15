@@ -43,11 +43,17 @@ final class SiYeAppTests: XCTestCase {
         settings.readerFontSize = 40
         settings.selectedPlatforms = []
         settings.usesGridLayout = true
+        XCTAssertTrue(settings.rememberSearches)
+        XCTAssertTrue(settings.rememberVisits)
+        settings.rememberSearches = false
+        settings.rememberVisits = false
         let restored = AppPreferences(defaults: defaults)
         XCTAssertEqual(restored.limitPerPlatform, Platform.maxLimitPerPlatform)
         XCTAssertEqual(restored.readerFontSize, 24)
         XCTAssertEqual(restored.selectedPlatforms, [])
         XCTAssertTrue(restored.usesGridLayout)
+        XCTAssertFalse(restored.rememberSearches)
+        XCTAssertFalse(restored.rememberVisits)
         restored.readerFontSize = .nan
         XCTAssertEqual(restored.readerFontSize, 18)
     }
@@ -76,6 +82,22 @@ final class SiYeAppTests: XCTestCase {
         model.toggleFavorite(article)
         XCTAssertTrue(model.library.isFavorite(article))
         XCTAssertTrue(UITestFixtures.makeModel().library.snapshot().entries.isEmpty)
+    }
+    func testDisabledHistoryDoesNotRecordOrReopenEvenIfEnabledAgain() {
+        let model = UITestFixtures.makeModel()
+        model.preferences.licenseAccepted = true
+        model.preferences.rememberSearches = false
+        model.preferences.rememberVisits = false
+        XCTAssertTrue(model.search(keyword: "临时查询"))
+        let item = SearchItem(platform: .bilibili, contentID: "BV1111111111", contentType: .video,
+                              title: "样本", url: "https://www.bilibili.com/video/BV1111111111")
+        model.recordVisit(item)
+        XCTAssertTrue(model.library.snapshot().history.isEmpty)
+        XCTAssertTrue(model.library.snapshot().searchHistory.isEmpty)
+        model.preferences.rememberSearches = true
+        model.leaveResults()
+        XCTAssertTrue(model.searchSnapshot.keyword.isEmpty)
+        XCTAssertTrue(model.coordinator.snapshot().platforms.isEmpty)
     }
     #endif
 

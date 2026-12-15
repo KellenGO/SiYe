@@ -71,6 +71,14 @@ final class AppPreferences: ObservableObject {
         }
     }
 
+    @Published var rememberSearches: Bool {
+        didSet { defaults.set(rememberSearches, forKey: Keys.rememberSearches) }
+    }
+
+    @Published var rememberVisits: Bool {
+        didSet { defaults.set(rememberVisits, forKey: Keys.rememberVisits) }
+    }
+
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         let modeRaw = defaults.string(forKey: Keys.themeMode) ?? ""
@@ -89,6 +97,8 @@ final class AppPreferences: ObservableObject {
         usesGridLayout = defaults.object(forKey: Keys.gridLayout) as? Bool ?? false
         let limit = defaults.integer(forKey: Keys.limitPerPlatform)
         limitPerPlatform = limit == 0 ? Platform.defaultLimitPerPlatform : max(1, min(limit, Platform.maxLimitPerPlatform))
+        rememberSearches = defaults.object(forKey: Keys.rememberSearches) as? Bool ?? true
+        rememberVisits = defaults.object(forKey: Keys.rememberVisits) as? Bool ?? true
         licenseAccepted = defaults.bool(forKey: Keys.licenseAccepted)
         let fontSize = defaults.double(forKey: Keys.readerFontSize)
         readerFontSize = !fontSize.isFinite || fontSize == 0 ? 18 : max(16, min(fontSize, 24))
@@ -112,6 +122,8 @@ final class AppPreferences: ObservableObject {
         static let sortMode = "siye.sortMode"
         static let gridLayout = "siye.gridLayout"
         static let limitPerPlatform = "siye.limitPerPlatform"
+        static let rememberSearches = "siye.rememberSearches"
+        static let rememberVisits = "siye.rememberVisits"
         static let licenseAccepted = "siye.licenseAccepted"
         static let readerFontSize = "siye.readerFontSize"
     }

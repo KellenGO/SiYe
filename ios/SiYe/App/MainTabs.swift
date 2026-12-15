@@ -9,6 +9,7 @@ import SiYeCore
 
 struct MainTabs: View {
     @EnvironmentObject private var model: AppModel
+    @EnvironmentObject private var preferences: AppPreferences
     @Environment(\.theme) private var theme
 
     /// 当前标签。
@@ -53,6 +54,12 @@ struct MainTabs: View {
             model.activeReading = nil
             showsResults = false
         })
+        .onChange(of: showsResults) { _, visible in
+            if !visible { model.leaveResults() }
+        }
+        .onChange(of: preferences.rememberSearches) { _, remember in
+            if !remember && !showsResults { model.discardSearch() }
+        }
         .onChange(of: model.searchSnapshot.keyword) { _, keyword in
             if keyword.isEmpty { showsResults = false }
         }

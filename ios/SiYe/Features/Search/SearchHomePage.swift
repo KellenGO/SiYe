@@ -36,11 +36,17 @@ struct SearchHomePage: View {
         .background(theme.background.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
         .refreshable { await model.refreshTrending() }
+        .onChange(of: preferences.rememberSearches) { _, remember in
+            if !remember { query = "" }
+        }
+        .onChange(of: lastKeyword) { _, keyword in
+            if keyword.isEmpty { query = "" }
+        }
         .confirmationDialog("清空最近搜索？", isPresented: $confirmClear, titleVisibility: .visible) {
             Button("清空搜索记录", role: .destructive) {
                 if model.changeLibrary("已清空搜索记录", { try model.library.clearSearchHistory() }) {
                     query = ""
-                    model.coordinator.reset()
+                    model.discardSearch()
                 }
             }
             Button("取消", role: .cancel) {}
@@ -222,7 +228,7 @@ struct SearchHomePage: View {
     private func submit(_ raw: String) {
         let keyword = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !keyword.isEmpty else { return }
-        query = keyword
+        query = preferences.rememberSearches ? keyword : ""
         searchFocused = false
         onSearch(keyword)
     }

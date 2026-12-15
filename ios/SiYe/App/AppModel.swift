@@ -29,6 +29,7 @@ final class AppModel: ObservableObject {
     @Published var toast: ToastMessage?
     /// 当前阅读的内容（从搜索结果 / 收藏 / 历史进入）。
     @Published var activeReading: ReadingTarget?
+    private var ephemeralSearch = false
 
     /// 订阅令牌。显式保存（而不是丢弃返回值）是为了将来能在 `unobserve` 时
     /// 精准退订；当前观察闭包对 `self` 弱引用，随对象释放自然失效。
@@ -111,7 +112,10 @@ final class AppModel: ObservableObject {
             toast = ToastMessage(text: "请先选择搜索平台", kind: .warning)
             return false
         }
-        changeLibrary { try library.recordSearch(keyword: trimmed, platforms: preferences.selectedPlatforms) }
+        ephemeralSearch = !preferences.rememberSearches
+        if !ephemeralSearch {
+            changeLibrary { try library.recordSearch(keyword: trimmed, platforms: preferences.selectedPlatforms) }
+        }
         coordinator.search(
             keyword: trimmed,
             platforms: preferences.selectedPlatforms,
@@ -134,6 +138,19 @@ final class AppModel: ObservableObject {
             toast = ToastMessage(text: (error as? LibraryError)?.userMessage ?? "本机资料保存失败", kind: .error)
             return false
         }
+    }
+
+    /// 关闭记录后只保留当前正在浏览的结果，离开时不在首页留下可重开的查询。
+    func leaveResults() {
+        guard ephemeralSearch || !preferences.rememberSearches else { return }
+        discardSearch()
+    }
+
+    func discardSearch() {
+        ephemeralSearch = false
+        coordinator.reset()
+        searchSnapshot = coordinator.snapshot()
+        reading.clearCache()
     }
 
     func loadMore() {
@@ -195,6 +212,7 @@ final class AppModel: ObservableObject {
     }
 
     func recordVisit(_ item: SearchItem) {
+        guard preferences.rememberVisits else { return }
         changeLibrary { try library.recordVisit(item) }
     }
 
@@ -281,11 +299,9 @@ final class AppModel: ObservableObject {
         isClearingSessions = true
         sessionChecks.removeAll()
         sessionStatuses.removeAll()
-        coordinator.reset()
-        searchSnapshot = coordinator.snapshot()
+        discardSearch()
         activeReading = nil
         (webBridge as? OfficialPageBridge)?.cancelAll()
-        reading.clearCache()
         await SessionStore.shared.clearWebData()
         isClearingSessions = false
         toast = ToastMessage(text: "已清除本机网页登录数据", kind: .info)
