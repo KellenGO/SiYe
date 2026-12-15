@@ -195,7 +195,7 @@ while True:
     manager = FavoritesJobManager()
     created = await manager.create(FavoritesJobRequest(platforms=["xhs"], sync_mode="auto"))
     try:
-        await asyncio.wait_for(manager.active_task(), 30)
+        await asyncio.wait_for(manager.active_task(), 15)
         response = await manager.get(created.job_id)
         assert response.platforms["xhs"].status == "timed_out"
         assert manager._recent.completed_at is not None

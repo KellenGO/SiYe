@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import time
 import uuid
 from datetime import datetime, timezone
 from typing import Dict, List, Optional
@@ -285,10 +286,18 @@ class FavoritesJobManager:
             await proc.stdin.drain()
             proc.stdin.close()
 
+            line_timeout = 90 if paged else _TIMEOUT
+            overall_timeout = _PAGED_TIMEOUT if paged else _TIMEOUT
+            deadline = time.monotonic() + overall_timeout
+
             async def read() -> bool:
                 done = False
                 while True:
-                    raw = await asyncio.wait_for(proc.stdout.readline(), timeout=90 if paged else _TIMEOUT)
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        raise asyncio.TimeoutError()
+                    async with asyncio.timeout(min(line_timeout, remaining)):
+                        raw = await proc.stdout.readline()
                     if not raw:
                         break
                     event = parse_event_line(raw.decode("utf-8", errors="replace").strip())
@@ -331,7 +340,7 @@ class FavoritesJobManager:
             # 持续排空 stderr，避免大量日志填满管道后 worker 卡死。
             stderr_task = asyncio.create_task(drain_stderr_to_eof(proc))
             try:
-                done = await asyncio.wait_for(read(), timeout=_PAGED_TIMEOUT if paged else _TIMEOUT)
+                done = await read()
             finally:
                 # 先结束子进程再回收 stderr_task，避免管道未关闭时在 Windows Proactor 下卡死。
                 await terminate_worker(proc, grace=5)
