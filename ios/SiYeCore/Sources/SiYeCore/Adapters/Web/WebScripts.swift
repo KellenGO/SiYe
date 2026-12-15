@@ -28,7 +28,8 @@ public enum XHSWebScripts {
       const searchIds = new Set(Array.isArray(feeds)
         ? feeds.map(f => f && (f.id || f.noteId || f.note_id)).filter(Boolean)
         : []);
-      const cards = [...document.querySelectorAll('section.note-item, .note-item')].filter(visible);
+      const cards = location.pathname === '/search_result'
+        ? [...document.querySelectorAll('section.note-item, .note-item')].filter(visible) : [];
       const items = [];
       for (const card of cards) {
         const link = card.querySelector('a.cover[href]') || card.querySelector('a.title[href]');
@@ -288,7 +289,7 @@ public enum DouyinWebScripts {
         items.push({ id, title, author, metric, thumbnail, url: url.origin + url.pathname });
       });
       return JSON.stringify({
-        items, challenge, loginVisible,
+        items, challenge, loginVisible, url: location.href,
         empty: /暂无搜索结果|没有找到相关/.test(body),
         hasMore: !/没有更多了|暂时没有更多/.test(body)
       });
@@ -323,7 +324,6 @@ public enum DouyinWebScripts {
         const id = row.aweme_id ?? row.awemeId;
         if (id == null || String(id) !== identity) return null;
         const video = row.video || {};
-        const rates = video.bit_rate || video.bitRate || [];
         const images = row.images || row.image_post_info?.images || row.imagePostInfo?.images || [];
         return {
           aweme_id: identity,
@@ -332,12 +332,7 @@ public enum DouyinWebScripts {
           create_time: row.create_time ?? row.createTime ?? null,
           statistics: row.statistics || {},
           images: Array.isArray(images) ? images.slice(0, 61).map(address) : [],
-          video: {
-            width: video.width, height: video.height,
-            play_addr: address(video.play_addr || video.playAddr),
-            cover: address(video.cover || video.origin_cover || video.originCover),
-            bit_rate: Array.isArray(rates) ? rates.slice(0, 8).map(v => ({ bit_rate: v.bit_rate ?? v.bitRate, format: v.format, play_addr: address(v.play_addr || v.playAddr) })) : []
-          }
+          video: { cover: address(video.cover || video.origin_cover || video.originCover) }
         };
       };
       const roots = [window.__SIYE_READING_DETAIL, window._ROUTER_DATA, window.__INITIAL_STATE__, window.__NEXT_DATA__];

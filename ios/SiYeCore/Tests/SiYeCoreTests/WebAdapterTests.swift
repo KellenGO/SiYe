@@ -234,6 +234,74 @@ final class WebAdapterTests: XCTestCase {
         }
     }
 
+    func testXHSRejectsMismatchedNoteAndLimitedContent() throws {
+        let item = makeItem(.xhs, id: xhsID, title: "原笔记", type: .note)
+        let row = ["id": xhsID, "url": "https://www.xiaohongshu.com/explore/aaaaaaaaaaaaaaaaaaaaaaaa", "title": "题目"]
+        XCTAssertTrue(try XHSWebParser.parseResults(xhsEnvelope([row]), page: 1).items.isEmpty)
+        for id in ["missing", xhsID] {
+            let envelope = WebScriptEnvelope(json: [
+                "complete": true, "id": id, "description": "正文", "limited": id == xhsID,
+            ])
+            XCTAssertThrowsError(try XHSWebParser.parseNoteDetail(envelope, item: item)) { error in
+                XCTAssertEqual((error as? PlatformError)?.kind, id == self.xhsID ? .unsupported : .parse)
+            }
+        }
+    }
+
+    func testDouyinGalleryMatchesPageOutputAndRefreshesCounts() throws {
+        let id = "7692362378063272891"
+        var item = makeItem(.douyin, id: id, title: "原视频")
+        item.metrics["like_count"] = 1
+        let cover = "https://p3.douyinpic.com/cover.jpg"
+        let image = "https://p3.douyinpic.com/post.jpg"
+        let envelope = WebScriptEnvelope(json: [
+            "id": id, "complete": true,
+            "data": [
+                "aweme_id": id,
+                "statistics": ["digg_count": 99],
+                "images": [["url_list": [cover]], ["url_list": ["https://bad.invalid/x", image]]],
+                "video": ["cover": ["url_list": [cover]]],
+            ],
+        ])
+        let detail = try DouyinWebParser.parseVideoDetail(envelope, item: item)
+        XCTAssertEqual(detail.imageURLs, [cover, image])
+        XCTAssertEqual(detail.item.metrics[MetricKey.likeCount.rawValue], 99)
+    }
+
+    func testDouyinRejectsMismatchesLoginAndEmptyMedia() {
+        let id = "7692362378063272891"
+        let item = makeItem(.douyin, id: id, title: "标题")
+        let cases: [([String: Any], FailureKind)] = [
+            (["id": "wrong", "data": ["aweme_id": id, "desc": "文字"]], .parse),
+            (["id": id, "data": ["aweme_id": "wrong", "desc": "文字"]], .parse),
+            (["id": id, "data": ["aweme_id": id], "loginVisible": true], .loginRequired),
+            (["id": id, "data": ["aweme_id": id]], .unsupported),
+        ]
+        for (row, kind) in cases {
+            var json = row
+            json["complete"] = true
+            XCTAssertThrowsError(try DouyinWebParser.parseVideoDetail(WebScriptEnvelope(json: json), item: item)) {
+                XCTAssertEqual(($0 as? PlatformError)?.kind, kind)
+            }
+        }
+    }
+
+    func testSearchContextSurvivesEncodingAndRejectsHomepage() throws {
+        for platform in [Platform.douyin, .xhs] {
+            for term in ["login", "passport", "signin 教程", "C++ / 代码 # 开源?&", "a%20b", "春天🐥"] {
+                let url = try XCTUnwrap(OfficialPageURLs.searchURL(platform: platform, keyword: term))
+                XCTAssertTrue(OfficialPageURLs.matchesSearch(url, platform: platform, keyword: term))
+                XCTAssertFalse(OfficialPageURLs.matchesSearch(url, platform: platform, keyword: "另一词"))
+                XCTAssertFalse(OfficialPageURLs.isLoginRedirect(url, platform: platform))
+            }
+            let home = try XCTUnwrap(platform.homeURL)
+            XCTAssertFalse(OfficialPageURLs.matchesSearch(home, platform: platform, keyword: "关键词"))
+            XCTAssertTrue(OfficialPageURLs.isLoginRedirect(home.appendingPathComponent("login"), platform: platform))
+        }
+        let foreign = try XCTUnwrap(URL(string: "https://example.com/search/test"))
+        XCTAssertFalse(OfficialPageURLs.matchesSearch(foreign, platform: .douyin, keyword: "test"))
+    }
+
     // MARK: 搜索 URL
 
     func testSearchURLsEncodeKeyword() {
