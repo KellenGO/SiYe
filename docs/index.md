@@ -66,4 +66,4 @@
 → `scripts/exe_clean_room_smoke.py` / `scripts/installer_clean_room_smoke.py`
 → `.github/workflows/release-package.yml`。落地页与使用说明网页在 `site/`（GitHub Pages 自动部署）。
 
-当前 [V1.2.0 发布检查](releases/v1.2.0.md)记录候选包验证及尚待真人确认的边界。
+当前 [V1.3.0 发布检查](releases/v1.3.0.md)记录候选包验证及尚待真人确认的边界。
