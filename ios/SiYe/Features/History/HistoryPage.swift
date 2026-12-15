@@ -54,7 +54,7 @@ struct HistoryPage: View {
                         }
                         .padding(.horizontal, Metrics.screenPadding)
                         .padding(.top, 6)
-                        .padding(.bottom, 28)
+                        .padding(.bottom, 96)
                     }
                 }
             }

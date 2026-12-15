@@ -29,7 +29,8 @@ struct SearchHomePage: View {
                 recentSection
             }
             .padding(.horizontal, Metrics.screenPadding)
-            .padding(.bottom, 32)
+            // 悬浮标签栏会盖住底部内容：留出足够余量，让最后一条能完整露出。
+            .padding(.bottom, 96)
         }
         .scrollDismissesKeyboard(.immediately)
         .background(theme.background.ignoresSafeArea())

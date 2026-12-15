@@ -26,7 +26,7 @@ struct SettingsPage: View {
                     aboutSection
                 }
                 .padding(.horizontal, Metrics.screenPadding)
-                .padding(.bottom, 28)
+                .padding(.bottom, 96)
             }
             .background(theme.background.ignoresSafeArea())
             .navigationBarHidden(true)

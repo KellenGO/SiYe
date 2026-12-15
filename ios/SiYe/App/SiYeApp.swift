@@ -6,12 +6,20 @@
 // 3. 引导（可跳过）以覆盖层形式出现，不阻断使用。
 
 import SwiftUI
+import UIKit
 import SiYeCore
 
 @main
 struct SiYeApp: App {
     @StateObject private var model = AppModel()
     @Environment(\.scenePhase) private var scenePhase
+
+    init() {
+        // 未选中的标签图标默认是纯黑（很重），改成系统次要文字色；选中色由
+        // `.tint(theme.brand)` 控制。只改这一个属性，不覆盖 TabBar 的外观，
+        // 这样 iOS 26/27 的悬浮玻璃标签栏样式不会被破坏。
+        UITabBar.appearance().unselectedItemTintColor = UIColor.secondaryLabel
+    }
 
     var body: some Scene {
         WindowGroup {

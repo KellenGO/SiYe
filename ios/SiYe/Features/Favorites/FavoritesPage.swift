@@ -109,17 +109,31 @@ struct FavoritesPage: View {
                 folderGrid
                 backupSection
                 if Self.favorites(in: model.librarySnapshot, folder: nil).isEmpty {
-                    EmptyStateView(
-                        systemImage: "star",
-                        title: "还没有收藏",
-                        message: "在搜索结果或阅读页点「收藏」，内容会保存在这台设备上，换网络也能看。",
-                        actionTitle: "去搜索",
-                        action: { openSearch() }
-                    )
+                    Card {
+                        VStack(spacing: 10) {
+                            Image(systemName: "star")
+                                .font(.system(size: 26, weight: .light))
+                                .foregroundStyle(theme.textTertiary)
+                            Text("还没有收藏")
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(theme.textPrimary)
+                            Text("在搜索结果或阅读页点「收藏」，内容会保存在这台设备上。")
+                                .font(.system(size: 12.5))
+                                .foregroundStyle(theme.textSecondary)
+                                .multilineTextAlignment(.center)
+                                .fixedSize(horizontal: false, vertical: true)
+                            SecondaryButton(title: "去搜索", systemImage: "magnifyingglass") {
+                                openSearch()
+                            }
+                            .padding(.top, 2)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 6)
+                    }
                 }
             }
             .padding(.horizontal, Metrics.screenPadding)
-            .padding(.bottom, 28)
+            .padding(.bottom, 96)
         }
         .onAppear {
             // 进入收藏页时刷新一次（数据已在内存，这里只是确保状态最新）。
@@ -521,7 +535,7 @@ struct FolderItemsView: View {
                     }
                     .padding(.horizontal, Metrics.screenPadding)
                     .padding(.top, 6)
-                    .padding(.bottom, 28)
+                    .padding(.bottom, 96)
                 }
             }
         }

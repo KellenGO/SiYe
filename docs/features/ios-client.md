@@ -82,11 +82,11 @@ Bundle ID 默认 `com.kellengo.siye`，最低支持 iOS 17.0，目标 iOS 27.0�
 - **B站视频不站内播放。** B站/抖音视频的播放地址是签名 URL 且随时失效，移动端直接播会频繁失败；站内只读文字与封面，播放跳官方 App 或网页。
 - **未用真实付费/登录账号完成全量真机验收。** 核心签名（B站 WBI、知乎 x-zse-96）用桌面端 Python 参考实现生成的固定向量做了硬断言；B站搜索与三平台热搜用真实接口做了实机冒烟（2026-12-15）。知乎需要登录态、小红书与抖音需要网页取数，这三条的真实账号链路与真机 UI 仍需在有设备时补测。
 - **不包含 AI 模式、研究空间、远程收藏同步。** 第一版聚焦聚合搜索、阅读与本地收藏；这些是桌面端后续可选能力，移动端暂未移植。
-- **模拟器 UI 自动化未接入。** 当前 CI 只跑单元测试与编译；真机手势、WebView 交互与页面滚动需在设备上人工验证。
+- **模拟器 UI 冒烟只覆盖导航。** `SiYeUITests` 在模拟器上走「使用须知 → 引导 → 首页 → 五个标签页 → 深浅切换」并截图，但**不触发真实搜索**（避免依赖账号与网络）。真实平台的搜索、登录、WebView 页面取数与正文渲染仍需真机人工验收；CI 的 `ui-smoke` 任务只在手动触发 workflow_dispatch 时运行。
 
 ## 测试怎么跑
 
-- 核心库：`cd ios/SiYeCore && swift test`（101 项）。覆盖摘要与签名固定向量、B站/知乎解析、网页脚本信封解析、正文 HTML 解析、排序去重、收藏库语义、热搜解析。Windows 上需要先装 Swift 工具链（见仓库根 `docs/features/ios-client.md` 的构建说明）。
+- 核心库：`cd ios/SiYeCore && swift test`（127 项）。覆盖摘要与签名固定向量、B站/知乎解析、网页脚本信封解析、正文 HTML 解析、排序去重、收藏库语义、热搜解析。Windows 上需要先装 Swift 工具链（见仓库根 `docs/features/ios-client.md` 的构建说明）。
 - 工程校验：`python ios/scripts/validate_project.py --verbose`（pbxproj、plist、资产目录、Swift 括号平衡）。
 - App 层：CI 的 `xcodebuild test -only-testing:SiYeTests`（模拟器），以及 `SwfitPM` 核心测试。
 - 真实接口冒烟：`ios/SiYeCore` 的临时 smoke target 曾在 2026-12-15 验证 B站搜索与三平台热搜；该 target 不随仓库保留，避免把网络测试混进单元测试。

@@ -262,7 +262,23 @@ CI 在 push / PR 到 `master` 时运行后端测试、前端搜索测试与 buil
 - 收藏、稍后再看、自建收藏夹、备注、历史与设置只保存在本机；
 - 不含云端服务，不保存账号密码，不代过验证码。
 
-开发机是 Windows、没有 Xcode，所以编译与打包在 GitHub Actions 的 `xcode-27` 运行器上完成，产出**未签名 IPA**（`SiYe-iOS-unsigned.ipa`），用 AltStore / Sideloadly 或自己的开发者证书重签后安装。核心逻辑（签名、解析、排序、去重、收藏库）是纯 Swift 包 `ios/SiYeCore`，可在 Windows 上 `swift test`。
+**自己打包与自签：**
+
+1. 在 GitHub 仓库的 **Actions → iOS Client → Run workflow**（或直接推送 `ios/**`），等 `Build app and package IPA` 完成；
+2. 在该次运行页面底部下载构建产物 `siye-ios`（压缩包内是 `SiYe-iOS-unsigned.ipa`）；
+3. 用 AltStore / Sideloadly / TrollStore 等工具用自己的 Apple ID 重签并安装，或者在你的 Mac 上用 Xcode 打开 `ios/SiYe.xcodeproj`，在 Signing & Capabilities 选自己的 Team、把 Bundle ID 改成你自己的，然后直接运行到真机或归档导出 IPA；
+4. Bundle ID 默认 `com.kellengo.siye`，最低 iOS 17.0，目标 iOS 27.0。
+
+也可以用命令行（macOS + Xcode 27）：
+
+```bash
+xcodebuild build -project ios/SiYe.xcodeproj -scheme SiYe -configuration Release \
+  -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath ios/build \
+  CODE_SIGNING_ALLOWED=NO
+# 未签名 IPA = 用 Payload/SiYe.app 打包成 zip 后改名 .ipa（CI 的 Package unsigned IPA 步骤就是这么做的）
+```
+
+核心逻辑（签名、解析、排序、去重、收藏库、网页脚本解析）是纯 Swift 包 `ios/SiYeCore`，不依赖 Xcode，可在 Windows / Linux 上 `swift test`（本机已有 127 项测试）；App 层与真机/模拟器构建由 CI 的 `xcode-27` 运行器验证。
 
 ### Android（独立仓库）
 

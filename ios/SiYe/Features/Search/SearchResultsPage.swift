@@ -87,7 +87,7 @@ struct SearchResultsPage: View {
                 }
                 .padding(.horizontal, Metrics.screenPadding)
                 .padding(.top, 8)
-                .padding(.bottom, 28)
+                .padding(.bottom, 96)
             }
             .scrollDismissesKeyboard(.immediately)
         }
