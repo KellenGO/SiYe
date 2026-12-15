@@ -63,6 +63,27 @@ public enum TransportError: Error, Sendable {
 import FoundationNetworking
 #endif
 
+/// 接口请求可能包含本机登录信息。拒绝跨域、降级和带 URL 凭据的跳转。
+final class APIRequestPolicy: NSObject, URLSessionTaskDelegate {
+    static func permits(_ url: URL) -> Bool {
+        url.scheme?.lowercased() == "https" && url.host?.isEmpty == false &&
+            url.user == nil && url.password == nil && (url.port ?? 443) == 443
+    }
+
+    static func permitsRedirect(from: URL?, to: URL?) -> Bool {
+        guard let from, let to, permits(from), permits(to) else { return false }
+        return from.host?.lowercased() == to.host?.lowercased()
+    }
+
+    func urlSession(
+        _ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void
+    ) {
+        let allowed = Self.permitsRedirect(from: task.originalRequest?.url, to: request.url)
+        completionHandler(allowed ? request : nil)
+    }
+}
+
 /// 基于 `URLSession` 的真实传输实现。
 ///
 /// 移动网络下超时、断网、TLS 失败远比桌面常见，所以这里把 `URLError` 的
@@ -79,7 +100,8 @@ public final class URLSessionTransport: HTTPTransport, @unchecked Sendable {
         config.httpCookieStorage = nil
         config.requestCachePolicy = .reloadIgnoringLocalCacheData
         config.urlCache = nil
-        self.session = URLSession(configuration: config)
+        config.urlCredentialStorage = nil
+        self.session = URLSession(configuration: config, delegate: APIRequestPolicy(), delegateQueue: nil)
     }
 
     public func send(
@@ -89,7 +111,9 @@ public final class URLSessionTransport: HTTPTransport, @unchecked Sendable {
         body: Data?,
         timeoutSeconds: TimeInterval
     ) async throws -> HTTPResponse {
+        guard APIRequestPolicy.permits(url) else { throw TransportError.invalidURL }
         var request = URLRequest(url: url)
+        request.httpShouldHandleCookies = false
         request.httpMethod = method
         request.timeoutInterval = timeoutSeconds
         request.httpBody = body

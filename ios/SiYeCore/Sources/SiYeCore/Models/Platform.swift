@@ -63,6 +63,21 @@ public enum Platform: String, CaseIterable, Codable, Sendable, Identifiable {
         }
     }
 
+    /// 原生请求只发往这两个接口主机。网页会话由 WebKit 自行管理。
+    /// 只同步可用于所有路径的有效 Cookie，不能把登录子域的专用 Cookie 带到接口。
+    public func acceptsSessionCookie(domain: String, path: String, expires: Date?, now: Date = Date()) -> Bool {
+        guard path == "/", expires.map({ $0 > now }) ?? true else { return false }
+        let host: String
+        switch self {
+        case .bilibili: host = "api.bilibili.com"
+        case .zhihu: host = "www.zhihu.com"
+        case .xhs, .douyin: return false
+        }
+        let domain = domain.lowercased()
+        if domain == host || domain == "." + host { return true }
+        return domain.hasPrefix(".") && ownsCookieDomain(domain) && host.hasSuffix(domain)
+    }
+
     /// 搜索一次要多少条。桌面端默认 20、上限 40；这里同样夹紧。
     public static let defaultLimitPerPlatform = 20
     public static let maxLimitPerPlatform = 40

@@ -176,3 +176,32 @@ final class TextTests: XCTestCase {
         XCTAssertFalse(FailureKind.cancelled.shouldUncheckPlatform)
     }
 }
+
+final class RequestPolicyTests: XCTestCase {
+    func testCookieScopeMatchesNativeHostsOnly() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        XCTAssertTrue(Platform.bilibili.acceptsSessionCookie(domain: ".bilibili.com", path: "/", expires: nil))
+        XCTAssertTrue(Platform.zhihu.acceptsSessionCookie(domain: "WWW.ZHIHU.COM", path: "/", expires: now.addingTimeInterval(1), now: now))
+        XCTAssertTrue(Platform.bilibili.acceptsSessionCookie(domain: ".api.bilibili.com", path: "/", expires: nil))
+        for domain in ["bilibili.com", "www.bilibili.com", ".passport.bilibili.com", ".com", ".bilibili.com.evil.net", ".zhihu.com", ""] {
+            XCTAssertFalse(Platform.bilibili.acceptsSessionCookie(domain: domain, path: "/", expires: nil), domain)
+        }
+        XCTAssertFalse(Platform.zhihu.acceptsSessionCookie(domain: ".zhihu.com", path: "/signin", expires: nil))
+        XCTAssertFalse(Platform.zhihu.acceptsSessionCookie(domain: ".zhihu.com", path: "/", expires: now, now: now))
+        XCTAssertFalse(Platform.xhs.acceptsSessionCookie(domain: ".xiaohongshu.com", path: "/", expires: nil))
+        XCTAssertFalse(Platform.douyin.acceptsSessionCookie(domain: ".douyin.com", path: "/", expires: nil))
+    }
+
+    func testAPIOriginIsPreservedOnRedirect() {
+        let original = URL(string: "https://api.bilibili.com/path")
+        let valid = URL(string: "https://API.BILIBILI.COM:443/new")
+        XCTAssertTrue(APIRequestPolicy.permitsRedirect(from: original, to: valid))
+        XCTAssertFalse(APIRequestPolicy.permitsRedirect(from: nil, to: valid))
+        XCTAssertFalse(APIRequestPolicy.permitsRedirect(from: original, to: nil))
+        for target in ["https://www.bilibili.com", "https://api.bilibili.com.evil.net",
+                       "http://api.bilibili.com", "https://api.bilibili.com:8443",
+                       "https://u:p@api.bilibili.com", "file:///tmp/test"] {
+            XCTAssertFalse(APIRequestPolicy.permitsRedirect(from: original, to: URL(string: target)), target)
+        }
+    }
+}
