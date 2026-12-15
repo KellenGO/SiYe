@@ -345,12 +345,12 @@ export function FavoritesPage({ activeTab, onTabChange, onNavigateAccounts }: Fa
   };
 
   const localHeading = activeCollection
-    ? `「${customCollectionLabel(activeCollection.name)}」共 ${activeCollection.item_count} 条 · 收藏与备注保存在本机`
+    ? `「${customCollectionLabel(activeCollection.name)}」共 ${activeCollection.item_count} 条`
     : selection.kind === "default"
-      ? `${defaultCount} 条默认收藏 · 点击收藏按钮可独立加入或移出`
+      ? `${defaultCount} 条`
       : selection.kind === "watch_later"
-        ? `${watchLaterCount} 条稍后再看 · 不会修改平台原生收藏`
-        : `${savedCount} 条已收藏 · 收藏与备注保存在本机`;
+        ? `${watchLaterCount} 条`
+        : `${savedCount} 条`;
 
   const openLocalFolder = (next: LibrarySelection) => {
     localGridScrollY.current = window.scrollY;
@@ -396,9 +396,7 @@ export function FavoritesPage({ activeTab, onTabChange, onNavigateAccounts }: Fa
       <div className="collection-heading">
         <div className="page-heading">
           <div>
-            <p className="eyebrow">YOUR COLLECTION</p>
-            <h1>留住值得再看的内容</h1>
-            <p className="description">{tab === "local" ? "给有用的内容一个位置，也记下自己的想法。" : "把不同平台的收藏放在一起，慢慢阅读。"}</p>
+            <h1>收藏</h1>
           </div>
           {tab === "local" && <div className="local-heading-actions">
             <details className="backup-details"><summary className="btn">备份管理</summary><BookmarkBackup library={library} /></details>
@@ -416,7 +414,7 @@ export function FavoritesPage({ activeTab, onTabChange, onNavigateAccounts }: Fa
         ) : (
           <>
             <div className="page-heading remote-heading">
-              <div><h2>跨平台收藏</h2><p className="description">从已登录的平台读取收藏，可再保存到本地。</p></div>
+              <div><h2>跨平台收藏</h2></div>
               <button type="button" className="btn primary" disabled={remote.cancelling || (!remote.canCancel && (remote.busy || !selected.size))} onClick={() => remote.canCancel ? void remote.cancel() : void remote.sync([...selected])}>
                 {remote.busy || remote.cancelling ? <Loader2 className="spinner" aria-hidden="true" /> : <RefreshCw />}
                 {remote.cancelling ? "正在取消" : remote.canCancel ? "正在同步 · 取消" : remote.busy ? "正在启动同步" : "同步所选平台 / 继续"}
@@ -430,7 +428,6 @@ export function FavoritesPage({ activeTab, onTabChange, onNavigateAccounts }: Fa
                 <span>{PLATFORM_LABELS[platform]}</span>
               </button>)}
             </div>
-            <p className="collection-count">同步所选平台 / 继续：跟进平台收藏夹内容，只新增。不会修改平台上的收藏。</p>
             <details className="remote-advanced">
               <summary>高级操作</summary>
               <div className="remote-advanced-content">
@@ -470,7 +467,7 @@ export function FavoritesPage({ activeTab, onTabChange, onNavigateAccounts }: Fa
       {tab === "local" && localFolderRoot ? (
         <section className="local-folder-browser" aria-label="本地收藏夹图标模式">
           <div className="local-folder-intro">
-            <div><span className="eyebrow">LOCAL FOLDERS</span><h2>本地收藏夹</h2><p>把收藏分门别类，之后回来更容易找到。</p></div>
+            <div><h2>本地收藏夹</h2></div>
             <button type="button" className="btn small" onClick={() => setCreating(true)}><FolderPlus aria-hidden="true" />新建收藏夹</button>
           </div>
           <section className="local-folder-section" aria-label="快捷分类"><h3>快捷分类</h3><div className="local-folder-grid">
@@ -519,7 +516,7 @@ export function FavoritesPage({ activeTab, onTabChange, onNavigateAccounts }: Fa
             </div>
             {activeCollection && <div className="local-folder-detail-heading">
               <span className="local-folder-detail-cover">{activeCover && <img src={activeCover} alt="" />}</span>
-              <div className="local-folder-detail-title"><span className="eyebrow">LOCAL FOLDER</span><h2 title={customCollectionLabel(activeCollection.name)}>{customCollectionLabel(activeCollection.name)}</h2><p>{activeCollection.item_count} 条内容 · 本地收藏夹</p>{activeCollection.description && <p className="local-folder-detail-description">{activeCollection.description}</p>}</div>
+              <div className="local-folder-detail-title"><h2 title={customCollectionLabel(activeCollection.name)}>{customCollectionLabel(activeCollection.name)}</h2><p>{activeCollection.item_count} 条</p>{activeCollection.description && <p className="local-folder-detail-description">{activeCollection.description}</p>}</div>
             </div>}
 
             {library.loading && !library.items.length ? (
@@ -593,7 +590,7 @@ export function FavoritesPage({ activeTab, onTabChange, onNavigateAccounts }: Fa
         <div className="empty" role="status"><div className="empty-symbol"><Loader2 className="spinner" /></div><h2>正在整理你的收藏</h2><p>先获取列表，再补充内容信息。</p></div>
       ) : data ? (
         <>
-          <p className="collection-count">已保存 {results.length} 条收藏 · 已有内容会继续保留</p>
+          <p className="collection-count">已保存 {results.length} 条收藏</p>
           <div className="progress-strip" aria-live="polite">
             {Object.entries(platforms).map(([platform, info]) => info && <span key={platform} className="progress-item">
               {PLATFORM_LABELS[platform as PlatformSlug]}：{info.status === "running" ? "同步中" : STATUS_LABELS[info.status]} · 本次同步 {info.result_count} 条 · 已保存 {retainedCounts[platform as PlatformSlug]} 条
@@ -608,7 +605,7 @@ export function FavoritesPage({ activeTab, onTabChange, onNavigateAccounts }: Fa
               <button type="button" className="remote-folder-back" onClick={closeRemoteFolder}><ArrowLeft aria-hidden="true" />返回收藏夹</button>
               <div className="remote-folder-title"><div><span className="remote-readonly">平台只读</span><h2>{remoteFolderView.name}</h2><p>{PLATFORM_LABELS[remoteFolderView.platform]} · 本机已同步 {remoteFolderView.item_count} 条</p></div></div>
               {remoteFolderLoading && !remoteFolderItems ? <div className="empty"><Loader2 className="spinner" /><p>正在读取收藏…</p></div> : remoteFolderError && !remoteFolderItems ? <div className="empty"><div className="empty-symbol"><AlertTriangle /></div><h2>收藏夹读取失败</h2><p>没有取到「{remoteFolderView.name}」里的内容，可能是本机服务暂时不可用。</p><button type="button" className="btn small" onClick={() => void loadRemoteFolder(remoteFolderView)}>重试</button></div> : remoteFolderItems?.items.length ? <>
-                <p className="collection-count">已显示 {remoteFolderItems.items.length} / {remoteFolderItems.total} 条。加载更多后，可搜索和导出更多内容。</p>
+                <p className="collection-count">已显示 {remoteFolderItems.items.length} / {remoteFolderItems.total} 条</p>
                 <ResultTabs viewScope="remote-folder" key={`${remoteFolderView.account}-${remoteFolderView.folder}-${remoteFolderItems.items.length}`} results={remoteFolderItems.items} overall="completed" jobId="remote-folder" platforms={[remoteFolderView.platform]} library={library} pageSize={remoteFolderItems.items.length} />
                 {remoteFolderError && <div className="status-line"><span className="status-message"><AlertTriangle />加载更多失败，已有内容不受影响。</span><button type="button" className="text-link" onClick={() => void loadRemoteFolder(remoteFolderView, remoteFolderItems.items.length)}>重试</button></div>}
                 {remoteFolderItems.items.length < remoteFolderItems.total && <div className="library-batch-bar"><span>还有 {remoteFolderItems.total - remoteFolderItems.items.length} 条收藏</span><button type="button" className="btn small" disabled={remoteFolderLoading} onClick={() => void loadRemoteFolder(remoteFolderView, remoteFolderItems.items.length)}>{remoteFolderLoading ? "正在读取" : "显示更多"}</button></div>}
@@ -616,7 +613,7 @@ export function FavoritesPage({ activeTab, onTabChange, onNavigateAccounts }: Fa
             </section>
           ) : <>
             {remoteFolders.length > 0 && <section className="remote-folder-section" aria-label="平台收藏夹">
-              <div className="remote-folder-intro"><div><span className="eyebrow">PLATFORM FOLDERS</span><h2>平台收藏夹</h2><p>浏览平台上的收藏，也可以另存到自己的本地收藏夹。</p></div><span className="remote-readonly">来自平台</span></div>
+              <div className="remote-folder-intro"><div><h2>平台收藏夹</h2></div><span className="remote-readonly">来自平台</span></div>
               <div className="remote-folder-grid">
                 {remoteFolders.map((folder) => <button type="button" className="remote-folder-card" key={`${folder.platform}:${folder.account}:${folder.folder}`} onClick={() => openRemoteFolder(folder)}>
                   <span className="remote-folder-stack" aria-hidden="true"><span /><span /></span>
@@ -626,7 +623,7 @@ export function FavoritesPage({ activeTab, onTabChange, onNavigateAccounts }: Fa
               </div>
             </section>}
             {/* 保留 V0.3 的平台页签和全部内容入口；它不冒充一个真实平台收藏夹。 */}
-            <section className="remote-all-section"><h2>全部内容</h2><p className="collection-count">汇总已同步的跨平台收藏；继续显示更多后，可搜索和导出更多内容。</p><ResultTabs viewScope="remote-all" results={results} overall={data.overall} jobId={data.job_id} platforms={Object.keys(platforms) as PlatformSlug[]} library={library} fetchedAt={fetchedAt} pageSize={100} /></section>
+            <section className="remote-all-section"><h2>全部内容</h2><ResultTabs viewScope="remote-all" results={results} overall={data.overall} jobId={data.job_id} platforms={Object.keys(platforms) as PlatformSlug[]} library={library} fetchedAt={fetchedAt} pageSize={100} /></section>
           </>}
         </>
       ) : (

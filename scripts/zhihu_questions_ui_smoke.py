@@ -108,7 +108,7 @@ def main(web_dist=ROOT / "webui" / "dist", output=ROOT / "build" / "zhihu-questi
                 page.on("pageerror", lambda error: errors.append(str(error)))
                 page.goto(origin + "/#/search")
                 expect(page.locator(".local-content-card")).to_have_count(1)
-                expect(page.get_by_text("已获取 1 条回答", exact=True)).to_be_visible()
+                expect(page.get_by_text("1 条回答", exact=True)).to_be_visible()
                 page.get_by_role("button", name="选择回答收藏 你去过最离谱的景区是什么？", exact=True).click()
                 drawer = page.get_by_role("dialog", name="内容阅读", exact=True)
                 expect(drawer.locator(".local-content-detail")).to_have_count(2)

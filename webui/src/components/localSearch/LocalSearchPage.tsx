@@ -8,7 +8,6 @@ import {
   Loader2,
   MessageSquare,
   Search,
-  ShieldCheck,
   StickyNote,
   X,
 } from "lucide-react";
@@ -232,10 +231,6 @@ export function LocalSearchPage({
 
       <div className="local-search-heading">
         <h1>{t("localSearch.title")}</h1>
-        <span className="local-search-privacy">
-          <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
-          {t("localSearch.privacyBadge")}
-        </span>
       </div>
 
       <form className="local-search-form" onSubmit={handleSubmit}>
@@ -355,7 +350,6 @@ export function LocalSearchPage({
                       {t(`localSearch.bucket.${key}`)}
                     </span>
                     <strong>{t("localSearch.hitCount", { count })}</strong>
-                    <span>{t(`localSearch.bucketDesc.${key}`)}</span>
                   </button>
                   {canJump && (
                     <button

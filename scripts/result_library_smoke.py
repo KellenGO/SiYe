@@ -304,7 +304,7 @@ def main() -> None:
             expect(page.get_by_text("原文链接已复制", exact=True)).to_be_visible()
             assert page.evaluate("navigator.clipboard.readText()") == video["url"]
             page.goto(origin + "/#/favorites/local")
-            expect(page.get_by_role("heading", name="留住值得再看的内容", exact=True)).to_be_visible()
+            expect(page.get_by_role("heading", name="收藏", exact=True)).to_be_visible()
             page.locator('[data-local-folder="all"]').click()
             expect(page.get_by_role("button", name="网格", exact=True)).to_have_attribute("aria-pressed", "true")
             page.get_by_role("button", name="查看内容信息：研究素材视频", exact=True).click()

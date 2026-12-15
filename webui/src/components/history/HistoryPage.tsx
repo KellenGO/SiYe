@@ -60,9 +60,7 @@ export function HistoryPage() {
       <div className="collection-heading">
         <div className="page-heading">
           <div>
-            <p className="eyebrow">WATCH HISTORY</p>
-            <h1>看过的，都在这儿</h1>
-            <p className="description">点开过的内容会自动记下来，方便你回头再找。只保留最近 1000 条。</p>
+            <h1>观看历史</h1>
           </div>
         </div>
         <p className="collection-count">
@@ -78,7 +76,7 @@ export function HistoryPage() {
 
       {history.views.length > 0 && (
         <div className="library-batch" role="status" style={{ marginBottom: "12px" }}>
-          <span>已记录 {history.views.length} 条观看</span>
+          <span>共 {history.views.length} 条</span>
           <button type="button" className="btn danger" disabled={busy} onClick={() => setConfirmClear(true)}>
             <Trash2 />清空历史
           </button>
@@ -89,7 +87,6 @@ export function HistoryPage() {
         <div className="empty" role="status">
           <div className="empty-symbol"><Loader2 className="spinner" /></div>
           <h2>正在读取本机历史</h2>
-          <p>观看历史保存在本机，清理浏览器缓存也不会丢。</p>
         </div>
       ) : results.length ? (
         <ResultTabs

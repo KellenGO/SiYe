@@ -230,12 +230,13 @@ function DrawerPanel({ result, library, onClose, savedView = false, fetchedAt = 
       <div className="local-content-drawer-body">
         {preview}
         {isQuestion && <section className="zhihu-question-heading">
-          <p className="local-content-detail-source">知乎 · 问题</p><h3>{result.question!.title}</h3>
-          <p className="local-content-detail-meta">已加载 {sources.length} 条回答 · 按已获取回答的赞数排序</p>
-          {result.question!.metrics.view_count !== undefined && <p className="local-content-detail-meta">问题浏览量：{result.question!.metrics.view_count.toLocaleString("zh-CN")}</p>}
-          {result.question!.metrics.answer_count !== undefined && <p className="local-content-detail-meta">问题回答总数：{result.question!.metrics.answer_count.toLocaleString("zh-CN")}</p>}
+        <p className="local-content-detail-source">知乎 · 问题</p><h3>{result.question!.title}</h3>
+          <p className="local-content-detail-meta">
+            {sources.length} 条回答
+            {result.question!.metrics.answer_count !== undefined && ` / 共 ${result.question!.metrics.answer_count.toLocaleString("zh-CN")} 条`}
+            {result.question!.metrics.view_count !== undefined && ` · ${result.question!.metrics.view_count.toLocaleString("zh-CN")} 浏览`}
+          </p>
           <a className="btn small" href={result.question!.url} target="_blank" rel="noreferrer">在知乎打开问题<ArrowUpRight aria-hidden="true" /></a>
-          <p className="local-content-detail-meta">选择具体回答阅读或收藏。</p>
         </section>}
         {sources.map((snapshot) => {
           const item = items.find((item) => item.key === resultKey(snapshot));
@@ -253,7 +254,7 @@ function DrawerPanel({ result, library, onClose, savedView = false, fetchedAt = 
           </>;
           const actions = <>
             {metrics.length ? <section className="local-content-metric-chart" aria-label="互动数据">
-              <div className="local-content-metric-heading"><h4>互动数据</h4><span>数量对比</span></div>
+              <div className="local-content-metric-heading"><h4>互动数据</h4></div>
               <dl className="local-content-metrics">{metrics.map(({ key, label }) => {
                 const Icon = METRIC_ICONS[key];
                 return <div key={key}><dt><Icon aria-hidden="true" />{label}</dt><dd>
@@ -261,7 +262,6 @@ function DrawerPanel({ result, library, onClose, savedView = false, fetchedAt = 
                   <span className="local-content-metric-value">{source.metrics_approximate?.includes(key) ? "约 " : ""}{source.metrics[key].toLocaleString("zh-CN")}</span>
                 </dd></div>;
               })}</dl>
-              <p className="local-content-metric-caption">条形长度以当前最大值为基准，不代表占比。</p>
             </section>
               : <p className="local-content-detail-meta">暂无互动数据</p>}
             {(library || renderExtraActions) && <div className="local-content-actions">

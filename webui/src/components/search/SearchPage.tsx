@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { AlertTriangle, ArrowLeft, Clock3, RotateCcw, Loader2, RefreshCw } from "lucide-react";
+import { AlertTriangle, ArrowLeft, Clock3, CornerDownLeft, History, RotateCcw, Loader2, RefreshCw } from "lucide-react";
 import { SearchBar } from "./SearchBar";
 import { PlatformStatus } from "./PlatformStatus";
 import { ResultTabs } from "./ResultTabs";
@@ -343,7 +343,7 @@ export function SearchPage({ active = true, homeRequested: isHome = false, onSea
           {homePreferences.history && (
             <section className="panel home-history" aria-labelledby="home-history-heading">
               <div className="panel-heading">
-                <h2 id="home-history-heading" ref={historyHeading} tabIndex={-1}><Clock3 aria-hidden="true" />{t("search.recent")}</h2>
+                <h2 id="home-history-heading" ref={historyHeading} tabIndex={-1}><History aria-hidden="true" />{t("search.recent")}</h2>
                 {history.length > 0 && <button type="button" className="text-link" disabled={busy}
                   onClick={(event) => setClearHistoryTarget(event.currentTarget)}>{t("search.clear")}</button>}
               </div>
@@ -352,7 +352,9 @@ export function SearchPage({ active = true, homeRequested: isHome = false, onSea
                   {history.slice(0, 10).map((item) => (
                     <li key={`${item.keyword}-${item.searchedAt}`}>
                       <button type="button" title={item.keyword} onClick={() => handleKeywordPick(item.keyword)}>
-                        {item.keyword}
+                        <Clock3 className="home-history-icon" aria-hidden="true" />
+                        <span className="home-history-keyword">{item.keyword}</span>
+                        <CornerDownLeft className="home-history-pick" aria-hidden="true" />
                       </button>
                     </li>
                   ))}
@@ -385,11 +387,9 @@ export function SearchPage({ active = true, homeRequested: isHome = false, onSea
             <div className="absolute right-0 top-full z-20 mt-2 w-52 rounded-xl border border-cyber-border-subtle bg-cyber-bg-secondary p-3 shadow-lg space-y-3">
               <button type="button" onClick={handleRefresh} disabled={busy} className={TOOL_BUTTON}
                 aria-label="刷新结果">刷新结果</button>
-              <p className="text-cyber-text-muted">从头搜索，开始新的轮次记录。</p>
               {displayJobResponse.completed_at && <p className="text-cyber-text-muted">
                 {t("search.completedAt")} {new Date(displayJobResponse.completed_at).toLocaleTimeString()}
               </p>}
-              {exploration && <p className="text-cyber-text-muted">本轮列表请求 {exploration.page_requests} 次，过滤重复来源 {exploration.duplicates} 条。每个主题最多 20 轮。</p>}
               {exploration && <label className="block text-cyber-text-secondary">查看轮次
                 <select aria-label="查看轮次" disabled={busy} value={selectedRound ?? exploration.round}
                   onChange={(event) => setSelectedRound(Number(event.target.value) === exploration.round ? null : Number(event.target.value))}

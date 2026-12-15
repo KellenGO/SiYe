@@ -52,7 +52,7 @@ export function ReadingComments({ source, bodyLoading, id, hidden = false }: { s
       <div className="reader-comment-list">{groupReadingComments(comments.entries).map(({ entry, replies }) => <article className="reader-comment-thread" key={entry.id} aria-label={`${entry.author || "用户"}的${entry.parent_id ? "回复" : "评论"}`}>
         <CommentEntry entry={entry} />
         {replies.length > 0 && <div className="reader-comment-replies" role="group" aria-label={`回复 ${entry.author || "用户"}`}>
-          <div className="reader-replies-label">已加载 {replies.length} 条回复</div>
+          <div className="reader-replies-label">{replies.length} 条回复</div>
           {replies.map(reply => <CommentEntry key={reply.id} entry={reply} replyTo={entry.author || "用户"} />)}
         </div>}
       </article>)}</div>

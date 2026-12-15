@@ -97,7 +97,7 @@ function LimitRow({
 export function SearchSettings({ limits, setLimit, resetAll }: UsePlatformLimitsResult) {
   return (
 <section className="settings-section-enter">
-        <div className="settings-title"><h2>搜索设置</h2><p>为不同平台，留出合适的搜索数量。</p></div>
+        <div className="settings-title"><h2>搜索设置</h2></div>
         <div>
           {PLATFORM_ORDER.map((p) => (
             <LimitRow
@@ -108,8 +108,7 @@ export function SearchSettings({ limits, setLimit, resetAll }: UsePlatformLimits
             />
           ))}
         </div>
-        <div className="setting-footer"><span>修改后从下一次搜索开始生效</span><button type="button" className="text-link" onClick={resetAll}>恢复默认数量</button></div>
-        <div className="info-box"><h3>多一点内容，也需要多一点时间</h3><p>数量越大，搜索耗时可能越长，也更容易遇到平台请求限制。默认每个平台 20 条；需要更多时，可以在结果页继续搜索。</p></div>
+        <div className="setting-footer"><span>下一次搜索生效</span><button type="button" className="text-link" onClick={resetAll}>恢复默认数量</button></div>
       </section>
   );
 }

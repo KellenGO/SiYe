@@ -222,7 +222,6 @@ export function Header({ viewMode, settingsSection, onNavigate }: HeaderProps) {
         <div className="brand-link" aria-label={t('header.brandLabel')}>
           <img className="brand-mark" src="/siye-icon.png" alt="" width={30} height={30} />
           <strong className="brand-name">{t('brand.name')}</strong>
-          <span className="brand-caption">{t('header.brandCaption')}</span>
         </div>
 
         {/* 导航 */}
@@ -253,6 +252,7 @@ export function Header({ viewMode, settingsSection, onNavigate }: HeaderProps) {
               type="button"
               onClick={() => setAccountOpen((v) => !v)}
               title={badge.kind === 'summary' && badge.stale ? t('header.staleHint') : undefined}
+              aria-label={`${t('header.account')} ${badgeText}`}
               className={`account-status-link ${
                 accountOpen
                   ? 'text-brand-strong bg-brand-soft'
@@ -260,8 +260,7 @@ export function Header({ viewMode, settingsSection, onNavigate }: HeaderProps) {
               } ${badge.kind === 'summary' && badge.stale ? 'opacity-70' : ''}`}
             >
               <i className={`w-2 h-2 rounded-full ${badgeDot}`} />
-              <span>{t('header.account')}</span>
-              <span className="font-semibold">{badgeText}</span>
+              <span className="account-count">{badgeText}</span>
             </button>
             {accountOpen && (
               <AccountPopover

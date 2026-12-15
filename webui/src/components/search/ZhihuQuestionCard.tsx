@@ -7,9 +7,9 @@ export function ZhihuQuestionCard({ result, grid, query, onOpen, canSave, canAdd
   result: UnifiedSearchResult; grid: boolean; query: string; onOpen: () => void; canSave: boolean; canAdd: boolean;
 }) {
   const question = result.question!;
-  const info = <p className="local-content-detail-meta">已获取 {result.question_answers!.length} 条回答
-    {question.metrics.answer_count !== undefined && ` · 问题共 ${question.metrics.answer_count.toLocaleString("zh-CN")} 条回答`}
-    {question.metrics.view_count !== undefined && ` · 问题浏览 ${question.metrics.view_count.toLocaleString("zh-CN")}`}</p>;
+  const info = <p className="local-content-detail-meta">{result.question_answers!.length} 条回答
+    {question.metrics.answer_count !== undefined && ` / 共 ${question.metrics.answer_count.toLocaleString("zh-CN")} 条`}
+    {question.metrics.view_count !== undefined && ` · ${question.metrics.view_count.toLocaleString("zh-CN")} 浏览`}</p>;
   const actions = <div className="content-card-actions">
     <span className="content-card-platform"><i className="pd" style={{ backgroundColor: "#0084ff" }} aria-hidden="true" />知乎 · 问题</span>
     <a href={question.url} target="_blank" rel="noreferrer" aria-label={`在知乎打开问题：${question.title}`}><ArrowUpRight aria-hidden="true" />原文</a>

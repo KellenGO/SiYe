@@ -1,4 +1,5 @@
 import { Clock, X, Trash2 } from "lucide-react";
+import { CornerDownLeft } from "lucide-react";
 import type { SearchHistoryItem } from "@/lib/searchExperience";
 import { useTranslation } from "react-i18next";
 
@@ -69,6 +70,7 @@ export function SearchPopover({
                 <Clock className="w-3.5 h-3.5 search-popover-clock" aria-hidden="true" />
                 <span className="search-popover-keyword">{item.keyword}</span>
                 {time && <span className="search-popover-time">{time}</span>}
+                <CornerDownLeft className="search-popover-enter" aria-hidden="true" />
               </button>
               <button
                 type="button"

@@ -90,7 +90,7 @@ export function ReadingBody({ source, header, actions, fontSize, onFontSize }: {
     </div>
     <div className="reading-content-column">{header}
     <section className="reader" aria-label={`${platformLabel}内容`} aria-busy={loading} style={{ "--reader-font-size": `${fontSize}px` } as CSSProperties}>
-    <div className="reader-toolbar"><h4>内容<span>站内阅读</span></h4></div>
+    <div className="reader-toolbar"><h4>内容</h4></div>
     {loading && <p className="reader-status" role="status">{detail ? "正在重新读取，已有内容保留…" : `正在读取${platformLabel}内容…`}</p>}
     {error && <div className="reader-notice" role="alert"><p>{error}</p><button type="button" className="text-link" disabled={loading} onClick={() => setRevision((value) => value + 1)}>重试读取</button></div>}
     {detail && <>

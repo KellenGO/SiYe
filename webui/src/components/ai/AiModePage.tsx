@@ -682,9 +682,8 @@ export function AiModePage({
             <div className="ai-welcome-box">
               <div className="ai-welcome-hero">
                 <img className="ai-welcome-mark" src="/siye-icon.png" alt="" width={34} height={34} />
-                <h2>{t("ai.welcomeHeading")}</h2>
+                <h2>{t("ai.modeTitle")}</h2>
               </div>
-              <p>{t("ai.welcomeDesc")}</p>
 
               <div className="ai-starter-grid">
                 {EXAMPLES.map((key) => (
@@ -917,7 +916,6 @@ export function AiModePage({
               </div>
             </div>
           </div>
-          <div className="ai-composer-footnote">{t("ai.composerHint")}</div>
         </form>
       </section>
     </div>

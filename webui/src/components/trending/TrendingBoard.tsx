@@ -58,10 +58,13 @@ export function TrendingBoard({ onPick }: TrendingBoardProps) {
     <section className="panel trending-panel" aria-label={t("trending.title")}>
       <div className="panel-heading">
         <h2><TrendingUp aria-hidden="true" />{t("trending.title")}</h2>
-        <button type="button" className="text-link" onClick={() => void refresh()} disabled={loading}>
-          <RefreshCw className={loading ? "spinner" : undefined} />
-          {t("trending.refresh")}
-        </button>
+        <div className="trending-actions">
+          {updatedAt && <span className="trending-updated">{t("trending.updatedAt", { time: updatedAt })}</span>}
+          <button type="button" className="text-link" onClick={() => void refresh()} disabled={loading}>
+            <RefreshCw className={loading ? "spinner" : undefined} />
+            {t("trending.refresh")}
+          </button>
+        </div>
       </div>
 
       <div className="trending-tabs" role="tablist" aria-label={t("trending.title")}>
@@ -116,11 +119,6 @@ export function TrendingBoard({ onPick }: TrendingBoardProps) {
         )}
       </div>
 
-      <p className="panel-footnote">
-        {updatedAt ? t("trending.updatedAt", { time: updatedAt }) : t("trending.subtitle")}
-        {words.length > 0 && `　·　${t("trending.pickHint")}`}
-        {`　·　${t("trending.manualOnly")}`}
-      </p>
     </section>
   );
 }

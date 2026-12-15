@@ -570,7 +570,7 @@ export function AccountsPage({ activeSection, onSectionChange, onNavigateHelp }:
 
       {/* ── 账号与登录 ── */}
       {activeSection === "accounts" && <section className="settings-section-enter">
-        <div className="settings-title"><h2>账号与登录</h2><p>连接你的平台账号，让搜索与收藏顺畅一点。</p></div>
+        <div className="settings-title"><h2>账号与登录</h2></div>
         <div className="account-top">
           <p>
             {verifiedCount > 0
@@ -595,7 +595,7 @@ export function AccountsPage({ activeSection, onSectionChange, onNavigateHelp }:
             ) : (
               <>
                 <RefreshCw className="w-4 h-4" />
-                从浏览器同步（需扩展）
+                从浏览器同步
               </>
             )}
           </button>
@@ -610,12 +610,12 @@ export function AccountsPage({ activeSection, onSectionChange, onNavigateHelp }:
             : "border-cyber-border-subtle bg-cyber-bg-secondary text-cyber-text-muted"
       }`}>
         <Plug className="w-3.5 h-3.5 inline mr-1.5" />
-        {extensionState === "checking" && "正在检测浏览器扩展…（可选，不装也能用扫码登录）"}
+        {extensionState === "checking" && "正在检测浏览器扩展…"}
         {extensionState === "connected"
-          && `扩展已连接${extensionVersion ? `（v${extensionVersion}）` : ""} · 可用「从浏览器同步」复用登录状态`}
+          && `扩展已连接${extensionVersion ? `（v${extensionVersion}）` : ""}`}
         {extensionState === "outdated"
-          && `扩展版本过旧${extensionVersion ? `（检测到 v${extensionVersion}）` : ""}，请在 edge://extensions 点击"重新加载"后刷新本页；也可以直接用扫码登录`}
-        {extensionState === "not-installed" && "未安装扩展（可选加速）。不装也可以直接点平台卡片的「扫码登录」"}
+          && `扩展版本过旧${extensionVersion ? `（v${extensionVersion}）` : ""}，请在 edge://extensions 重新加载`}
+        {extensionState === "not-installed" && "未安装扩展"}
         {apiRunning === false && " · 四野服务未连接"}
       </div>
 
@@ -846,13 +846,7 @@ export function AccountsPage({ activeSection, onSectionChange, onNavigateHelp }:
         })}
       </div>
 
-      {/* 首次使用说明：主路径是扫码登录，扩展是可选加速 */}
-      <div className="info-box">
-        <h3>第一次使用？先扫码登录</h3>
-        <p>点常用平台卡片的「扫码登录」，四野会在你电脑上打开一个浏览器窗口，用手机 App 扫一下即可。先连接 1–2 个平台就能开始搜索，其余平台以后按需添加。</p>
-        <p className="mt-2">想复用浏览器里已经登录好的状态？装一次浏览器扩展，就能用「从浏览器同步」——这是可选加速方式，不装也能用。</p>
-        {onNavigateHelp && <button type="button" className="text-link" onClick={onNavigateHelp}>查看登录与安装说明 <ExternalLink /></button>}
-      </div>
+      {onNavigateHelp && <button type="button" className="text-link account-help-link" onClick={onNavigateHelp}>登录与安装说明 <ExternalLink /></button>}
       </section>}
 
       {activeSection === "appearance" && <AppearanceSettings />}

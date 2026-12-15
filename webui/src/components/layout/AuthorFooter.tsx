@@ -12,57 +12,34 @@ const ORIGINAL_PROJECT_URL = 'https://github.com/NanmiCoder/MediaCrawler'
 const CURRENT_PROJECT_URL = 'https://github.com/KellenGO/SiYe'
 
 /**
- * Round 14.3 页脚：普通、低调、随页面内容滚动。
- * 清楚区分原项目（MediaCrawler / 程序员阿江-Relakkes）与当前项目
- * （KellenGong 维护/改造），"KellenGong" 与"当前项目 GitHub"都链接到
- * 当前项目仓库。原项目作者署名保留，不模糊、不误写成官方版本。
+ * 页脚只保留署名与必要入口：原项目（MediaCrawler / 程序员阿江-Relakkes）
+ * 与当前项目（KellenGong 维护）各自链到对应仓库，不堆叠说明文字。
  */
 export function AuthorFooter({ onShowDisclaimer, onNavigateHelp }: AuthorFooterProps) {
   const { t } = useTranslation()
 
   return (
-    <footer className="mt-8 border-t border-cyber-border-subtle">
-      <div className="mx-auto w-full max-w-[1200px] px-4 sm:px-6 py-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 text-[11.5px] text-cyber-text-muted">
-        <span className="flex flex-wrap items-center gap-x-1">
+    <footer className="app-footer">
+      <div className="app-footer-inner">
+        <span className="app-footer-credit">
           {t('footer.attributionPrefix')}
-          <a
-            href={CURRENT_PROJECT_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="font-medium text-cyber-text-secondary hover:text-brand-strong transition-colors"
-          >
-            KellenGong
-          </a>
+          <a href={CURRENT_PROJECT_URL} target="_blank" rel="noopener noreferrer">KellenGong</a>
         </span>
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-          <button type="button" onClick={onNavigateHelp} className="hover:text-brand-strong transition-colors">{t('footer.help')}</button>
-          <span className="hidden sm:inline">{t('footer.localFirst')}</span>
+        <div className="app-footer-links">
+          <button type="button" onClick={onNavigateHelp}>{t('footer.help')}</button>
+          <button type="button" onClick={onShowDisclaimer}>
+            <ShieldCheck aria-hidden="true" />
+            {t('footer.disclaimer')}
+          </button>
           <a
             href={ORIGINAL_PROJECT_URL}
             target="_blank"
             rel="noopener noreferrer"
-            className="flex items-center gap-1 hover:text-brand-strong transition-colors"
+            aria-label={t('footer.originalProject')}
+            title={t('footer.originalProject')}
           >
-            <Github className="w-3.5 h-3.5" />
-            {t('footer.originalProject')}
+            <Github aria-hidden="true" />
           </a>
-          <a
-            href={CURRENT_PROJECT_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="flex items-center gap-1 hover:text-brand-strong transition-colors"
-          >
-            <Github className="w-3.5 h-3.5" />
-            {t('footer.currentProject')}
-          </a>
-          <button
-            type="button"
-            onClick={onShowDisclaimer}
-            className="flex items-center gap-1 hover:text-brand-strong transition-colors cursor-pointer"
-          >
-            <ShieldCheck className="w-3.5 h-3.5" />
-            {t('footer.disclaimer')}
-          </button>
         </div>
       </div>
     </footer>
