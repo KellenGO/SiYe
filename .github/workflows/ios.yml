@@ -62,18 +62,23 @@ jobs:
           if-no-files-found: ignore
 
   build-and-package:
-    name: Build app and package IPA
-    if: github.event_name != 'workflow_dispatch' || inputs.mode != 'ui'
+    # 同一台 Mac 依次验收应用、打包和操作界面，复用模拟器与编译缓存。
+    name: Verify iOS app and requested artifacts
     runs-on: xcode-27
-    timeout-minutes: 40
+    timeout-minutes: 50
     needs: core-tests
     steps:
       - uses: actions/checkout@v4
       - name: Run application tests and build simulator app
+        id: application
+        if: github.event_name != 'workflow_dispatch' || inputs.mode != 'ui'
         run: bash ios/scripts/ios.sh test
       - name: Build and validate unsigned IPA
+        id: package
+        if: steps.application.outcome == 'success'
         run: bash ios/scripts/ios.sh package
       - name: Upload verified packages
+        if: steps.package.outcome == 'success'
         uses: actions/upload-artifact@v4
         with:
           name: siye-ios
@@ -92,18 +97,12 @@ jobs:
           path: ios/build/*.log
           if-no-files-found: ignore
 
-  ui-smoke:
-    name: UI smoke + screenshots
-    if: github.event_name == 'workflow_dispatch' && inputs.mode != 'build'
-    runs-on: xcode-27
-    timeout-minutes: 40
-    needs: core-tests
-    steps:
-      - uses: actions/checkout@v4
       - name: Exercise the app on an iPhone simulator
+        id: ui
+        if: github.event_name == 'workflow_dispatch' && inputs.mode != 'build'
         run: bash ios/scripts/ios.sh ui
       - name: Export UI test attachments
-        if: always()
+        if: always() && (steps.ui.outcome == 'success' || steps.ui.outcome == 'failure')
         run: |
           set -euo pipefail
           mkdir -p ios/build/screenshots
@@ -114,7 +113,7 @@ jobs:
             xcrun xcresulttool export attachments --path "$bundle" --output-path "$target"
           done
       - name: Upload screenshots
-        if: always()
+        if: always() && (steps.ui.outcome == 'success' || steps.ui.outcome == 'failure')
         uses: actions/upload-artifact@v4
         with:
           name: siye-ios-screenshots
@@ -122,7 +121,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Save UI test log
-        if: always()
+        if: always() && (steps.ui.outcome == 'success' || steps.ui.outcome == 'failure')
         uses: actions/upload-artifact@v4
         with:
           name: siye-ios-ui-log
