@@ -53,6 +53,92 @@ final class SiYeUISmokeTests: XCTestCase {
         capture("09-home-dark")
     }
 
+    private let article = "zhihu:article:12345"
+
+    private func tap(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertTrue(element.waitForExistence(timeout: 15), "未找到控件 \(element)", file: file, line: line)
+        element.tap()
+    }
+
+    func testReadingSavingAndFindingTheSameArticle() {
+        let app = launch()
+        accept(app)
+        tap(app.buttons["hotword.0"])
+        XCTAssertTrue(app.buttons["toggleLayout"].waitForExistence(timeout: 15))
+        capture("10-results")
+        tap(app.buttons["toggleLayout"])
+        capture("11-grid")
+        tap(app.buttons["toggleLayout"])
+        tap(app.buttons["source.zhihu"])
+        tap(app.buttons["open.\(article)"])
+        XCTAssertTrue(app.staticTexts["从地图上的一个点开始"].waitForExistence(timeout: 15))
+        capture("12-reading")
+        tap(app.buttons["favorite.\(article)"])
+        tap(app.buttons["later.\(article)"])
+        tap(app.buttons["readerDetails"])
+        let edit = app.buttons["editFavorite.\(article)"]
+        tap(edit)
+        let note = app.textViews["favoriteNote"]
+        tap(note)
+        note.typeText("2026")
+        tap(app.buttons["saveFavoriteEdits"])
+        XCTAssertTrue(edit.waitForExistence(timeout: 12))
+        capture("13-details")
+        tap(edit)
+        XCTAssertTrue(note.waitForExistence(timeout: 10))
+        XCTAssertEqual(note.value as? String, "2026")
+        tap(app.buttons["取消"])
+        tap(app.buttons["closeDetail"])
+        tap(app.navigationBars.buttons.element(boundBy: 0))
+        select("收藏", in: app)
+        tap(app.buttons["folder.all"])
+        XCTAssertTrue(app.buttons["open.\(article)"].waitForExistence(timeout: 12))
+        capture("14-saved")
+        select("历史", in: app)
+        XCTAssertTrue(app.buttons["open.\(article)"].waitForExistence(timeout: 12))
+        capture("15-history")
+        tap(app.buttons["clearHistory"])
+        tap(app.buttons.matching(NSPredicate(format: "label == %@ AND identifier != %@", "清空浏览记录", "clearHistory")).firstMatch)
+        XCTAssertTrue(app.staticTexts["还没有浏览记录"].waitForExistence(timeout: 12))
+        select("收藏", in: app)
+        XCTAssertTrue(app.buttons["open.\(article)"].waitForExistence(timeout: 10))
+    }
+
+    func testLoginFailureKeepsOtherResultsAndFilters() {
+        let app = launch()
+        accept(app)
+        tap(app.buttons["source.xhs"])
+        tap(app.buttons["hotword.0"])
+        XCTAssertTrue(app.buttons["retry-xhs"].waitForExistence(timeout: 15))
+        tap(app.buttons["toggleFilters"])
+        tap(app.buttons["图文"])
+        XCTAssertTrue(app.buttons["open.\(article)"].waitForExistence(timeout: 10))
+        capture("16-filtered")
+        tap(app.buttons["resetFilters"])
+        tap(app.buttons["toggleFilters"])
+        // 只验证引导入口和单平台重试。打开登录页会离开离线样本范围。
+        XCTAssertTrue(app.buttons["去登录"].exists)
+        tap(app.buttons["retry-xhs"])
+        XCTAssertTrue(app.buttons["retry-xhs"].waitForExistence(timeout: 12))
+        tap(app.buttons["backToSearch"])
+        tap(app.buttons["reopenSearch"])
+        XCTAssertTrue(app.buttons["retry-xhs"].waitForExistence(timeout: 12))
+    }
+
+    func testCreateEmptyFolder() {
+        let app = launch()
+        accept(app)
+        select("收藏", in: app)
+        tap(app.buttons["newFolder"])
+        let field = app.textFields["folderName"]
+        tap(field)
+        field.typeText("2026")
+        tap(app.buttons["saveFolder"])
+        XCTAssertTrue(app.navigationBars["2026"].waitForExistence(timeout: 12))
+        XCTAssertTrue(app.buttons["manageFolder"].exists)
+        capture("17-folder")
+    }
+
     private func capture(_ name: String) {
         let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         attachment.name = name
