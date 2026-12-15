@@ -200,11 +200,8 @@ final class AppModel: ObservableObject {
 
     // MARK: 阅读
 
-    func openReading(_ item: SearchItem, fromSnapshot: Bool = true) {
+    func openReading(_ item: SearchItem) {
         activeReading = ReadingTarget(item: item)
-        if fromSnapshot {
-            recordVisit(item)
-        }
     }
 
     /// 读取正文（由阅读页调用）。失败时抛 ``PlatformError``，由调用方决定保留

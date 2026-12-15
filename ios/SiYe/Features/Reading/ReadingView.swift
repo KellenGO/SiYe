@@ -1,14 +1,3 @@
-// 四野 iOS —— 站内阅读。
-//
-// 正文按需读取：知乎走签名接口（搜索时已带正文的直接复用，零额外请求）；
-// 小红书/抖音走官方页面取数。读取失败保留已有内容与「在原平台打开」入口，
-// 不把摘要冒充正文。
-//
-// 阅读体验的三条底线：
-// 1. 字号可调（16–24，默认 18），设置跨启动保留；
-// 2. 失败可重试，重试不清空已显示的内容；
-// 3. 只渲染解析器产出的块，图片只加载可信 CDN，不加载任意远程代码。
-
 import SwiftUI
 import SiYeCore
 
@@ -17,363 +6,349 @@ struct ReadingView: View {
     @EnvironmentObject private var preferences: AppPreferences
     @Environment(\.theme) private var theme
     @Environment(\.openAccounts) private var openAccounts
-    @Environment(\.openURL) private var openURL
+    @ScaledMetric(relativeTo: .body) private var textScale: CGFloat = 1
 
     let target: ReadingTarget
-
     @State private var detail: ReadingDetail?
-    @State private var isLoading = false
+    @State private var rows: [ReadingRow] = []
     @State private var failure: PlatformError?
+    @State private var attempt = 0
+    @State private var recorded = false
     @State private var showFontControls = false
+    @State private var showOriginal = false
+    @State private var showDetails = false
+    @State private var focusedImage: ReadingImage?
 
-    private var fontSize: CGFloat { CGFloat(preferences.readerFontSize) }
+    private var item: SearchItem { detail?.item ?? target.item }
+    private var fontSize: CGFloat { CGFloat(preferences.readerFontSize) * textScale }
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
+            LazyVStack(alignment: .leading, spacing: 18) {
                 header
-                if let notice = detail?.notice, !notice.isEmpty {
-                    InlineNotice(text: notice, kind: detail?.limited == true ? .warning : .info)
-                }
                 if let failure {
-                    failureCard(failure)
+                    unavailable(failure)
+                } else if let detail {
+                    if let notice = detail.notice, !notice.isEmpty, !detail.blocks.contains(.notice(notice)) {
+                        InlineNotice(text: notice, kind: detail.limited ? .warning : .info)
+                    } else if detail.limited, detail.notice == nil {
+                        InlineNotice(text: "平台仅提供了部分正文。", kind: .warning)
+                    }
+                    ForEach(rows) { row in
+                        blockView(row)
+                    }
+                    Divider().padding(.top, 10)
+                    Label(item.platform.displayName + " · " + (item.author ?? item.contentType.displayName), systemImage: "checkmark")
+                        .font(.footnote)
+                        .foregroundStyle(theme.textSecondary)
+                        .frame(maxWidth: .infinity)
+                } else {
+                    LoadingRow(text: "正在读取正文…")
                 }
-                content
-                footer
             }
-            .padding(.horizontal, Metrics.screenPadding)
-            .padding(.bottom, 28)
+            .padding(.horizontal, 21)
+            .padding(.vertical, 20)
+            .frame(maxWidth: 710)
+            .frame(maxWidth: .infinity)
         }
-        .background(theme.background.ignoresSafeArea())
-        .navigationTitle(shortTitle)
+        .background(theme.surface.ignoresSafeArea())
+        .navigationTitle("阅读")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.visible, for: .navigationBar)
+        .toolbar(.hidden, for: .tabBar)
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
-                Button {
-                    withAnimation(.easeInOut(duration: 0.15)) { showFontControls.toggle() }
-                } label: {
+                Button { showFontControls.toggle() } label: {
                     Image(systemName: "textformat.size")
-                        .foregroundStyle(theme.brand)
                 }
                 .accessibilityLabel("调整字号")
-                Button {
-                    if let url = URLSafety.contentURL(target.item.url, platform: target.item.platform) {
-                        openURL(url)
-                    }
-                } label: {
-                    Image(systemName: "safari")
-                        .foregroundStyle(theme.brand)
+                .accessibilityIdentifier("readerFont")
+                Button { showDetails = true } label: {
+                    Image(systemName: "ellipsis")
                 }
-                .accessibilityLabel("在平台打开原文")
+                .accessibilityLabel("查看详情")
+                .accessibilityIdentifier("readerDetails")
             }
         }
-        .safeAreaInset(edge: .top) {
-            if showFontControls {
-                fontBar
-                    .transition(.move(edge: .top).combined(with: .opacity))
-            }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if showFontControls { fontBar }
         }
-        .task {
-            await load()
+        .safeAreaInset(edge: .bottom, spacing: 0) { actions }
+        .sheet(isPresented: $showDetails) { ItemDetailSheet(item: item) }
+        .sheet(isPresented: $showOriginal) {
+            OfficialPageSheet(platform: item.platform, url: item.originalPage)
         }
+        .fullScreenCover(item: $focusedImage) { photo in ReadingImageViewer(photo: photo) }
+        .task(id: attempt) { await load() }
     }
-
-    private var shortTitle: String {
-        String(target.item.title.prefix(14))
-    }
-
-    // MARK: 头部
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
-                PlatformBadge(platform: target.item.platform)
-                if target.item.contentType == .answer, let question = target.item.parentQuestionTitle, !question.isEmpty {
-                    Text("·")
-                        .foregroundStyle(theme.textTertiary)
-                    Text(question)
-                        .font(.system(size: 12.5))
-                        .foregroundStyle(theme.textSecondary)
-                        .lineLimit(2)
-                }
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                PlatformBadge(platform: item.platform)
+                Text(item.contentType.displayName)
                 Spacer()
-                if detail?.source == .search {
-                    Text("搜索已带正文")
-                        .font(.system(size: 10.5, weight: .medium))
-                        .foregroundStyle(theme.ok)
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 2)
-                        .background(theme.ok.opacity(0.12), in: Capsule(style: .continuous))
-                }
+                if let published = item.publishedText { Text(published) }
             }
-            Text(detail?.item.title ?? target.item.title)
-                .font(.system(size: 22, weight: .bold))
-                .foregroundStyle(theme.textPrimary)
-                .fixedSize(horizontal: false, vertical: true)
-
-            HStack(spacing: 10) {
-                if let detail, let avatar = detail.authorAvatarURL,
-                   let url = URLSafety.httpsURL(avatar, allowedHosts: ["zhimg.com", "zhihu.com", "xhscdn.com", "douyin.com", "douyinstatic.com", "byteimg.com"]) {
-                    AsyncImage(url: url) { image in
-                        image.resizable().scaledToFill()
-                    } placeholder: {
-                        Circle().fill(theme.surfaceSecondary)
-                    }
-                    .frame(width: 28, height: 28)
-                    .clipShape(Circle())
-                }
-                VStack(alignment: .leading, spacing: 1) {
-                    if let author = (detail?.item.author ?? target.item.author), !author.isEmpty {
-                        Text(author)
-                            .font(.system(size: 13.5, weight: .medium))
-                            .foregroundStyle(theme.textSecondary)
-                    }
-                    if let headline = detail?.authorDescription, !headline.isEmpty {
-                        Text(headline)
-                            .font(.system(size: 11.5))
-                            .foregroundStyle(theme.textTertiary)
-                            .lineLimit(1)
-                    }
-                }
-                Spacer()
-                if let published = (detail?.item.publishedText ?? target.item.publishedText) {
-                    Text(published)
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(theme.textTertiary)
-                }
-            }
-
-            Divider().overlay(theme.separator)
-        }
-        .padding(.top, 4)
-    }
-
-    // MARK: 字号条
-
-    private var fontBar: some View {
-        HStack(spacing: 12) {
-            Image(systemName: "textformat.size.smaller")
-                .font(.system(size: 12))
-                .foregroundStyle(theme.textTertiary)
-            Slider(
-                value: Binding(
-                    get: { preferences.readerFontSize },
-                    set: { preferences.readerFontSize = $0 }
-                ),
-                in: 16...24,
-                step: 1
-            )
-            .tint(theme.brand)
-            Image(systemName: "textformat.size.larger")
-                .font(.system(size: 16))
-                .foregroundStyle(theme.textTertiary)
-            Text("\(Int(preferences.readerFontSize))")
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(theme.textPrimary)
-                .monospacedDigit()
-                .frame(width: 26)
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
-        .background(.ultraThinMaterial)
-    }
-
-    // MARK: 正文
-
-    @ViewBuilder
-    private var content: some View {
-        if isLoading && detail == nil {
-            VStack(alignment: .leading, spacing: 10) {
-                ForEach(0..<6, id: \.self) { index in
-                    RoundedRectangle(cornerRadius: 5)
-                        .fill(theme.surfaceSecondary)
-                        .frame(height: index == 0 ? 20 : 13)
-                        .frame(maxWidth: index % 3 == 2 ? 200 : .infinity, alignment: .leading)
-                }
-                LoadingRow(text: "正在读取正文…")
-            }
-            .padding(.top, 4)
-        } else if let detail {
-            VStack(alignment: .leading, spacing: 14) {
-                ForEach(Array(detail.blocks.enumerated()), id: \.offset) { _, block in
-                    blockView(block)
-                }
-            }
-        } else if failure == nil {
-            EmptyStateView(
-                systemImage: "doc.text.magnifyingglass",
-                title: "这次没有读到正文",
-                message: "可以重试，或前往平台官方页面查看。"
-            )
-        }
-    }
-
-    @ViewBuilder
-    private func blockView(_ block: ReadingBlock) -> some View {
-        switch block {
-        case .paragraph(let text):
-            Text(text)
-                .font(.system(size: fontSize))
-                .foregroundStyle(theme.textPrimary)
-                .lineSpacing(fontSize * 0.42)
-                .fixedSize(horizontal: false, vertical: true)
-        case .heading(let level, let text):
-            Text(text)
-                .font(.system(size: fontSize + (level <= 2 ? 5 : 3), weight: .bold))
-                .foregroundStyle(theme.textPrimary)
-                .padding(.top, 6)
-                .fixedSize(horizontal: false, vertical: true)
-        case .quote(let text):
-            HStack(alignment: .top, spacing: 10) {
-                RoundedRectangle(cornerRadius: 2)
-                    .fill(theme.brand.opacity(0.55))
-                    .frame(width: 3)
-                Text(text)
-                    .font(.system(size: fontSize - 1))
-                    .foregroundStyle(theme.textSecondary)
-                    .lineSpacing(fontSize * 0.4)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .padding(.vertical, 2)
-        case .code(let text):
-            Text(text)
-                .font(.system(size: fontSize - 2, design: .monospaced))
-                .foregroundStyle(theme.textPrimary)
-                .padding(12)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(theme.surfaceSecondary, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                .textSelection(.enabled)
-        case .listItem(let ordered, let text):
-            HStack(alignment: .top, spacing: 8) {
-                Text(ordered ? "•" : "•")
-                    .font(.system(size: fontSize))
+            .font(.footnote)
+            .foregroundStyle(theme.textSecondary)
+            if let question = item.parentQuestionTitle, !question.isEmpty, question != item.title {
+                Text(question)
+                    .font(.callout.weight(.medium))
                     .foregroundStyle(theme.brand)
-                Text(text)
-                    .font(.system(size: fontSize))
-                    .foregroundStyle(theme.textPrimary)
-                    .lineSpacing(fontSize * 0.42)
-                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
             }
-            .padding(.leading, 2)
-        case .image(let urlString, let caption):
-            VStack(spacing: 6) {
-                if let url = URLSafety.httpsURL(urlString, allowedHosts: imageHosts) {
-                    AsyncImage(url: url) { phase in
-                        switch phase {
-                        case .success(let image):
-                            image.resizable().scaledToFit()
-                        case .failure:
-                            imagePlaceholder
-                        case .empty:
-                            ZStack {
-                                theme.surfaceSecondary
-                                ProgressView().tint(theme.textTertiary)
-                            }
-                            .frame(height: 160)
-                        @unknown default:
-                            imagePlaceholder
+            Text(item.title)
+                .font(.title.bold())
+                .lineSpacing(3)
+                .foregroundStyle(theme.textPrimary)
+                .textSelection(.enabled)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("readerTitle")
+            if let author = item.author, !author.isEmpty {
+                HStack(spacing: 10) {
+                    if let url = URLSafety.httpsURL(detail?.authorAvatarURL, allowedHosts: item.imageHosts) {
+                        AsyncImage(url: url) { image in
+                            image.resizable().scaledToFill()
+                        } placeholder: { theme.brandSoft }
+                        .frame(width: 36, height: 36)
+                        .clipShape(Circle())
+                        .accessibilityHidden(true)
+                    }
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(author).font(.subheadline.weight(.semibold)).foregroundStyle(theme.textPrimary)
+                        if let description = detail?.authorDescription, !description.isEmpty {
+                            Text(description).font(.footnote).foregroundStyle(theme.textSecondary).lineLimit(3)
                         }
                     }
-                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                }
-                if let caption, !caption.isEmpty {
-                    Text(caption)
-                        .font(.system(size: 12))
-                        .foregroundStyle(theme.textTertiary)
                 }
             }
-        case .notice(let text):
-            HStack(alignment: .top, spacing: 8) {
-                Image(systemName: "info.circle")
-                    .font(.system(size: 13))
-                    .foregroundStyle(theme.textTertiary)
+            Divider()
+        }
+    }
+
+    private var actions: some View {
+        HStack(spacing: 2) {
+            SaveButtons(item: item)
+            ItemShareButton(item: item)
+            Spacer(minLength: 2)
+            Button { showOriginal = true } label: {
+                Label(item.contentType == .video ? "打开视频" : "查看原文",
+                      systemImage: item.contentType == .video ? "play.fill" : "safari")
+                    .font(.subheadline.weight(.semibold))
+                    .frame(minHeight: 44)
+            }
+            .disabled(item.originalPage == nil)
+            .accessibilityIdentifier("readerOriginal")
+        }
+        .padding(.horizontal, 18)
+        .padding(.vertical, 6)
+        .frame(maxWidth: 710)
+        .frame(maxWidth: .infinity)
+        .background(.regularMaterial)
+    }
+
+    private var fontBar: some View {
+        HStack(spacing: 16) {
+            Stepper(value: $preferences.readerFontSize, in: 16...24, step: 1) {
+                Text("正文字号  \(Int(preferences.readerFontSize))").monospacedDigit()
+            }
+            .accessibilityIdentifier("readerStepper")
+            Button("完成") { showFontControls = false }.frame(minHeight: 44)
+        }
+        .padding(.horizontal, 18)
+        .padding(.vertical, 6)
+        .frame(maxWidth: 710)
+        .frame(maxWidth: .infinity)
+        .background(.regularMaterial)
+    }
+
+    @ViewBuilder
+    private func blockView(_ row: ReadingRow) -> some View {
+        switch row.block {
+        case .paragraph(let text):
+            prose(text)
+        case .heading(let level, let text):
+            Text(text)
+                .font(.system(size: fontSize + (level <= 2 ? 5 : 2), weight: .bold))
+                .foregroundStyle(theme.textPrimary)
+                .padding(.top, 8)
+                .textSelection(.enabled)
+                .accessibilityAddTraits(.isHeader)
+        case .quote(let text):
+            prose(text)
+                .padding(14)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(theme.brandSoft, in: RoundedRectangle(cornerRadius: 12))
+                .overlay(alignment: .leading) {
+                    Capsule().fill(theme.brand).frame(width: 3).padding(.vertical, 10)
+                }
+        case .code(let text):
+            ScrollView(.horizontal) {
                 Text(text)
-                    .font(.system(size: 13))
-                    .foregroundStyle(theme.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                    .font(.system(size: fontSize * 0.85, design: .monospaced))
+                    .foregroundStyle(theme.textPrimary)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .textSelection(.enabled)
+                    .padding(14)
             }
-            .padding(10)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(theme.surfaceSecondary.opacity(0.7), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .background(theme.surfaceSecondary, in: RoundedRectangle(cornerRadius: 12))
+        case .listItem(_, let text):
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Text(row.marker)
+                    .font(.system(size: fontSize, weight: .medium))
+                    .foregroundStyle(theme.brand)
+                    .fixedSize()
+                prose(text)
+            }
+        case .image(let raw, let caption):
+            imageBlock(raw, caption: caption)
+        case .notice(let text):
+            InlineNotice(text: text)
         }
     }
 
-    private var imagePlaceholder: some View {
-        ZStack {
-            theme.surfaceSecondary
-            Image(systemName: "photo")
-                .font(.system(size: 24))
-                .foregroundStyle(theme.textTertiary)
-        }
-        .frame(height: 160)
+    private func prose(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: fontSize))
+            .lineSpacing(fontSize * 0.4)
+            .foregroundStyle(theme.textPrimary)
+            .fixedSize(horizontal: false, vertical: true)
+            .textSelection(.enabled)
     }
 
-    private var imageHosts: [String] {
-        switch target.item.platform {
-        case .zhihu: ["zhimg.com", "zhihu.com"]
-        case .xhs: ["xhscdn.com"]
-        case .douyin: DouyinWebParser.mediaHosts
-        case .bilibili: ["hdslb.com", "bilibili.com"]
+    private func imageBlock(_ raw: String, caption: String?) -> some View {
+        VStack(spacing: 8) {
+            if let url = URLSafety.httpsURL(raw, allowedHosts: item.imageHosts) {
+                AsyncImage(url: url) { phase in
+                    switch phase {
+                    case .success(let image):
+                        Button { focusedImage = ReadingImage(image: image, caption: caption) } label: {
+                            image.resizable().scaledToFit()
+                                .frame(maxWidth: .infinity)
+                                .clipShape(RoundedRectangle(cornerRadius: 12))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(caption ?? "查看大图")
+                    case .failure: imageFailure
+                    default:
+                        ProgressView().frame(maxWidth: .infinity, minHeight: 120)
+                    }
+                }
+            } else {
+                imageFailure
+            }
+            if let caption, !caption.isEmpty {
+                Text(caption).font(.footnote).foregroundStyle(theme.textSecondary)
+            }
         }
     }
 
-    // MARK: 失败与页脚
+    private var imageFailure: some View {
+        Button { showOriginal = true } label: {
+            Label("在原文中查看图片", systemImage: "photo")
+                .font(.subheadline)
+                .frame(maxWidth: .infinity, minHeight: 76)
+                .background(theme.surfaceSecondary, in: RoundedRectangle(cornerRadius: 12))
+        }
+        .disabled(item.originalPage == nil)
+    }
 
-    private func failureCard(_ failure: PlatformError) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            InlineNotice(text: failure.userMessage, kind: failure.kind == .loginRequired ? .warning : .error)
-            HStack(spacing: 8) {
+    private func unavailable(_ error: PlatformError) -> some View {
+        VStack(alignment: .leading, spacing: 16) {
+            if !item.snippet.isEmpty, item.snippet != item.title {
+                Text("摘要").font(.subheadline.weight(.semibold)).foregroundStyle(theme.textSecondary)
+                prose(item.snippet)
+            }
+            InlineNotice(text: error.userMessage, kind: .warning)
+            HStack {
                 SecondaryButton(title: "重试", systemImage: "arrow.clockwise") {
-                    Task { await load(force: true) }
+                    attempt += 1
                 }
-                if failure.kind == .loginRequired {
-                    SecondaryButton(title: "去登录", systemImage: "person.crop.circle") {
-                        openAccounts(target.item.platform)
-                    }
-                }
-                if let url = URLSafety.contentURL(target.item.url, platform: target.item.platform) {
-                    SecondaryButton(title: "打开原文", systemImage: "safari") {
-                        openURL(url)
+                if error.kind == .loginRequired || error.kind == .challenge {
+                    SecondaryButton(title: error.kind == .challenge ? "去验证" : "去登录", systemImage: "person.crop.circle") {
+                        openAccounts(item.platform)
                     }
                 }
             }
         }
     }
 
-    private var footer: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Divider().overlay(theme.separator)
-            Text("正文来自 \(target.item.platform.displayName) 官方页面或接口，四野不做二次改写。内容版权归原作者与平台所有。")
-                .font(.system(size: 11.5))
-                .foregroundStyle(theme.textTertiary)
-                .fixedSize(horizontal: false, vertical: true)
-            if let detail, detail.limited {
-                Text("这条内容在平台侧被标记为受限，可能不是完整正文。")
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(theme.warning)
-            }
+    private func load() async {
+        if !recorded {
+            recorded = true
+            model.recordVisit(target.item)
         }
-        .padding(.top, 8)
-    }
-
-    // MARK: 加载
-
-    private func load(force: Bool = false) async {
-        if isLoading { return }
-        if detail != nil && !force { return }
-        isLoading = true
+        guard detail == nil else { return }
         failure = nil
         do {
             let loaded = try await model.loadReading(target.item)
-            withAnimation(.easeIn(duration: 0.15)) {
-                detail = loaded
-            }
-        } catch let error as PlatformError {
-            // 失败时保留已显示的正文（如果有），只加一条错误提示。
-            failure = error
+            try Task.checkCancellation()
+            guard !loaded.blocks.isEmpty else { throw PlatformError(.parse, "没有读到正文，可在平台查看原文。") }
+            rows = ReadingRow.makeRows(loaded.blocks)
+            detail = loaded
         } catch {
-            failure = PlatformError(.network)
+            guard !Task.isCancelled else { return }
+            failure = error as? PlatformError ?? PlatformError(.network)
         }
-        isLoading = false
+    }
+}
+
+/// 编号只遍历一次，避免长列表在滚动和更改字号时重复扫描。
+struct ReadingRow: Identifiable {
+    let id: Int
+    let block: ReadingBlock
+    let marker: String
+
+    static func makeRows(_ blocks: [ReadingBlock]) -> [ReadingRow] {
+        var number = 0
+        return blocks.enumerated().map { index, block in
+            if case .listItem(true, _) = block { number += 1 }
+            else { number = 0 }
+            return ReadingRow(id: index, block: block, marker: number > 0 ? "\(number)." : "•")
+        }
+    }
+}
+
+private struct ReadingImage: Identifiable {
+    let id = UUID()
+    let image: Image
+    let caption: String?
+}
+
+private struct ReadingImageViewer: View {
+    @Environment(\.dismiss) private var dismiss
+    let photo: ReadingImage
+    @State private var scale: CGFloat = 1
+    @GestureState private var magnification: CGFloat = 1
+
+    var body: some View {
+        let zoom = min(5, max(1, scale * magnification))
+        GeometryReader { geometry in
+            ScrollView([.horizontal, .vertical]) {
+                photo.image.resizable().scaledToFit()
+                    .frame(width: geometry.size.width * zoom, height: geometry.size.height * zoom)
+                    .onTapGesture(count: 2) { scale = scale > 1 ? 1 : 2.5 }
+                    .accessibilityLabel(photo.caption ?? "正文图片")
+            }
+            .defaultScrollAnchor(.center)
+            .scrollIndicators(.hidden)
+            .simultaneousGesture(
+                MagnifyGesture()
+                    .updating($magnification) { value, state, _ in state = value.magnification }
+                    .onEnded { value in scale = min(5, max(1, scale * value.magnification)) }
+            )
+        }
+        .background(.black.ignoresSafeArea())
+        .overlay(alignment: .topTrailing) {
+            Button { dismiss() } label: {
+                Image(systemName: "xmark.circle.fill")
+                    .font(.title)
+                    .foregroundStyle(.white, .black.opacity(0.6))
+                    .frame(width: 48, height: 48)
+            }
+            .accessibilityLabel("关闭大图")
+            .padding(.horizontal)
+        }
     }
 }

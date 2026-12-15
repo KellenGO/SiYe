@@ -79,6 +79,16 @@ final class SiYeAppTests: XCTestCase {
     }
     #endif
 
+    func testOrderedReadingRowsRestartAfterTextAndUnorderedLists() {
+        let numbered = ReadingBlock.listItem(ordered: true, text: "条目")
+        let rows = ReadingRow.makeRows([
+            numbered, numbered, .paragraph("段落"), numbered,
+            .listItem(ordered: false, text: "项目"), numbered
+        ])
+        XCTAssertEqual(rows.map(\.marker), ["1.", "2.", "•", "1.", "•", "1."])
+        XCTAssertEqual(rows.map(\.id), Array(0..<6))
+    }
+
     func testLibraryStoreRoundTripOnDisk() throws {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("siye-tests-\(UUID().uuidString)", isDirectory: true)

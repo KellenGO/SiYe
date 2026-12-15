@@ -4,14 +4,17 @@ import SiYeCore
 extension SearchItem {
     var originalPage: URL? { URLSafety.contentURL(url, platform: platform) }
 
-    var displayCover: URL? {
-        let hosts: [String] = switch platform {
+    var imageHosts: [String] {
+        switch platform {
         case .xhs: ["xhscdn.com"]
         case .douyin: DouyinWebParser.mediaHosts
         case .zhihu: ["zhimg.com", "zhihu.com"]
         case .bilibili: ["hdslb.com", "bilibili.com"]
         }
-        return URLSafety.httpsURL(coverURL, allowedHosts: hosts)
+    }
+
+    var displayCover: URL? {
+        URLSafety.httpsURL(coverURL, allowedHosts: imageHosts)
     }
 }
 
