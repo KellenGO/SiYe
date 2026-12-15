@@ -500,3 +500,25 @@ def test_old_schema_upgrade_moves_only_unfiled_items_to_default(tmp_path: Path) 
     assert upgraded.get_item("xhs", "filed")["in_default"] is False
     assert upgraded.get_item("xhs", "loose")["watch_later"] is False
     assert upgraded.stats()["default_count"] == 1
+
+
+def test_sqlite_store_retries_transient_open_error_during_bootstrap(tmp_path: Path, monkeypatch) -> None:
+    import api.services.sqlite_base as sqlite_base
+
+    attempts = {"count": 0}
+    real_bootstrap = LibraryStore._bootstrap
+
+    def flaky_bootstrap(self, conn):
+        attempts["count"] += 1
+        if attempts["count"] < 3:
+            raise sqlite3.OperationalError("unable to open database file")
+        return real_bootstrap(self, conn)
+
+    sleeps: list[float] = []
+    monkeypatch.setattr(LibraryStore, "_bootstrap", flaky_bootstrap)
+    monkeypatch.setattr(sqlite_base.time, "sleep", sleeps.append)
+
+    recovered = LibraryStore(tmp_path / "retry.db")
+    assert attempts["count"] == 3
+    assert len(sleeps) == 2
+    assert recovered.stats()["total"] == 0

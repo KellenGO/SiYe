@@ -175,3 +175,22 @@ def test_launcher_cleans_up_on_normal_tray_return(monkeypatch, tmp_path):
     lock = SingleInstanceLock(tmp_path / "data" / tray_main.LOCK_NAME)
     assert lock.acquire()
     lock.release()
+
+
+def test_wait_for_health_aborts_immediately_when_server_exits(monkeypatch):
+    import types
+    import desktop_main
+
+    monkeypatch.setattr(desktop_main, "_request_health", lambda: None)
+    server = types.SimpleNamespace(should_exit=True)
+    thread = types.SimpleNamespace(is_alive=lambda: True)
+
+    with pytest.raises(RuntimeError, match="aborted during startup"):
+        desktop_main._wait_for_health(thread, server=server)
+
+
+def test_api_startup_prepares_storage_before_warming_workers():
+    import api.main as api_main
+
+    names = [fn.__name__ for fn in api_main.app.router.on_startup]
+    assert names.index("_prepare_library_storage") < names.index("_warm_search_workers")

@@ -9,8 +9,10 @@ from base.runtime_paths import resource_path
 
 async def _browser_smoke() -> str:
     from playwright.async_api import async_playwright
+    from base.browser_runtime import configure_browser_temp
     from tools.browser_launcher import resolve_playwright_browser
 
+    configure_browser_temp()
     executable_path, channel, backend = resolve_playwright_browser()
     async with async_playwright() as playwright:
         kwargs = {"headless": True}

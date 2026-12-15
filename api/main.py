@@ -58,6 +58,15 @@ async def _prepare_browser_runtime():
 
 
 @app.on_event("startup")
+async def _prepare_library_storage():
+    """Merge legacy per-folder databases before the API starts serving data."""
+    import asyncio
+    from .services.library_migration import migrate_legacy_libraries
+
+    await asyncio.to_thread(migrate_legacy_libraries)
+
+
+@app.on_event("startup")
 async def _warm_search_workers():
     """开屏预热平台 worker：把"第一次搜索特别慢"的那段进程启动挪到用户输入之前。
 
@@ -74,15 +83,6 @@ async def _warm_search_workers():
             pass
 
     app.state.warm_task = asyncio.create_task(warm())
-
-
-@app.on_event("startup")
-async def _prepare_library_storage():
-    """Merge legacy per-folder databases before the API starts serving data."""
-    import asyncio
-    from .services.library_migration import migrate_legacy_libraries
-
-    await asyncio.to_thread(migrate_legacy_libraries)
 
 # Production frontend build directory. It is intentionally kept outside the
 # API package so the static server cannot expose arbitrary repository files.

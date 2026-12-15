@@ -47,12 +47,14 @@ def _request_health() -> dict | None:
         return None
 
 
-def _wait_for_health(server_thread: threading.Thread | None = None) -> dict:
+def _wait_for_health(server_thread: threading.Thread | None = None, server=None) -> dict:
     deadline = time.monotonic() + READY_TIMEOUT_SECONDS
     while time.monotonic() < deadline:
         payload = _request_health()
         if payload and payload.get("status") == "ok":
             return payload
+        if server is not None and getattr(server, "should_exit", False):
+            raise RuntimeError("Backend aborted during startup")
         if server_thread is not None and not server_thread.is_alive():
             raise RuntimeError("Backend exited before /api/health became ready")
         time.sleep(0.5)
@@ -99,7 +101,7 @@ def _run_server(open_browser: bool = True, stop_event: threading.Event | None = 
     thread = threading.Thread(target=server.run, name="siye-backend")
     thread.start()
     try:
-        health = _wait_for_health(thread)
+        health = _wait_for_health(thread, server=server)
         print("Backend ready")
         print(f"Browser: {health.get('browser_backend') or 'unavailable'}")
         if open_browser:

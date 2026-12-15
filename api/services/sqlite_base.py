@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import sqlite3
 import threading
+import time
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
@@ -87,8 +88,25 @@ class SqliteStoreBase:
         self.db_path = Path(db_path) if db_path else default_db_path()
         self._connections = threading.local()
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
-        with self._conn() as conn:
-            self._bootstrap(conn)
+        # 仅用进程内可重入锁串行建表与短暂重试，避免把 PRAGMA journal_mode=WAL
+        # 放进 BEGIN IMMEDIATE 显式事务；同时缓解 Windows 启动瞬间的文件占用报错。
+        retry_delays = (0.15, 0.3, 0.5, 0.8)
+        with _write_lock(self.db_path):
+            for attempt in range(len(retry_delays) + 1):
+                try:
+                    with self._conn() as conn:
+                        self._bootstrap(conn)
+                    break
+                except sqlite3.OperationalError as exc:
+                    message = str(exc).lower()
+                    transient = (
+                        "unable to open database file" in message
+                        or "locked" in message
+                        or "busy" in message
+                    )
+                    if not transient or attempt >= len(retry_delays):
+                        raise
+                    time.sleep(retry_delays[attempt])
 
     def _bootstrap(self, conn: sqlite3.Connection) -> None:
         """建表。子类可覆写以追加初始化（如写入版本号）。"""
