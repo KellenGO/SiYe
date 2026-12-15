@@ -266,7 +266,7 @@ async def test_collector_publishes_body_before_ocr_and_keeps_failures_separate(m
     await collector.close()
 
 
-@pytest.mark.skipif(os.name != 'nt', reason='Windows built-in OCR')
+@pytest.mark.skipif(os.name != 'nt' or os.environ.get('GITHUB_ACTIONS') == 'true', reason='Windows desktop built-in OCR')
 @pytest.mark.asyncio
 async def test_native_chinese_ocr_and_long_image_tiles(tmp_path):
     from PIL import Image, ImageDraw, ImageFont
@@ -290,7 +290,7 @@ async def test_native_chinese_ocr_and_long_image_tiles(tmp_path):
     assert 'research_ocr_worker.ps1' in (Path(__file__).parents[1] / 'MediaCrawler.spec').read_text(encoding='utf-8')
 
 
-@pytest.mark.skipif(os.name != 'nt', reason='Windows built-in OCR')
+@pytest.mark.skipif(os.name != 'nt' or os.environ.get('GITHUB_ACTIONS') == 'true', reason='Windows desktop built-in OCR')
 @pytest.mark.asyncio
 @pytest.mark.parametrize('format', ['JPEG', 'WEBP', 'PNG'])
 async def test_native_common_image_formats_and_transparency(tmp_path, format):
