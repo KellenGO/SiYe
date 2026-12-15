@@ -294,3 +294,89 @@ final class ZhihuTests: XCTestCase {
         XCTAssertNil(detail)
     }
 }
+
+extension ZhihuTests {
+    func testCoordinatorDeliversOnlyAuthorizedBodiesToReader() async throws {
+        let transport = FakeTransport()
+        transport.enqueue(pathContains: ZhihuAdapter.searchPath, status: 200, text: """
+        {"data":[
+            {"object":{"type":"topic","id":99,"title":"话题"}},
+            {"object":{"type":"answer","id":"12","title":"正文","content":"<p>真实段落</p>"}},
+            {"object":{"type":"answer","id":"13","title":"只有摘要","excerpt":"不应变成正文"}},
+            {"object":{"type":"article","id":"14","title":"隐藏","can_read":false,"content":"保密"}},
+            {"object":{"type":"answer","id":"15","title":"截断","is_truncated":true,"content":"半篇"}}
+        ],"paging":{"is_end":true}}
+        """)
+        let reader = ReadingService(transport: transport, cookies: { _ in "" })
+        let coordinator = SearchCoordinator(transport: transport, cookies: { _ in "d_c0=fixture; z_c0=mock" }, reading: reader)
+        coordinator.search(keyword: "测试", platforms: [.zhihu])
+        for _ in 0..<200 where coordinator.snapshot().isRunning { try await Task.sleep(for: .milliseconds(10)) }
+        let items = coordinator.snapshot().results
+        XCTAssertEqual(items.count, 4)
+        let answer = try XCTUnwrap(items.first)
+        let detail = try await reader.detail(for: answer)
+        XCTAssertEqual(detail.source, .search)
+        XCTAssertEqual(detail.blocks, [.paragraph("真实段落")])
+        XCTAssertTrue(answer.snippet.isEmpty, "正文不写进持久化的搜索条目")
+        for item in items.dropFirst() {
+            let invalid = try? await reader.detail(for: item)
+            XCTAssertNil(invalid)
+        }
+        XCTAssertEqual(transport.requests.count, 1)
+    }
+
+    func testSessionResetRejectsLateSearchBodiesAndStaleDetails() async throws {
+        let reader = ReadingService(transport: FakeTransport(), cookies: { _ in "" })
+        let item = makeItem(.zhihu, id: "answer:1", title: "标题", type: .answer)
+        let deliver = reader.searchBodyReceiver()
+        deliver(item, "<p>旧内容</p>")
+        _ = try await reader.detail(for: item)
+        reader.clearCache()
+        deliver(item, "<p>延迟的旧内容</p>")
+        let stale = try? await reader.detail(for: item)
+        XCTAssertNil(stale)
+        reader.searchBodyReceiver()(item, "<p>新内容</p>")
+        let fresh = try await reader.detail(for: item)
+        XCTAssertEqual(fresh.blocks, [.paragraph("新内容")])
+    }
+
+    func testSessionResetWhileLoadingCannotRepopulateCache() async throws {
+        let bridge = SuspendedReadingBridge()
+        let reader = ReadingService(transport: FakeTransport(), cookies: { _ in "" }, webBridge: bridge)
+        let item = makeItem(.xhs, title: "会话", type: .note)
+        let request = Task { try await reader.detail(for: item) }
+        for _ in 0..<200 where !bridge.started.get() { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertTrue(bridge.started.get())
+        reader.clearCache()
+        bridge.signal.yield()
+        bridge.signal.finish()
+        let old = try? await request.value
+        XCTAssertNil(old)
+        let fresh = try await reader.detail(for: item)
+        XCTAssertEqual(fresh.blocks, [.paragraph("本次会话")])
+    }
+}
+
+private final class SuspendedReadingBridge: WebReadingBridge {
+    let started = Locked(false)
+    let stream: AsyncStream<Void>
+    let signal: AsyncStream<Void>.Continuation
+
+    init() {
+        (stream, signal) = AsyncStream<Void>.makeStream()
+    }
+
+    func readDetail(for item: SearchItem) async throws -> ReadingDetail {
+        if !started.swap(true) {
+            for await _ in stream { break }
+            return ReadingDetail(item: item, blocks: [.paragraph("先前会话")])
+        }
+        return ReadingDetail(item: item, blocks: [.paragraph("本次会话")])
+    }
+
+    func search(platform: Platform, keyword: String, page: Int) async throws -> SearchPage {
+        throw PlatformError(.unsupported)
+    }
+
+    func probeSession(platform: Platform) async -> SessionProbeResult { .unknown }
+}

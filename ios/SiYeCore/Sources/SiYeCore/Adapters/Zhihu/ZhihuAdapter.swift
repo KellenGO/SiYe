@@ -53,7 +53,10 @@ public final class ZhihuAdapter: @unchecked Sendable {
 
     // MARK: 搜索
 
-    public func search(_ query: ZhihuSearchQuery) async throws -> SearchPage {
+    public func search(
+        _ query: ZhihuSearchQuery,
+        onBody: (@Sendable (SearchItem, String?) -> Void)? = nil
+    ) async throws -> SearchPage {
         let keyword = query.keyword.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !keyword.isEmpty else { throw PlatformError(.parse, "搜索词不能为空") }
         let pageSize = max(1, min(query.pageSize, 20))
@@ -83,6 +86,15 @@ public final class ZhihuAdapter: @unchecked Sendable {
             throw PlatformError(.parse, "知乎搜索响应缺少 data")
         }
         let items = try Self.parseSearchItems(data)
+        // rank 是未过滤前的原始索引，只复用同一条搜索结果明确给出的正文。
+        if let onBody {
+            for item in items where item.contentType == .answer || item.contentType == .article {
+                guard let row = JSONValue.object(data[item.rank]) else { continue }
+                let source = JSONValue.object(row["object"]) ?? row
+                let available = !ReadingService.isExplicitlyDenied(source) && !ReadingService.isLimited(source)
+                onBody(item, available ? source["content"] as? String : nil)
+            }
+        }
         let hasMore: Bool
         if let paging = JSONValue.object(root["paging"]) {
             hasMore = JSONValue.bool(paging["is_end"]).map { !$0 } ?? false
@@ -158,7 +170,7 @@ public final class ZhihuAdapter: @unchecked Sendable {
 
             let author = Self.authorName(objectValue)
             var snippet = TextClean.snippet(
-                JSONValue.firstString(objectValue, "excerpt", "description", "content")
+                JSONValue.firstString(objectValue, "excerpt", "description")
             )
             if snippet.isEmpty, let question {
                 snippet = TextClean.snippet(JSONValue.firstString(question, "excerpt", "description"))
@@ -245,7 +257,8 @@ public final class ZhihuAdapter: @unchecked Sendable {
             return "\(articleBaseURL)/p/\(id)"
         case "zvideo":
             if let explicit = JSONValue.string(item["video_url"]),
-               let url = URLSafety.httpsURL(explicit, allowedHosts: ["zhihu.com", "zhimg.com"]) {
+               let url = URLSafety.httpsURL(explicit, allowedHosts: ["zhihu.com"]),
+               url.path == "/zvideo/\(id)" {
                 return url.absoluteString
             }
             return "\(baseURL)/zvideo/\(id)"

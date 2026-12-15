@@ -53,17 +53,15 @@ final class AppModel: ObservableObject {
         self.library = store
 
         let cookies = SessionCookies.reader()
+        let reader = ReadingService(transport: transport, cookies: cookies, webBridge: bridge)
+        self.reading = reader
         self.coordinator = SearchCoordinator(
             transport: transport,
             cookies: cookies,
             webBridge: bridge,
+            reading: reader,
             limitPerPlatform: preferences.limitPerPlatform,
             sortMode: preferences.sortMode
-        )
-        self.reading = ReadingService(
-            transport: transport,
-            cookies: cookies,
-            webBridge: bridge
         )
         self.trending = TrendingService(transport: transport)
 

@@ -68,6 +68,7 @@ public final class SearchCoordinator: Sendable {
     private let transport: any HTTPTransport
     private let cookies: @Sendable (_ platform: Platform) async -> String
     private let webBridge: (any WebReadingBridge)?
+    private let reading: ReadingService?
     private let clock: @Sendable () -> Date
     private let fallbackLimit: Int
     private let state: Locked<RunState>
@@ -88,6 +89,7 @@ public final class SearchCoordinator: Sendable {
         transport: any HTTPTransport,
         cookies: @escaping @Sendable (_ platform: Platform) async -> String,
         webBridge: (any WebReadingBridge)? = nil,
+        reading: ReadingService? = nil,
         limitPerPlatform: Int = Platform.defaultLimitPerPlatform,
         sortMode: SearchSortMode = .comprehensive,
         clock: @escaping @Sendable () -> Date = { Date() }
@@ -95,6 +97,7 @@ public final class SearchCoordinator: Sendable {
         self.transport = transport
         self.cookies = cookies
         self.webBridge = webBridge
+        self.reading = reading
         self.clock = clock
         let size = Self.clamp(limitPerPlatform)
         self.fallbackLimit = size
@@ -237,7 +240,8 @@ public final class SearchCoordinator: Sendable {
         case .zhihu:
             let reader = cookies
             let adapter = ZhihuAdapter(transport: transport, cookies: { await reader(.zhihu) }, clock: clock)
-            return try await adapter.search(ZhihuSearchQuery(keyword: keyword, page: page, pageSize: min(limit, 20)))
+            let query = ZhihuSearchQuery(keyword: keyword, page: page, pageSize: min(limit, 20))
+            return try await adapter.search(query, onBody: reading?.searchBodyReceiver())
         case .xhs, .douyin:
             guard let webBridge else {
                 throw PlatformError(.unsupported, "\(platform.displayName) 搜索需要官方页面，当前不可用")

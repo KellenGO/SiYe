@@ -50,6 +50,7 @@ public final class ReadingService: @unchecked Sendable {
     private let state = Locked(State())
 
     private struct State {
+        var session = UUID()
         var zhihuSearchBodies: [String: SearchBody] = [:]
         var detailCache: [String: CacheEntry] = [:]
     }
@@ -71,11 +72,30 @@ public final class ReadingService: @unchecked Sendable {
     /// 搜索返回时把知乎回答/文章的正文留下。仅当正文非空且不超限才保留。
     /// 不写日志、不进搜索结果对象 —— 它是阅读用的私有副本。
     public func rememberZhihuSearchBody(item: SearchItem, html: String?) {
+        remember(item, html: html, session: state.get().session)
+    }
+
+    /// 搜索开始时绑定当前会话。旧页面即使在退出后才回包，也不能重新填充缓存。
+    func searchBodyReceiver() -> @Sendable (SearchItem, String?) -> Void {
+        let session = state.get().session
+        return { [weak self] item, html in
+            guard !Task.isCancelled else { return }
+            self?.remember(item, html: html, session: session)
+        }
+    }
+
+    private func remember(_ item: SearchItem, html: String?, session: UUID) {
         guard item.platform == .zhihu else { return }
         guard item.contentType == .answer || item.contentType == .article else { return }
-        guard let html, !html.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-              html.count <= Self.maxBodyCharacters else { return }
         state.update { state in
+            guard state.session == session else { return }
+            state.detailCache.removeValue(forKey: item.id)
+            guard let html, html.utf8.count <= Self.maxBodyCharacters * 4,
+                  !html.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                  html.count <= Self.maxBodyCharacters else {
+                state.zhihuSearchBodies.removeValue(forKey: item.id)
+                return
+            }
             state.zhihuSearchBodies[item.dedupKey] = SearchBody(html: html, capturedAt: clock())
             if state.zhihuSearchBodies.count > Self.maxSearchBodies {
                 // 淘汰最早的一条：按捕获时间。
@@ -90,49 +110,48 @@ public final class ReadingService: @unchecked Sendable {
 
     /// 读取一条内容的正文。
     public func detail(for item: SearchItem) async throws -> ReadingDetail {
-        if let cached = state.get().detailCache[item.dedupKey],
-           clock().timeIntervalSince(cached.storedAt) < 120 {
+        try Task.checkCancellation()
+        let initial = state.get()
+        if let cached = initial.detailCache[item.id], clock().timeIntervalSince(cached.storedAt) < 120 {
             return cached.detail
         }
+        let detail: ReadingDetail
         switch item.platform {
         case .zhihu:
-            return try await zhihuDetail(for: item)
+            detail = try await zhihuDetail(for: item)
         case .xhs, .douyin:
             guard let webBridge else {
                 throw PlatformError(.unsupported, "站内阅读不可用，请前往官方页面查看")
             }
-            let detail = try await webBridge.readDetail(for: item)
-            cache(detail, for: item)
-            return detail
+            detail = try await webBridge.readDetail(for: item)
         case .bilibili:
-            throw PlatformError(.unsupported, "B站视频请在官方 App 或网页中观看")
+            throw PlatformError(.unsupported, "B站视频请在官方页面观看")
         }
-    }
-
-    /// 清空缓存（账号切换 / 退出登录时调用）。
-    public func clearCache() {
-        state.update {
-            $0.zhihuSearchBodies.removeAll()
-            $0.detailCache.removeAll()
-        }
-    }
-
-    private func cache(_ detail: ReadingDetail, for item: SearchItem) {
-        state.update { state in
-            state.detailCache[item.dedupKey] = CacheEntry(detail: detail, storedAt: clock())
-            if state.detailCache.count > Self.maxDetailCache {
-                if let oldest = state.detailCache.min(by: { $0.value.storedAt < $1.value.storedAt })?.key {
-                    state.detailCache.removeValue(forKey: oldest)
+        try Task.checkCancellation()
+        guard detail.item.id == item.id else { throw PlatformError(.parse, "返回的内容与原文不匹配") }
+        try state.update { current in
+            guard current.session == initial.session else { throw PlatformError(.cancelled) }
+            if !detail.limited, !detail.blocks.isEmpty {
+                current.detailCache[item.id] = CacheEntry(detail: detail, storedAt: clock())
+                if current.detailCache.count > Self.maxDetailCache,
+                   let oldest = current.detailCache.min(by: { $0.value.storedAt < $1.value.storedAt })?.key {
+                    current.detailCache.removeValue(forKey: oldest)
                 }
             }
         }
+        return detail
+    }
+
+    /// 退出登录或切换账号时同时废弃旧请求和既有缓存。
+    public func clearCache() {
+        state.swap(State())
     }
 
     // MARK: 知乎
 
     private func zhihuDetail(for item: SearchItem) async throws -> ReadingDetail {
         // 搜索时已带正文：直接复用，零额外请求。
-        if let body = state.get().zhihuSearchBodies[item.dedupKey] {
+        if let body = state.get().zhihuSearchBodies[item.dedupKey], clock().timeIntervalSince(body.capturedAt) < 600 {
             let parsed = ReadingHTMLParser.parse(body.html)
             if !parsed.blocks.isEmpty {
                 let detail = ReadingDetail(
@@ -143,7 +162,6 @@ public final class ReadingService: @unchecked Sendable {
                     notice: parsed.notices.first,
                     source: .search
                 )
-                cache(detail, for: item)
                 return detail
             }
         }
@@ -181,9 +199,7 @@ public final class ReadingService: @unchecked Sendable {
         }
 
         let root = try await adapter.fetchSignedJSON(path: path)
-        let detail = try Self.parseZhihuDetail(root, requestedID: id, item: item)
-        cache(detail, for: item)
-        return detail
+        return try Self.parseZhihuDetail(root, requestedID: id, item: item)
     }
 
     /// 把知乎详情响应转成 ``ReadingDetail``。
@@ -196,6 +212,9 @@ public final class ReadingService: @unchecked Sendable {
             throw PlatformError(.unsupported, "知乎接口未提供此内容的读取权限，请前往官方页面查看")
         }
         let content = JSONValue.string(root["content"]) ?? ""
+        guard content.utf8.count <= maxBodyCharacters * 4, content.count <= maxBodyCharacters else {
+            throw PlatformError(.unsupported, "正文过长，请在官方页面阅读")
+        }
         let limitedByAPI = isLimited(root)
         let parsed = ReadingHTMLParser.parse(content)
         let limited = limitedByAPI || parsed.limited
