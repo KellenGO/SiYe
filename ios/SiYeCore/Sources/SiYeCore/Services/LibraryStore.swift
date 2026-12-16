@@ -159,7 +159,7 @@ public enum LibraryError: Error, Sendable, Equatable {
         case .readOnly: "暂时无法读取本机资料，已保留原文件并暂停写入。请解锁设备后重新打开四野。"
         case .folderNameReserved: "这个名称是内置收藏夹，请换一个"
         case .folderLimitReached(let limit): "最多 \(limit) 个自建收藏夹"
-        case .persistence: "收藏数据保存失败"
+        case .persistence: "本机资料保存失败"
         case .backupInvalid(let reason): "备份文件无法识别：\(reason)"
         }
     }
@@ -196,7 +196,11 @@ public final class FileLibraryStorage: LibraryStorage, @unchecked Sendable {
         try queue.sync {
             let directory = fileURL.deletingLastPathComponent()
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            #if os(iOS)
+            try data.write(to: fileURL, options: [.atomic, .completeFileProtection])
+            #else
             try data.write(to: fileURL, options: .atomic)
+            #endif
         }
     }
 }
@@ -615,6 +619,21 @@ public final class LibraryStore: @unchecked Sendable {
     public func exportBackup() throws -> Data {
         if let loadError { throw loadError }
         return try LibraryBackupCodec.encode(state.get(), at: clock())
+    }
+
+    /// 清除网页登录状态时一并移除临时参数。保留用户写的文字、收藏夹和时间。
+    public func clearAccessParameters() throws {
+        if let loadError { throw loadError }
+        let before = snapshot()
+        guard !before.entries.isEmpty || !before.history.isEmpty else { return }
+        try mutate { draft in
+            for index in draft.entries.indices {
+                draft.entries[index].item.removeAccessParameters()
+            }
+            for index in draft.history.indices {
+                draft.history[index].item.removeAccessParameters()
+            }
+        }
     }
 
     /// 一次合并，保留本机已有的备注和归属。

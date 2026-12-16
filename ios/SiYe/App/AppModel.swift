@@ -302,9 +302,16 @@ final class AppModel: ObservableObject {
         discardSearch()
         activeReading = nil
         (webBridge as? OfficialPageBridge)?.cancelAll()
+        defer { isClearingSessions = false }
         await SessionStore.shared.clearWebData()
-        isClearingSessions = false
-        toast = ToastMessage(text: "已清除本机网页登录数据", kind: .info)
+        let library = self.library
+        do {
+            try await Task.detached(priority: .userInitiated) { try library.clearAccessParameters() }.value
+            librarySnapshot = library.snapshot()
+            toast = ToastMessage(text: "已清除本机网页登录数据", kind: .info)
+        } catch {
+            toast = ToastMessage(text: "网页登录数据已清除。本机资料未能更新，请稍后重试清理链接参数。", kind: .warning)
+        }
     }
 }
 

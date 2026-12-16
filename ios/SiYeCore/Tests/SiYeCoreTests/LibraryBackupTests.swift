@@ -66,6 +66,38 @@ final class LibraryBackupTests: XCTestCase {
         XCTAssertEqual(other.folderCounts(), ["Board": 1])
     }
 
+    func testSignOutScrubsStoredLinksWithoutLosingNotesMembershipOrVisits() throws {
+        let storage = MemoryLibraryStorage()
+        let store = LibraryStore(storage: storage)
+        var item = makeItem(.xhs, id: "aabbcc", title: "图文",
+                            url: "https://www.xiaohongshu.com/explore/aabbcc?xsec_token=secret#anchor", type: .note)
+        item.xsecToken = "secret"
+        item.coverURL = "https://a.xhscdn.com/cover?access=secret"
+        _ = try store.createFolder(name: "周末")
+        try store.addFavorite(item)
+        try store.addWatchLater(item)
+        try store.updateFavorite(item, note: "需要带什么？#装备", folders: ["周末"])
+        try store.recordVisit(item)
+        let previous = LibraryStore(storage: storage).snapshot()
+        XCTAssertTrue(previous.entries[0].item.url.contains("secret"))
+        try store.clearAccessParameters()
+        let current = LibraryStore(storage: storage).snapshot()
+        let entry = try XCTUnwrap(current.entries.first)
+        XCTAssertTrue(entry.saved && entry.watchLater)
+        XCTAssertEqual(entry.note, "需要带什么？#装备")
+        XCTAssertEqual(entry.folders, ["周末"])
+        XCTAssertEqual(entry.savedAt, previous.entries[0].savedAt)
+        XCTAssertEqual(entry.updatedAt, previous.entries[0].updatedAt)
+        XCTAssertEqual(current.history.first?.visitedAt, previous.history.first?.visitedAt)
+        XCTAssertEqual(current.history.first?.item, entry.item)
+        XCTAssertEqual(entry.item.url, "https://www.xiaohongshu.com/explore/aabbcc")
+        XCTAssertEqual(entry.item.coverURL, "https://a.xhscdn.com/cover")
+        XCTAssertNil(entry.item.xsecToken)
+        XCTAssertFalse(String(decoding: try XCTUnwrap(storage.rawData()), as: UTF8.self).contains("secret"))
+        try store.clearAccessParameters()
+        XCTAssertEqual(LibraryStore(storage: storage).snapshot(), current)
+    }
+
     func testLegacyMobileBackupAndCaseInsensitiveMergeKeepLocalNote() throws {
         let store = LibraryStore(storage: MemoryLibraryStorage())
         let item = makeItem(.zhihu, id: "answer:120", title: "本机标题",

@@ -101,6 +101,15 @@ public struct SearchItem: Identifiable, Codable, Sendable, Hashable {
         self.parentQuestionID = parentQuestionID
     }
 
+    mutating func removeAccessParameters() {
+        func basePath(_ raw: String) -> String {
+            String(raw.prefix { $0 != "?" && $0 != "#" })
+        }
+        url = basePath(url)
+        coverURL = coverURL.map(basePath)
+        xsecToken = nil
+    }
+
     public var id: String { dedupKey }
 
     /// 平台内唯一键。用于「换一批」去重、收藏库主键、历史去重。

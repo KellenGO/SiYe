@@ -58,6 +58,8 @@ struct AccountsPage: View {
                     Task { await model.signOutAll() }
                 }
                 Button("取消", role: .cancel) {}
+            } message: {
+                Text("收藏、备注和浏览记录会保留。链接的临时访问参数会一并清除，部分内容可能需要重新搜索。")
             }
             .onChange(of: focusPlatform, initial: true) { _, platform in
                 if let platform {
