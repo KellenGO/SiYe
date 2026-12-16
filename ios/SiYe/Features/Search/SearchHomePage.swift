@@ -158,22 +158,23 @@ struct SearchHomePage: View {
                 $0 == platform ? !selected : preferences.selectedPlatforms.contains($0)
             }
         } label: {
-            VStack(spacing: 8) {
+            VStack(spacing: 5) {
                 PlatformGlyph(platform: platform, size: 34)
-                    .saturation(selected ? 1 : 0.55)
-                    .opacity(selected ? 1 : 0.74)
-                    .overlay(alignment: .bottomTrailing) {
-                        Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                            .font(.system(size: 16, weight: .bold))
-                            .foregroundStyle(selected ? theme.brand : theme.textTertiary)
-                            .background(Circle().fill(theme.background).padding(-2))
-                            .offset(x: 6, y: 4)
+                    .saturation(selected ? 1 : 0.3)
+                    .opacity(selected ? 1 : 0.72)
+                    .padding(6)
+                    .background(selected ? theme.brandSoft : .clear, in: RoundedRectangle(cornerRadius: 14))
+                    .overlay {
+                        if selected {
+                            RoundedRectangle(cornerRadius: 14)
+                                .strokeBorder(theme.brand.opacity(0.32), lineWidth: 1)
+                        }
                     }
                 Text(platform.displayName)
                     .font(.subheadline.weight(selected ? .semibold : .regular))
                     .foregroundStyle(selected ? theme.textPrimary : theme.textSecondary)
             }
-            .padding(.vertical, 6)
+            .padding(.vertical, 3)
             .frame(maxWidth: .infinity)
             .contentShape(Rectangle())
         }

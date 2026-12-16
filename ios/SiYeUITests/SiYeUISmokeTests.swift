@@ -51,6 +51,11 @@ final class SiYeUISmokeTests: XCTestCase {
         select("搜索", in: app)
         XCTAssertTrue(app.textFields["searchField"].waitForExistence(timeout: 8))
         capture("09-home-dark")
+        XCTAssertTrue(app.buttons["source.bilibili"].isSelected)
+        XCTAssertFalse(app.buttons["source.xhs"].isSelected)
+        tap(app.buttons["hotword.0"])
+        XCTAssertTrue(app.buttons["open.\(article)"].waitForExistence(timeout: 15))
+        capture("28-grid-dark")
     }
 
     private let article = "zhihu:article:12345"
