@@ -56,6 +56,13 @@ struct UITestFixtures: HTTPTransport, WebReadingBridge {
                 {"bvid":"BV2222222222","title":"沿着海岸线徒步到日落","author":"浮光","play":8256,"duration":"2:09"}
             ]}}
             """
+        case "/api/v4/comment_v5/articles/12345/root_comment":
+            json = """
+            {"data":[{"id":"c1","author":{"name":"小满"},"content":"旧石桥那段路，清晨能看到雾吗？","vote_count":12,
+             "child_comments":[{"id":"r1","author":{"name":"林间来信"},"content":"我到桥边是六点半，雾还没散。"}]},
+             {"id":"c2","author":{"name":"青禾"},"content":"沿着水声走，偶尔停下来拍一张。","vote_count":6}],
+             "paging":{"is_end":true}}
+            """
         case ZhihuAdapter.searchPath:
             json = """
             {"data":[{"object":{"type":"article","id":"12345","title":"第一次徒步，如何规划路线？",

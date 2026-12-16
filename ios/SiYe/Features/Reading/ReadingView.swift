@@ -16,6 +16,7 @@ struct ReadingView: View {
     @State private var recorded = false
     @State private var showFontControls = false
     @State private var showOriginal = false
+    @State private var showComments = false
     @State private var showDetails = false
     @State private var focusedImage: ReadingImage?
 
@@ -69,6 +70,7 @@ struct ReadingView: View {
             if showFontControls { fontBar }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) { actions }
+        .sheet(isPresented: $showComments) { CommentsSheet(item: item) }
         .sheet(isPresented: $showDetails) { ItemDetailSheet(item: item) }
         .sheet(isPresented: $showOriginal) {
             OfficialPageSheet(platform: item.platform, url: item.originalPage)
@@ -128,12 +130,25 @@ struct ReadingView: View {
             SaveButtons(item: item)
             ItemShareButton(item: item)
             Spacer(minLength: 2)
-            Button { showOriginal = true } label: {
-                Label(item.contentType == .video ? "打开视频" : "查看原文",
-                      systemImage: item.contentType == .video ? "play.fill" : "safari")
-                    .font(.subheadline.weight(.semibold))
-                    .frame(minHeight: 44)
+            Button { showComments = true } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: "bubble.left")
+                    if let count = item.metrics[MetricKey.commentCount.rawValue], count > 0 {
+                        Text(MetricFormatter.compact(count)).monospacedDigit()
+                    } else {
+                        Text("评论")
+                    }
+                }
+                .font(.subheadline.weight(.semibold))
+                .lineLimit(1)
+                .frame(minWidth: 44, minHeight: 44)
             }
+            .accessibilityLabel("查看评论")
+            .accessibilityIdentifier("readerComments")
+            Button { showOriginal = true } label: {
+                Image(systemName: "safari").frame(width: 44, height: 44)
+            }
+            .accessibilityLabel("在四野内打开原文")
             .disabled(item.originalPage == nil)
             .accessibilityIdentifier("readerOriginal")
         }
