@@ -13,6 +13,8 @@ struct ItemCard: View {
     let onOpen: () -> Void
     let onDetail: () -> Void
 
+    private var separateActions: Bool { grid || typeSize.isAccessibilitySize }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Button(action: onOpen) {
@@ -25,13 +27,14 @@ struct ItemCard: View {
                             cover(url).frame(width: 104)
                         }
                     }
+                    .frame(maxHeight: grid ? .infinity : nil, alignment: .topLeading)
                     if !note.isEmpty {
                         Label(note, systemImage: "note.text")
                             .font(.subheadline)
                             .foregroundStyle(theme.brand)
                             .lineLimit(3)
                     }
-                    if grid, let metric = item.primaryMetric { metricView(metric) }
+                    if separateActions { summary }
                 }
                 .padding(.top, 14)
                 .padding(.horizontal, grid ? 12 : 14)
@@ -44,12 +47,8 @@ struct ItemCard: View {
             .accessibilityHint(item.supportsInAppReading ? "打开阅读" : "打开详情")
 
             HStack(spacing: 0) {
-                if !grid {
-                    if let metric = item.primaryMetric {
-                        metricView(metric)
-                    } else {
-                        Text(item.contentType.displayName).font(.footnote).foregroundStyle(theme.textSecondary)
-                    }
+                if !separateActions {
+                    summary
                     Spacer(minLength: 0)
                 }
                 SaveButtons(item: item)
@@ -98,11 +97,6 @@ struct ItemCard: View {
             if (grid || typeSize.isAccessibilitySize), let author = item.author, !author.isEmpty {
                 Text(author).font(.caption).foregroundStyle(theme.textSecondary).lineLimit(1)
             }
-            if item.contentType == .video, item.displayCover == nil {
-                Label(item.durationText ?? "视频", systemImage: "play.circle.fill")
-                    .font(.footnote.weight(.medium))
-                    .foregroundStyle(theme.brand)
-            }
             if !item.snippet.isEmpty, item.snippet != item.title, note.isEmpty,
                !grid || item.displayCover == nil {
                 Text(item.snippet)
@@ -114,12 +108,25 @@ struct ItemCard: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func metricView(_ metric: (key: MetricKey, value: Int)) -> some View {
-        Label(MetricFormatter.compact(metric.value), systemImage: metric.key.symbolName)
-            .font(.footnote)
-            .foregroundStyle(theme.textSecondary)
-            .lineLimit(1)
-            .accessibilityLabel("\(metric.key.displayName) \(metric.value)")
+    private var summary: some View {
+        let video = item.contentType == .video && (item.displayCover == nil || typeSize.isAccessibilitySize)
+        let duration = video ? item.durationText : nil
+        return Group {
+            if let metric = item.primaryMetric {
+                let count = MetricFormatter.compact(metric.value)
+                let suffix = duration.map { " · \($0)" } ?? (video && metric.key != .viewCount ? " · 视频" : "")
+                Label(count + suffix, systemImage: metric.key.symbolName)
+                    .accessibilityLabel("\(metric.key.displayName) \(metric.value)" + (duration.map { "，时长 \($0)" } ?? ""))
+            } else if video {
+                Label(duration ?? "视频", systemImage: "play.circle")
+                    .accessibilityLabel(duration.map { "视频，时长 \($0)" } ?? "视频")
+            } else {
+                Text(item.contentType.displayName)
+            }
+        }
+        .font(.footnote)
+        .foregroundStyle(theme.textSecondary)
+        .monospacedDigit()
     }
 
     private func cover(_ url: URL) -> some View {

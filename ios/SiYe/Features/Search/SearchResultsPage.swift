@@ -407,6 +407,7 @@ struct SearchResultsPage: View {
             }
             SecondaryButton(title: "刷新结果", systemImage: "arrow.clockwise") { model.refreshResults() }
         }
+        .frame(maxWidth: .infinity)
         .padding(.top, 6)
     }
 

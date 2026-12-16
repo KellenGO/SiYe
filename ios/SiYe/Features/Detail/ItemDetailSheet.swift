@@ -77,6 +77,9 @@ struct ItemDetailSheet: View {
             HStack(spacing: 8) {
                 PlatformBadge(platform: item.platform)
                 Text(item.contentType.displayName)
+                if item.displayCover == nil, let duration = item.durationText {
+                    Text(duration).monospacedDigit().accessibilityLabel("时长 \(duration)")
+                }
                 Spacer()
                 if let date = item.publishedText { Text(date) }
             }
