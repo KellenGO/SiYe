@@ -798,7 +798,6 @@ html.dark .pd { box-shadow: 0 0 0 1px rgb(255 255 255 / 0.22); }
 .search-zone { position: relative; width: min(100%, 800px); }
 .home > .search-zone { width: min(100%, 660px); margin-inline: auto; }
 .search-zone > .search-area { margin-top: 0; }
-.search-zone .home-back { min-height: 32px; }
 .home-title {
   margin: 0 0 40px;
   color: var(--siye-ink);
@@ -872,7 +871,7 @@ html.dark .pd { box-shadow: 0 0 0 1px rgb(255 255 255 / 0.22); }
 .search-destinations { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .home .search-destinations { justify-content: center; margin-top: 10px; }
 .search-shell .search-destinations { justify-content: space-between; margin-bottom: 8px; }
-.search-destinations :is(.search-local-entry, .search-ai-mode, .home-last-search) {
+.search-destinations :is(.search-local-entry, .search-ai-mode, .home-last-search, .home-back) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1017,8 +1016,6 @@ html.dark .platform-choice[data-platform="douyin"][aria-pressed="true"] .platfor
   filter: none;
   opacity: 1;
 }
-.platform-choice-check { display: none; flex: none; width: 12px; height: 12px; stroke-width: 2.6; }
-.platform-choice[aria-pressed="true"] .platform-choice-check { display: block; }
 .platform-choice[aria-pressed="false"] .pd { opacity: .3 !important; }
 .platform-choice .check { width: 12px; color: var(--siye-brand-ink); font-size: 11px; }
 /* 每颗平台胶囊右边跟一个"单独获取"小按钮：只补/只更新这一个平台的结果。 */

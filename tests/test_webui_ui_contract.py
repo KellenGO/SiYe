@@ -194,9 +194,9 @@ def test_back_home_button_is_passed_to_search_bar_navigation():
     """结果页用搜索栏的独立导航行，不把返回入口塞进输入框。"""
     zone = _SEARCH_PAGE.index('className="search-zone"')
     bar_start = _SEARCH_PAGE.index("<SearchBar", zone)
-    bar_end = _SEARCH_PAGE.index("/>", _SEARCH_PAGE.index('className="text-link home-back"', bar_start))
+    bar_end = _SEARCH_PAGE.index("/>", _SEARCH_PAGE.index('className="home-back"', bar_start))
     bar_props = _SEARCH_PAGE[bar_start:bar_end]
-    assert "navigation=" in bar_props and 'className="text-link home-back"' in bar_props
+    assert "navigation=" in bar_props and 'className="home-back"' in bar_props
 
 def test_back_home_does_not_clear_results():
     """「返回首页」只切视图：不能顺手清结果/任务。"""

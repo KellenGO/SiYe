@@ -321,7 +321,7 @@ export function SearchPage({ active = true, homeRequested: isHome = false, onSea
               {t("search.viewLastSearch", { count: displayJobResponse.results.length })}
             </button>
           ) : (
-            <button type="button" className="text-link home-back" onClick={goHome}>
+            <button type="button" className="home-back" onClick={goHome}>
               <ArrowLeft aria-hidden="true" />
               {t("search.backToHome")}
             </button>
