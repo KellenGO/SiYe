@@ -48,7 +48,7 @@ struct UITestFixtures: HTTPTransport, WebReadingBridge {
             {"data":{"trending":{"list":[
                 {"keyword":"周末徒步","heat_score":3218000},
                 {"keyword":"在城市里寻找候鸟","heat_score":1806000},
-                {"keyword":"入门咖啡豆怎么选","heat_score":958000},
+                {"keyword":"从竹林走到海边","heat_score":958000},
                 {"keyword":"一周便当灵感","heat_score":756000},
                 {"keyword":"用手机记录蓝调时刻","heat_score":589000},
                 {"keyword":"窗台能种什么菜","heat_score":357000},
@@ -114,11 +114,41 @@ struct UITestFixtures: HTTPTransport, WebReadingBridge {
         return HTTPResponse(status: 200, body: Data(json.utf8), url: url)
     }
 
+    private let noteID = "111111111111111111111111"
+
     func search(platform: Platform, keyword: String, page: Int) async throws -> SearchPage {
-        throw PlatformError(.loginRequired)
+        guard platform == .xhs, keyword == "从竹林走到海边" else { throw PlatformError(.loginRequired) }
+        let data = WebScriptEnvelope(json: [
+            "items": [["id": noteID, "title": "从竹林走到海边，沿途的三种绿", "author": "长夏",
+                       "url": "https://www.xiaohongshu.com/explore/" + noteID, "kind": "normal",
+                       "thumbnail": "https://ci.xhscdn.com/siye-demo/bridge.jpg", "metric": "322"]],
+            "hasMore": false
+        ])
+        return try XHSWebParser.parseResults(data, page: page)
     }
 
-    func readDetail(for item: SearchItem) async throws -> ReadingDetail { throw PlatformError(.unsupported) }
+    func readDetail(for item: SearchItem) async throws -> ReadingDetail {
+        guard item.platform == .xhs, item.contentID == noteID else { throw PlatformError(.unsupported) }
+        let data = WebScriptEnvelope(json: [
+            "id": noteID, "complete": true, "limited": false, "author": "长夏",
+            "description": "桥下的苔藓，清晨的山谷，还有日落前的海水。一路走来，最喜欢的还是竹林里的光。",
+            "images": ["bridge", "valley", "coast"].map { ["url": "https://ci.xhscdn.com/siye-demo/\($0).jpg"] }
+        ])
+        return try XHSWebParser.parseNoteDetail(data, item: item)
+    }
+
+    func readComments(for item: SearchItem) async throws -> CommentPage {
+        guard item.platform == .xhs, item.contentID == noteID, let url = URL(string: item.url) else {
+            throw PlatformError(.unsupported)
+        }
+        let data = WebScriptEnvelope(json: [
+            "id": noteID, "url": item.url,
+            "items": [["id": "1", "author": "岛屿", "text": "第二张的光真好。"]]
+        ])
+        guard let page = try OfficialPageResponse.comments(data, at: url, item: item) else { throw PlatformError(.parse) }
+        return page
+    }
+
     func probeSession(platform: Platform) async -> SessionProbeResult { .unknown }
 }
 #endif

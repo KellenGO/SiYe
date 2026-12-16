@@ -11,6 +11,7 @@ struct ReadingView: View {
     let target: ReadingTarget
     @State private var detail: ReadingDetail?
     @State private var rows: [ReadingRow] = []
+    @State private var photos: [URL] = []
     @State private var failure: PlatformError?
     @State private var attempt = 0
     @State private var recorded = false
@@ -73,9 +74,14 @@ struct ReadingView: View {
 
     private var article: some View {
         ScrollView {
+            if !photos.isEmpty {
+                NoteGallery(platform: item.platform, photos: photos, showOriginal: { showOriginal = true })
+                    .frame(maxWidth: 620)
+            }
             LazyVStack(alignment: .leading, spacing: 18) {
                 header
                 if let failure {
+                    if let url = item.displayCover { imageBlock(url.absoluteString, caption: nil) }
                     unavailable(failure)
                 } else if let detail {
                     if let notice = detail.notice, !notice.isEmpty, !detail.blocks.contains(.notice(notice)) {
@@ -259,6 +265,7 @@ struct ReadingView: View {
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel(caption ?? "查看大图")
+                        .accessibilityIdentifier("readingImage")
                     case .failure: imageFailure
                     default:
                         ProgressView().frame(maxWidth: .infinity, minHeight: 120)
@@ -314,7 +321,18 @@ struct ReadingView: View {
             let loaded = try await model.loadReading(target.item)
             try Task.checkCancellation()
             guard !loaded.blocks.isEmpty else { throw PlatformError(.parse, "没有读到正文，可在平台查看原文。") }
-            rows = ReadingRow.makeRows(loaded.blocks)
+            var blocks = loaded.blocks
+            if loaded.item.contentType == .note {
+                photos = loaded.imageURLs.compactMap { item.platform.imageURL($0) }
+                if photos.isEmpty, let cover = loaded.item.displayCover { photos = [cover] }
+                let displayed = Set(photos)
+                blocks.removeAll { block in
+                    guard case .image(let raw, nil) = block,
+                          let url = item.platform.imageURL(raw) else { return false }
+                    return displayed.contains(url)
+                }
+            }
+            rows = ReadingRow.makeRows(blocks)
             detail = loaded
         } catch {
             guard !Task.isCancelled else { return }
@@ -348,36 +366,12 @@ private struct ReadingImage: Identifiable {
 private struct ReadingImageViewer: View {
     @Environment(\.dismiss) private var dismiss
     let photo: ReadingImage
-    @State private var scale: CGFloat = 1
-    @GestureState private var magnification: CGFloat = 1
 
     var body: some View {
-        let zoom = min(5, max(1, scale * magnification))
-        GeometryReader { geometry in
-            ScrollView([.horizontal, .vertical]) {
-                photo.image.resizable().scaledToFit()
-                    .frame(width: geometry.size.width * zoom, height: geometry.size.height * zoom)
-                    .onTapGesture(count: 2) { scale = scale > 1 ? 1 : 2.5 }
-                    .accessibilityLabel(photo.caption ?? "正文图片")
+        ZoomableReadingImage(image: photo.image, label: photo.caption ?? "正文图片")
+            .background(Color.black, ignoresSafeAreaEdges: .all)
+            .overlay(alignment: .topTrailing) {
+                CloseReadingImage { dismiss() }
             }
-            .defaultScrollAnchor(.center)
-            .scrollIndicators(.hidden)
-            .simultaneousGesture(
-                MagnifyGesture()
-                    .updating($magnification) { value, state, _ in state = value.magnification }
-                    .onEnded { value in scale = min(5, max(1, scale * value.magnification)) }
-            )
-        }
-        .background(Color.black, ignoresSafeAreaEdges: .all)
-        .overlay(alignment: .topTrailing) {
-            Button { dismiss() } label: {
-                Image(systemName: "xmark.circle.fill")
-                    .font(.title)
-                    .foregroundStyle(.white, .black.opacity(0.6))
-                    .frame(width: 48, height: 48)
-            }
-            .accessibilityLabel("关闭大图")
-            .padding(.horizontal)
-        }
     }
 }

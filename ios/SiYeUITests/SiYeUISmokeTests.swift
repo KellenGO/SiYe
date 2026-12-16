@@ -79,7 +79,12 @@ final class SiYeUISmokeTests: XCTestCase {
         tap(app.buttons["source.zhihu"])
         tap(app.buttons["open.\(article)"])
         XCTAssertTrue(app.staticTexts["从地图上的一个点开始"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.buttons["readingImage"].firstMatch.waitForExistence(timeout: 12))
         capture("12-reading")
+        tap(app.buttons["readingImage"].firstMatch)
+        XCTAssertTrue(app.buttons["关闭大图"].waitForExistence(timeout: 12))
+        capture("23-photo")
+        tap(app.buttons["关闭大图"])
         tap(app.buttons["readerFont"])
         let done = app.buttons["完成"]
         XCTAssertTrue(done.waitForExistence(timeout: 8))
@@ -170,6 +175,28 @@ final class SiYeUISmokeTests: XCTestCase {
         select("历史", in: app)
         XCTAssertTrue(app.staticTexts["还没有浏览记录"].waitForExistence(timeout: 12))
         XCTAssertFalse(app.buttons["open.\(video)"].exists)
+    }
+
+    func testNoteGalleryPreservesActivePhotoAndLoadsVisibleComments() {
+        let app = launch()
+        accept(app)
+        tap(app.buttons["source.xhs"])
+        tap(app.buttons["source.bilibili"])
+        tap(app.buttons["source.zhihu"])
+        tap(app.buttons["hotword.2"])
+        tap(app.buttons["open.xhs:111111111111111111111111"])
+        let first = app.buttons["galleryImage.0"]
+        XCTAssertTrue(first.waitForExistence(timeout: 15))
+        capture("24-gallery")
+        first.swipeLeft()
+        let second = app.staticTexts["galleryIndex.1"].firstMatch
+        XCTAssertTrue(second.waitForExistence(timeout: 12))
+        tap(app.buttons["galleryImage.1"])
+        tap(app.buttons["关闭大图"])
+        XCTAssertTrue(second.waitForExistence(timeout: 8))
+        tap(app.buttons["readerComments"])
+        XCTAssertTrue(app.staticTexts["第二张的光真好。"].waitForExistence(timeout: 12))
+        XCTAssertTrue(app.staticTexts["仅显示网页已加载的评论"].exists)
     }
 
     func testCreateEmptyFolder() {
