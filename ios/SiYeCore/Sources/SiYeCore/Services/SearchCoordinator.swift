@@ -69,6 +69,7 @@ public final class SearchCoordinator: Sendable {
     private let cookies: @Sendable (_ platform: Platform) async -> String
     private let webBridge: (any WebReadingBridge)?
     private let reading: ReadingService?
+    private let douyinAdapter: DouyinAdapter
     private let clock: @Sendable () -> Date
     private let fallbackLimit: Int
     private let state: Locked<RunState>
@@ -98,6 +99,7 @@ public final class SearchCoordinator: Sendable {
         self.cookies = cookies
         self.webBridge = webBridge
         self.reading = reading
+        self.douyinAdapter = DouyinAdapter(transport: transport, cookies: { await cookies(.douyin) }, clock: clock)
         self.clock = clock
         let size = Self.clamp(limitPerPlatform)
         self.fallbackLimit = size
@@ -183,6 +185,7 @@ public final class SearchCoordinator: Sendable {
 
     /// 退出账号时连同已完成的结果一起清理，旧请求随后返回也无法重新发布。
     public func reset() {
+        douyinAdapter.resetState()
         let pending = state.update { run -> [Pending] in
             let tasks = Array(run.pending.values)
             run.pending.removeAll()
@@ -256,12 +259,27 @@ public final class SearchCoordinator: Sendable {
             let adapter = ZhihuAdapter(transport: transport, cookies: { await reader(.zhihu) }, clock: clock)
             let query = ZhihuSearchQuery(keyword: keyword, page: page, pageSize: min(limit, 20))
             return try await adapter.search(query, onBody: reading?.searchBodyReceiver())
-        case .xhs, .douyin:
+        case .xhs:
             guard let webBridge else {
                 throw PlatformError(.unsupported, "\(platform.displayName) 搜索需要官方页面，当前不可用")
             }
             let result = try await webBridge.search(platform: platform, keyword: keyword, page: page)
             return SearchPage(items: Array(result.items.prefix(limit)), hasMore: false, page: 1, hintWords: result.hintWords)
+        case .douyin:
+            do {
+                let result = try await douyinAdapter.search(DouyinSearchQuery(keyword: keyword, page: page, count: min(limit, 20)))
+                return SearchPage(items: Array(result.items.prefix(limit)), hasMore: result.hasMore, page: page, hintWords: result.hintWords)
+            } catch let error as PlatformError where error.kind == .cancelled {
+                throw error
+            } catch is CancellationError {
+                throw PlatformError(.cancelled)
+            } catch {
+                if page == 1, let webBridge {
+                    let fallback = try await webBridge.search(platform: .douyin, keyword: keyword, page: page)
+                    return SearchPage(items: Array(fallback.items.prefix(limit)), hasMore: false, page: 1, hintWords: fallback.hintWords)
+                }
+                throw error
+            }
         }
     }
 

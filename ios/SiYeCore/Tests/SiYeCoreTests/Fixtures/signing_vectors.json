@@ -77,5 +77,35 @@
     "query": "device_platform=webapp&aid=6383&channel=channel_pc_web&keyword=%E5%9B%9B%E9%87%8E&offset=0&count=10",
     "body": "",
     "expected": "dysjDw6yQNRnFVMGYcGoteMULefANPuyL0iQWC2TtNzxyhMaJYP98aa-roudsB8gqYpTiqV7SVMlYdxcZGXTpHrpKmkvSxXywt5cV6XoMqi4TMJQgNbiez6FuwMN0b4q-AVJil468Urq6nVAhNd8/dl9CKoCQc8BFZxRkMubY9shZz6ADZc3PpGBPXiqPj=="
-  }
+  },
+  "sha256": [
+    [
+      "",
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    [
+      "abc",
+      "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    ],
+    [
+      "siye-ios-session-fingerprint-test",
+      "8ee8dd372ef3eb828e09058635f5d4bf5308b0531de2714764579af45f8f33ab"
+    ]
+  ],
+  "abogusFixedRng": [
+    {
+      "query": "device_platform=webapp&aid=6383&keyword=coffee",
+      "body": "",
+      "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36",
+      "nowMillis": 1735000000123,
+      "aBogus": "dJ45kzUjEpQfPdMbYOrDtS1UzhIMrBuyJ4idRJITexTRYXzOWRP/wNtuaoFWsxmjNmB0k9V7SElAbExcFTU0ZqrpzmpfSdkRh05cn80LZqwmGziQDNjzezfzuwMn05Tqa/5XilWI2UrHgfnAwNdm/d59eKoF5RSBBZOSkZYbN9sh106AgZn1PpbpYwit0aA6"
+    },
+    {
+      "query": "device_platform=webapp&aid=6383&keyword=%E5%92%96%E5%95%A1&offset=10",
+      "body": "x=1",
+      "userAgent": "Mozilla/5.0 CustomAgent",
+      "nowMillis": 1765900000456,
+      "aBogus": "dJ45kzUjEpQfPdMbYOjvtSeUsCIMrBuyN4idWHoTePYyOXFcAbP8QqeyaOKysFQbrmB0woV7bDF5bExazTWUgqrpzmpfSBhyX05cIW0LZqwmGziQDNjzezfzuwMn05Tqa/5XilWI2UrHgfnAwNdm/d59eKoF5RSBBZOSkZYbN9sh106AgZn1PpbdYhTG0HIv"
+    }
+  ]
 }

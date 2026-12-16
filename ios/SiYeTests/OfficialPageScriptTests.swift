@@ -114,4 +114,18 @@ final class OfficialPageScriptTests: XCTestCase {
             XCTAssertEqual(($0 as? PlatformError)?.kind, .loginRequired)
         }
     }
+
+    func testSessionProbeHandlesVue3RefAndDouyinProfileURL() async throws {
+        let xhsURL = try XCTUnwrap(URL(string: "https://www.xiaohongshu.com/explore"))
+        let xhsScript = try XCTUnwrap(SessionProbeScripts.script(for: .xhs))
+        let xhsEnvelope = try await run(xhsScript, html: """
+        <script>window.__INITIAL_STATE__ = { user: { loggedIn: { _rawValue: true } } };</script>
+        """, at: xhsURL)
+        XCTAssertEqual(JSONValue.bool(xhsEnvelope.raw["auth"]), true)
+
+        let douyinURL = try XCTUnwrap(URL(string: "https://www.douyin.com/user/MS4wLjABAAAA_test_profile"))
+        let douyinScript = try XCTUnwrap(SessionProbeScripts.script(for: .douyin))
+        let douyinEnvelope = try await run(douyinScript, html: "<main></main>", at: douyinURL)
+        XCTAssertEqual(JSONValue.bool(douyinEnvelope.raw["auth"]), true)
+    }
 }

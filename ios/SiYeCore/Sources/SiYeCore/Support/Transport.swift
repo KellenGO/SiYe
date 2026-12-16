@@ -117,8 +117,8 @@ public final class URLSessionTransport: HTTPTransport, @unchecked Sendable {
         request.httpMethod = method
         request.timeoutInterval = timeoutSeconds
         request.httpBody = body
-        // 平台都要求浏览器 UA；调用方没给时不伪造一个具体版本。
-        request.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 27_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.0 Mobile/15E148 Safari/604.1", forHTTPHeaderField: "User-Agent")
+        // 默认使用真实 iPhone Safari UA，确保和手机版登录会话一致。
+        request.setValue(BrowserIdentity.mobileSafariUserAgent, forHTTPHeaderField: "User-Agent")
         request.setValue("zh-CN,zh;q=0.9,en;q=0.8", forHTTPHeaderField: "Accept-Language")
         for (key, value) in headers {
             request.setValue(value, forHTTPHeaderField: key)

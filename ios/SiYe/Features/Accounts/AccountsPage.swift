@@ -20,7 +20,7 @@ struct AccountsPage: View {
                 } header: {
                     Text("平台登录")
                 } footer: {
-                    Text("在平台官方网页登录或完成验证。关闭网页后会自动检查状态，也可以点刷新单独检查。")
+                    Text("默认以手机版官方网页登录，必要时可在右上角切换桌面版。登录成功后会自动识别并保存本机状态。")
                 }
 
                 Section("用于搜索") {
@@ -47,11 +47,20 @@ struct AccountsPage: View {
             .scrollContentBackground(.hidden)
             .background(theme.background)
             .navigationTitle("账号")
+            .task { await model.syncStoredSessions() }
             .sheet(item: $browserPlatform) { platform in
-                OfficialPageSheet(platform: platform, url: platform.loginURL, forLogin: true)
-                    .onDisappear {
+                OfficialPageSheet(
+                    platform: platform,
+                    url: platform.loginURL,
+                    forLogin: true,
+                    onVerifyNative: { await model.verifyNativeSession(for: $0) },
+                    onLoginVerified: { model.completeInSheetLogin(for: platform) }
+                )
+                .onDisappear {
+                    if model.sessionStatuses[platform] != .signedIn {
                         Task { await model.refreshSessionStatus(for: platform, afterLogin: true) }
                     }
+                }
             }
             .confirmationDialog("清除所有平台在本机的网页登录数据？", isPresented: $confirmSignOut, titleVisibility: .visible) {
                 Button("清除登录数据", role: .destructive) {
@@ -83,7 +92,7 @@ struct AccountsPage: View {
                         Text(platform.displayName).font(.headline).foregroundStyle(theme.textPrimary)
                         Text(checking ? "正在检查…" : status.displayName)
                             .font(.subheadline)
-                            .foregroundStyle(status == .signedIn ? theme.ok : theme.textSecondary)
+                            .foregroundStyle(statusColor(status))
                     }
                     Spacer(minLength: 0)
                     Image(systemName: "chevron.right").font(.caption.weight(.semibold))
@@ -110,6 +119,14 @@ struct AccountsPage: View {
             .disabled(checking)
         }
         .padding(.vertical, 4)
+    }
+
+    private func statusColor(_ status: SessionStore.SessionStatus) -> Color {
+        switch status {
+        case .signedIn: theme.ok
+        case .captured: theme.brand
+        case .unknown, .signedOut: theme.textSecondary
+        }
     }
 
     private func enabled(_ platform: Platform) -> Binding<Bool> {

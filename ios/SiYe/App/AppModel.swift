@@ -16,6 +16,8 @@ final class AppModel: ObservableObject {
     let reading: ReadingService
     let photos: PhotoStore
     let trending: TrendingService
+    private let transport: any HTTPTransport
+    private let cookies: @Sendable (Platform) async -> String
     private let webBridge: any WebReadingBridge
 
     // MARK: 对外状态
@@ -50,6 +52,8 @@ final class AppModel: ObservableObject {
         // 单例（本类同样 MainActor 隔离），语义一样。
         let preferences = preferences ?? AppPreferences.shared
         self.preferences = preferences
+        self.transport = transport
+        self.cookies = cookies
         let bridge = webBridge ?? OfficialPageBridge()
         self.webBridge = bridge
         let store = library ?? AppModel.makeDefaultLibrary()
@@ -268,29 +272,102 @@ final class AppModel: ObservableObject {
 
     // MARK: 账号
 
-    /// 探测一个平台的登录态（进入账号页、或网页登录完成后调用）。
+    /// 启动或进入账号页时从本地 Cookie 与上次确认指纹恢复状态，不发网络请求。
+    func syncStoredSessions() async {
+        guard !isClearingSessions else { return }
+        sessionStatuses = await SessionStore.shared.scanAll()
+    }
+
+    /// 用原生 HTTP 接口直接核验 B站 / 知乎登录态（无需隐藏网页）。
+    func verifyNativeSession(for platform: Platform) async -> SessionProbeResult {
+        switch platform {
+        case .bilibili:
+            let adapter = BilibiliAdapter(transport: transport, session: CookieSession(cookies: cookies))
+            do {
+                let ok = try await adapter.verifySession()
+                return ok ? .authenticated(name: nil) : .anonymous
+            } catch {
+                return .unknown
+            }
+        case .zhihu:
+            let reader = cookies
+            let adapter = ZhihuAdapter(transport: transport, cookies: { await reader(.zhihu) })
+            do {
+                let ok = try await adapter.verifySession()
+                return ok ? .authenticated(name: nil) : .anonymous
+            } catch let error as PlatformError where error.kind == .loginRequired {
+                return .anonymous
+            } catch {
+                return .unknown
+            }
+        case .xhs, .douyin:
+            return .unknown
+        }
+    }
+
+    /// 登录页内实时确认成功后的收尾：清理读缓存、同步状态并重试受阻搜索。
+    func completeInSheetLogin(for platform: Platform) {
+        reading.clearCache()
+        sessionStatuses = SessionStore.shared.allStatuses()
+        if let failure = searchSnapshot.states[platform]?.failure,
+           failure.kind == .loginRequired || failure.kind == .challenge {
+            coordinator.refreshPlatform(platform)
+        }
+    }
+
+    /// 探测一个平台的登录态（进入账号页手动刷新、或关闭登录页后兜底检查）。
     func refreshSessionStatus(for platform: Platform, afterLogin: Bool = false) async {
         guard preferences.licenseAccepted, !isClearingSessions else { return }
         if afterLogin {
             reading.clearCache()
-            SessionStore.shared.setStatus(.unknown, for: platform)
-            sessionStatuses[platform] = .unknown
-        } else if sessionChecks[platform] != nil { return }
+        } else if sessionChecks[platform] != nil {
+            return
+        }
+
+        let scan = await SessionStore.shared.scan(platform: platform)
+        guard scan.hasCredentials else {
+            sessionStatuses[platform] = .signedOut
+            return
+        }
+        sessionStatuses[platform] = scan.status
+
+        if afterLogin && scan.status == .signedIn && (platform == .xhs || platform == .douyin) {
+            if let failure = searchSnapshot.states[platform]?.failure,
+               failure.kind == .loginRequired || failure.kind == .challenge {
+                coordinator.refreshPlatform(platform)
+            }
+            return
+        }
+
         let request = UUID()
         sessionChecks[platform] = request
-        let result = await webBridge.probeSession(platform: platform)
+        let result: SessionProbeResult
+        switch platform {
+        case .bilibili, .zhihu:
+            result = await verifyNativeSession(for: platform)
+        case .xhs, .douyin:
+            result = await webBridge.probeSession(platform: platform)
+        }
         guard sessionChecks[platform] == request else { return }
         sessionChecks[platform] = nil
         guard !Task.isCancelled, !isClearingSessions else { return }
+
         let status: SessionStore.SessionStatus
         switch result {
-        case .authenticated: status = .signedIn
-        case .anonymous: status = .signedOut
-        case .unknown: status = .unknown
+        case .authenticated:
+            SessionStore.shared.markVerified(for: platform, fingerprint: scan.fingerprint)
+            status = .signedIn
+        case .anonymous:
+            SessionStore.shared.markSignedOut(for: platform)
+            status = .signedOut
+        case .unknown:
+            // 已有本机凭据但后台探测暂未确认时保留 `.captured`，绝不退回未登录。
+            status = scan.status
+            SessionStore.shared.setStatus(status, for: platform)
         }
-        SessionStore.shared.setStatus(status, for: platform)
         sessionStatuses[platform] = status
-        if afterLogin, status == .signedIn, let failure = searchSnapshot.states[platform]?.failure,
+        if afterLogin, (status == .signedIn || status == .captured),
+           let failure = searchSnapshot.states[platform]?.failure,
            failure.kind == .loginRequired || failure.kind == .challenge {
             coordinator.refreshPlatform(platform)
         }

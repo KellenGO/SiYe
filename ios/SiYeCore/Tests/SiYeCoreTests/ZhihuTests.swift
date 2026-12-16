@@ -142,6 +142,7 @@ final class ZhihuTests: XCTestCase {
         XCTAssertNotNil(request.headers["x-zse-96"], "request must carry x-zse-96")
         XCTAssertEqual(request.headers["x-zst-81"], ZhihuSign.headers(path: "/api/v4/me", cookie: "d_c0=x", randByte: 0)["x-zst-81"])
         XCTAssertEqual(request.headers["cookie"], "d_c0=fixture; z_c0=session")
+        XCTAssertEqual(request.headers["user-agent"], BrowserIdentity.mobileSafariUserAgent)
         let query = try XCTUnwrap(request.url.query)
         XCTAssertTrue(query.contains("offset=10"), "offset must reflect page 2: \(query)")
         XCTAssertTrue(query.contains("lc_idx=10"))

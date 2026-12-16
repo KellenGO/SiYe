@@ -38,12 +38,25 @@ public enum Platform: String, CaseIterable, Codable, Sendable, Identifiable {
         }
     }
 
-    /// 登录页（B站与小红书首页即可登录，所以和 homeURL 相同）。
-    public var loginURL: URL? {
+    /// 登录页（默认按手机版入口直达登录页，切换桌面版时切回桌面登录入口）。
+    public func loginURL(desktop: Bool) -> URL? {
         switch self {
-        case .zhihu: URL(string: "https://www.zhihu.com/signin")
-        default: homeURL
+        case .bilibili:
+            return URL(string: desktop
+                ? "https://passport.bilibili.com/login"
+                : "https://passport.bilibili.com/h5-app/passport/login")
+        case .zhihu:
+            return URL(string: "https://www.zhihu.com/signin")
+        case .xhs:
+            return URL(string: "https://www.xiaohongshu.com/explore")
+        case .douyin:
+            return URL(string: "https://www.douyin.com/user/self")
         }
+    }
+
+    /// 默认登录入口。
+    public var loginURL: URL? {
+        loginURL(desktop: BrowserIdentity.prefersDesktopForLogin(self))
     }
 
     /// 判断某个 cookie 域是否属于这个平台。用于给 `WKHTTPCookieStore` 取会话，
@@ -63,19 +76,36 @@ public enum Platform: String, CaseIterable, Codable, Sendable, Identifiable {
         }
     }
 
-    /// 原生请求只发往这两个接口主机。网页会话由 WebKit 自行管理。
+    /// 原生请求只发往对应平台的官方接口主机。网页会话由 WebKit 自行管理。
     /// 只同步可用于所有路径的有效 Cookie，不能把登录子域的专用 Cookie 带到接口。
     public func acceptsSessionCookie(domain: String, path: String, expires: Date?, now: Date = Date()) -> Bool {
-        guard path == "/", expires.map({ $0 > now }) ?? true else { return false }
+        guard (path == "/" || path.isEmpty), expires.map({ $0 > now }) ?? true else { return false }
         let host: String
         switch self {
         case .bilibili: host = "api.bilibili.com"
         case .zhihu: host = "www.zhihu.com"
-        case .xhs, .douyin: return false
+        case .douyin: host = "www.douyin.com"
+        case .xhs: return false
         }
         let domain = domain.lowercased()
         if domain == host || domain == "." + host { return true }
         return domain.hasPrefix(".") && ownsCookieDomain(domain) && host.hasSuffix(domain)
+    }
+
+    /// 本地会话指纹检查范围（含小红书主站，但不把小红书 Cookie 送往原生 HTTP 请求）。
+    public func acceptsEvidenceCookie(domain: String, path: String, expires: Date?, now: Date = Date()) -> Bool {
+        guard (path == "/" || path.isEmpty), expires.map({ $0 > now }) ?? true else { return false }
+        let host = domain.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "."))
+        switch self {
+        case .bilibili:
+            return host == "bilibili.com" || host.hasSuffix(".bilibili.com")
+        case .zhihu:
+            return host == "zhihu.com" || host.hasSuffix(".zhihu.com")
+        case .xhs:
+            return host == "xiaohongshu.com" || host.hasSuffix(".xiaohongshu.com")
+        case .douyin:
+            return host == "douyin.com" || host.hasSuffix(".douyin.com")
+        }
     }
 
     /// 搜索一次要多少条。桌面端默认 20、上限 40；这里同样夹紧。

@@ -126,4 +126,36 @@ final class SignerTests: XCTestCase {
         let headers = ZhihuSign.headers(path: "/api/v4/me", cookie: "d_c0=x", randByte: 1)
         XCTAssertEqual(headers["x-zst-81"], expected)
     }
+
+    // MARK: SHA-256
+
+    func testSHA256Vectors() throws {
+        let rows = try XCTUnwrap(vectors()["sha256"] as? [[String]])
+        for row in rows {
+            XCTAssertEqual(SHA256.hexDigest(row[0]), row[1], "sha256(\(row[0]))")
+        }
+    }
+
+    // MARK: 抖音 a_bogus
+
+    func testABogusMatchesPythonReferenceVectors() throws {
+        let rows = try XCTUnwrap(vectors()["abogusFixedRng"] as? [[String: Any]])
+        for row in rows {
+            let query = try XCTUnwrap(row["query"] as? String)
+            let body = try XCTUnwrap(row["body"] as? String)
+            let userAgent = try XCTUnwrap(row["userAgent"] as? String)
+            let nowMillis = try XCTUnwrap((row["nowMillis"] as? NSNumber)?.int64Value)
+            let expected = try XCTUnwrap(row["aBogus"] as? String)
+
+            let rngState = Locked<Int64>(123_456_789)
+            let signer = ABogusSigner(userAgent: userAgent) { stop in
+                rngState.update { state in
+                    state = (1_103_515_245 * state + 12_345) & 0x7FFF_FFFF
+                    return Int(state % Int64(stop))
+                }
+            }
+            let signed = signer.sign(query: query, body: body, nowMillis: nowMillis)
+            XCTAssertEqual(signed, expected, "a_bogus mismatch for \(query)")
+        }
+    }
 }

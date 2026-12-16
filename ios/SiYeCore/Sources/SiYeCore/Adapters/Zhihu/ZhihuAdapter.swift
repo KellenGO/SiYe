@@ -326,6 +326,7 @@ public final class ZhihuAdapter: @unchecked Sendable {
             "cookie": cookie,
             "priority": "u=1, i",
             "referer": "https://www.zhihu.com/search",
+            "user-agent": BrowserIdentity.mobileSafariUserAgent,
             "x-api-version": "3.0.91",
             "x-app-za": "OS=Web",
             "x-requested-with": "fetch",

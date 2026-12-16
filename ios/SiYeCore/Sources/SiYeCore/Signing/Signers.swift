@@ -1,12 +1,10 @@
 // 四野 iOS 核心库 —— 请求签名。
 //
-// 四平台里只有 B站 WBI 与知乎 x-zse-96 能在设备端纯 Swift 重算：
-// - B站：img_key + sub_key 走固定置换表 + MD5，公开协议，匿名可签。
-// - 知乎：x-zse-96 是对 md5(101_3_3.0 + 路径 + d_c0 + 固定串) 的查表混淆，
-//   需要登录 cookie 里的 d_c0，但算法是纯函数。
-// - 小红书与抖音的搜索签名（x-s / x-s-common、a_bogus）与服务端脚本强绑定且
-//   频繁改版，移动端**不重算**：改用官方网页内取数（WKWebView 里页面自己发请求），
-//   与桌面端「复用官方页面响应」的取舍一致。
+// 原生签名能力：
+// - B站：WBI（img_key + sub_key 走固定置换表 + MD5，匿名可签）；
+// - 知乎：x-zse-96（md5(101_3_3.0 + 路径 + d_c0 + 固定串) 的查表混淆）；
+// - 抖音：a_bogus（SM3 + RC4 + 自定义 Base64，与 `media_platform/douyin/abogus.py` 同源）。
+// - 小红书：x-s / x-s-common 仍走官方网页内取数，移动端不重算。
 //
 // 每个签名器都提供固定向量测试：签名错了平台只会回 403，不写死输入输出根本验不出来。
 
@@ -275,5 +273,259 @@ public enum ZhihuSign {
             "x-zst-81": tc,
             "x-zse-96": zse96(md5Hex: md5Hex, randByte: randByte),
         ]
+    }
+}
+
+// MARK: - Douyin a_bogus
+
+/// 抖音 `a_bogus` 请求签名（纯 Swift 移植自 `media_platform/douyin/abogus.py` / `MyDouyin internal/sign/abogus.go`）。
+public final class ABogusSigner: @unchecked Sendable {
+    public static let salt = "dhzx"
+    public static let payloadKey: [UInt8] = [0xD3]
+    public static let pageID: UInt64 = 6241
+    public static let aid: UInt64 = 6383
+    public static let fortnightEpoch: Int64 = 1_721_836_800_000
+    public static let alphabetS3: [Character] = Array("ckdp1h4ZKsUB80/Mfvw36XIgR25+WQAlEi7NLboqYTOPuzmFjJnryx9HVGDaStCe")
+    public static let alphabetS4: [Character] = Array("Dkdpgh2ZmsQB80/MfvV36XI1R45-WUAlEixNLwoqYTOPuzKFjJnry79HbGcaStCe")
+    public static let defaultBrowserInfo = "1920|947|1920|1032|1920|1032|1920|1080|Win32"
+
+    private static let noiseMasks: [UInt8] = [0x91, 0x42, 0x2C]
+    private static let dataMasks: [UInt8] = [0x6E, 0xBD, 0xD3]
+    private static let fieldOrder: [Int] = [
+        34, 44, 56, 61, 73, 29, 70, 45, 35, 49, 38, 66, 51, 68, 28, 48, 64, 47, 30, 71,
+        26, 55, 31, 69, 59, 40, 62, 63, 27, 72, 41, 74, 57, 52, 42, 39, 33, 67, 53, 43,
+        65, 46, 36, 24, 60, 32, 79, 80, 84, 85,
+    ]
+
+    public let userAgent: String
+    public let browserInfo: String
+    private let rngLock = Locked<(@Sendable (Int) -> Int)>( { upper in
+        guard upper > 0 else { return 0 }
+        return Int.random(in: 0..<upper)
+    })
+
+    public init(
+        userAgent: String = BrowserIdentity.desktopChromeUserAgent,
+        browserInfo: String = ABogusSigner.defaultBrowserInfo,
+        nextRandom: (@Sendable (Int) -> Int)? = nil
+    ) {
+        let trimmed = userAgent.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.userAgent = trimmed.isEmpty ? BrowserIdentity.desktopChromeUserAgent : trimmed
+        self.browserInfo = browserInfo
+        if let nextRandom {
+            self.rngLock.swap(nextRandom)
+        }
+    }
+
+    public func sign(query: String, body: String = "", nowMillis: Int64? = nil) -> String {
+        rngLock.update { rand in
+            let ts = nowMillis ?? Int64(Date().timeIntervalSince1970 * 1000)
+            let fields = Self.buildFields(
+                query: query,
+                body: body,
+                nowMillis: ts,
+                userAgent: userAgent,
+                browserInfo: browserInfo
+            )
+            var version = Self.maskPair(1, 0, rand: rand)
+            let probe = Self.probeNoise(rand: rand)
+            let high = (rand(255) & 0x4D) | 0xB2
+            version.append(contentsOf: Self.maskPair(1, 0, low: probe, high: high, rand: rand))
+
+            var checksum: UInt8 = 0
+            for byte in version {
+                checksum ^= byte
+            }
+
+            var plain: [UInt8] = []
+            plain.reserveCapacity(Self.fieldOrder.count + browserInfo.count + 8)
+            for index in Self.fieldOrder {
+                let value = fields[index] ?? 0
+                checksum ^= value
+                plain.append(value)
+            }
+            plain.append(contentsOf: Self.jsBytes(browserInfo))
+            plain.append(contentsOf: Self.jsBytes("\((ts + 3) & 0xFF),"))
+            plain.append(checksum)
+
+            let header = Self.maskPair(3, 82, high: rand(40), rand: rand)
+            let frame = Self.expandNoise(plain, rand: rand)
+            var payload = version
+            payload.append(contentsOf: frame)
+            let sealed = Self.rc4(key: Self.payloadKey, data: payload)
+            var combined = header
+            combined.append(contentsOf: sealed)
+            return Self.b64(combined, alphabet: Self.alphabetS4)
+        }
+    }
+
+    static func jsBytes(_ text: String) -> [UInt8] {
+        var out: [UInt8] = []
+        out.reserveCapacity(text.utf16.count)
+        for unit in text.utf16 {
+            let lo = UInt8(unit & 0xFF)
+            let hi = UInt8((unit >> 8) & 0xFF)
+            if hi != 0 { out.append(hi) }
+            out.append(lo)
+        }
+        return out
+    }
+
+    static func digestTwice(_ text: String) -> [UInt8] {
+        SM3.digest(SM3.digest(Array((text + salt).utf8)))
+    }
+
+    static func canaryOf(_ digest: [UInt8], sentinel: UInt8, offset: Int, fallback: UInt8) -> UInt8 {
+        guard offset < digest.count else { return fallback }
+        for byte in digest[offset...] where byte != sentinel {
+            return byte
+        }
+        return fallback
+    }
+
+    static func rc4(key: [UInt8], data: [UInt8]) -> [UInt8] {
+        var box = (0..<256).map { UInt8(255 - $0) }
+        var j = 0
+        let klen = key.count
+        for i in 0..<256 {
+            j = (j * Int(box[i]) + j + Int(key[i % klen])) % 256
+            box.swapAt(i, j)
+        }
+        var out = [UInt8](repeating: 0, count: data.count)
+        var i = 0
+        j = 0
+        for (n, ch) in data.enumerated() {
+            i = (i + 1) % 256
+            j = (j + Int(box[i])) % 256
+            box.swapAt(i, j)
+            out[n] = ch ^ box[(Int(box[i]) + Int(box[j])) % 256]
+        }
+        return out
+    }
+
+    static func b64(_ data: [UInt8], alphabet: [Character]) -> String {
+        var out: [Character] = []
+        out.reserveCapacity((data.count + 2) / 3 * 4)
+        var offset = 0
+        while offset < data.count {
+            let end = min(offset + 3, data.count)
+            let chunkLen = end - offset
+            let b0 = UInt32(data[offset])
+            let b1 = chunkLen > 1 ? UInt32(data[offset + 1]) : 0
+            let b2 = chunkLen > 2 ? UInt32(data[offset + 2]) : 0
+            let v = (b0 << 16) | (b1 << 8) | b2
+            let shifts = [18, 12, 6, 0]
+            for idx in 0..<4 where idx <= chunkLen {
+                out.append(alphabet[Int((v >> shifts[idx]) & 0x3F)])
+            }
+            offset += 3
+        }
+        while out.count % 4 != 0 {
+            out.append("=")
+        }
+        return String(out)
+    }
+
+    private static func probeNoise(rand: (Int) -> Int) -> Int {
+        var v = rand(240)
+        if v > 109 {
+            v += (v % 2) + 1
+        }
+        return v & 0xFF
+    }
+
+    private static func maskPair(_ a: UInt8, _ b: UInt8, low: Int = -1, high: Int = -1, rand: (Int) -> Int) -> [UInt8] {
+        let noise = rand(65535)
+        let lVal = UInt8((low < 0 ? (noise & 0xFF) : low) & 0xFF)
+        let hVal = UInt8((high < 0 ? ((noise >> 8) & 0xFF) : high) & 0xFF)
+        return [
+            (lVal & 0xAA) | (a & 0x55),
+            (lVal & 0x55) | (a & 0xAA),
+            (hVal & 0xAA) | (b & 0x55),
+            (hVal & 0x55) | (b & 0xAA),
+        ]
+    }
+
+    private static func expandNoise(_ body: [UInt8], rand: (Int) -> Int) -> [UInt8] {
+        var out: [UInt8] = []
+        out.reserveCapacity((body.count * 4) / 3 + 4)
+        var offset = 0
+        while offset < body.count {
+            let end = min(offset + 3, body.count)
+            let len = end - offset
+            if len < 3 {
+                out.append(body[offset])
+                if len > 1 && body[offset + 1] != 0 {
+                    out.append(body[offset + 1])
+                }
+                offset += 3
+                continue
+            }
+            let noise = UInt8(rand(1000) & 0xFF)
+            for i in 0..<3 {
+                out.append((noise & noiseMasks[i]) | (body[offset + i] & dataMasks[i]))
+            }
+            out.append((body[offset] & noiseMasks[0]) | (body[offset + 1] & noiseMasks[1]) | (body[offset + 2] & noiseMasks[2]))
+            offset += 3
+        }
+        return out
+    }
+
+    private static func buildFields(
+        query: String,
+        body: String,
+        nowMillis: Int64,
+        userAgent: String,
+        browserInfo: String
+    ) -> [Int: UInt8] {
+        let qd = digestTwice(query)
+        let bd = digestTwice(body)
+        let udIn = Array(b64(rc4(key: [0, 1, 14], data: jsBytes(userAgent)), alphabet: alphabetS3).utf8)
+        let ud = SM3.digest(udIn)
+
+        let browserBytes = jsBytes(browserInfo)
+        let tailBytes = jsBytes("\((nowMillis + 3) & 0xFF),")
+        let fortnight = ((nowMillis - fortnightEpoch) / (1000 * 60 * 60 * 24 * 14)) & 0xFF
+
+        var f: [Int: UInt8] = [
+            24: 41,
+            26: UInt8(fortnight),
+            27: 6,
+            28: 3,
+            35: 1,
+            36: 0,
+            38: 0x21,
+            39: 0,
+            66: 3,
+            79: UInt8(browserBytes.count & 0xFF),
+            80: UInt8((browserBytes.count >> 8) & 0xFF),
+            84: UInt8(tailBytes.count & 0xFF),
+            85: UInt8((tailBytes.count >> 8) & 0xFF),
+        ]
+
+        func putLE(_ first: Int, _ val: UInt64, _ count: Int) {
+            for i in 0..<count {
+                f[first + i] = UInt8((val >> (8 * i)) & 0xFF)
+            }
+        }
+
+        let ts = UInt64(bitPattern: nowMillis)
+        putLE(29, ts, 6)
+        putLE(44, 14, 4)
+        putLE(40, 0, 4)
+        putLE(60, ts &- 1, 6)
+        putLE(67, pageID, 4)
+        putLE(71, aid, 4)
+
+        func chain(_ d: [UInt8], _ slots: (Int, Int, Int), _ i0: Int, _ i1: Int, _ canary: (Int, UInt8, UInt8)) {
+            f[slots.0] = d[i0]
+            f[slots.1] = d[i1]
+            f[slots.2] = canaryOf(d, sentinel: canary.1, offset: canary.0, fallback: canary.2)
+        }
+
+        chain(qd, (48, 49, 51), 9, 18, (3, 11, 12))
+        chain(bd, (52, 53, 55), 10, 19, (4, 8, 9))
+        chain(ud, (56, 57, 59), 11, 21, (5, 12, 13))
+        return f
     }
 }

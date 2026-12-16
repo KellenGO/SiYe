@@ -1,14 +1,38 @@
 // 用户发起的网页搜索、阅读与登录检查。WebKit 对象只在主线程使用。
 import Foundation
 import SwiftUI
+import UIKit
 import WebKit
 import SiYeCore
+
+/// 把后台取数 WKWebView 挂进活跃窗口的不可见层，避免脱离窗口后 WebKit 冻结渲染。
+@MainActor
+private enum HiddenWebHost {
+    static func attach(_ webView: WKWebView) -> UIView? {
+        let windows = UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .flatMap(\.windows)
+        guard let window = windows.first(where: \.isKeyWindow) ?? windows.first else {
+            return nil
+        }
+        let container = UIView(frame: CGRect(x: 0, y: 0, width: 1200, height: 900))
+        container.alpha = 0.01
+        container.isUserInteractionEnabled = false
+        container.isAccessibilityElement = false
+        container.accessibilityElementsHidden = true
+        webView.frame = container.bounds
+        container.addSubview(webView)
+        window.insertSubview(container, at: 0)
+        return container
+    }
+}
 
 /// 每次操作独占一个临时页面。取消、超时、进程退出均只恢复一次等待者。
 @MainActor
 private final class HiddenWebPage: NSObject, WKNavigationDelegate {
     let platform: Platform
     private var webView: WKWebView?
+    private var hostView: UIView?
     private var timeout: Task<Void, Never>?
     private var navigation: CheckedContinuation<Void, any Error>?
     private var evaluation: CheckedContinuation<String, any Error>?
@@ -29,8 +53,12 @@ private final class HiddenWebPage: NSObject, WKNavigationDelegate {
         configuration.defaultWebpagePreferences.preferredContentMode = .desktop
         configuration.mediaTypesRequiringUserActionForPlayback = .all
         let view = WKWebView(frame: CGRect(x: 0, y: 0, width: 1200, height: 900), configuration: configuration)
+        view.customUserAgent = BrowserIdentity.desktopSafariUserAgent
         view.navigationDelegate = self
-        view.isHidden = true
+        hostView = HiddenWebHost.attach(view)
+        if hostView == nil {
+            view.isHidden = true
+        }
         webView = view
 
         try await withTaskCancellationHandler {
@@ -86,7 +114,10 @@ private final class HiddenWebPage: NSObject, WKNavigationDelegate {
         timeout = nil
         webView?.navigationDelegate = nil
         webView?.stopLoading()
+        webView?.removeFromSuperview()
         webView = nil
+        hostView?.removeFromSuperview()
+        hostView = nil
         let error = PlatformError(reason)
         navigation?.resume(throwing: error)
         navigation = nil
@@ -207,15 +238,18 @@ final class OfficialPageBridge: WebReadingBridge {
     }
 
     func probeSession(platform: Platform) async -> SessionProbeResult {
-        guard let url = platform.homeURL else { return .unknown }
+        guard let script = SessionProbeScripts.script(for: platform) else { return .unknown }
+        let targetURL: URL? = platform == .xhs
+            ? URL(string: "https://www.xiaohongshu.com/explore")
+            : platform.homeURL
+        guard let url = targetURL else { return .unknown }
         let webPage = makePage(for: platform)
         defer { release(webPage) }
         do {
             try await webPage.load(url)
-            // B站与知乎在页面内异步查询登录状态，第一次调用通常还没有结果。
-            for attempt in 0..<8 {
+            for attempt in 0..<6 {
                 if attempt > 0 { try await Task.sleep(for: .milliseconds(450)) }
-                let raw = try await webPage.evaluate(SessionProbeScripts.script(for: platform))
+                let raw = try await webPage.evaluate(script)
                 guard let json = WebScriptEnvelope.decode(scriptResult: raw)?.raw,
                       let auth = JSONValue.bool(json["auth"]) else { continue }
                 return auth ? .authenticated(name: nil) : .anonymous
@@ -232,7 +266,10 @@ struct OfficialWebView: UIViewRepresentable {
     let platform: Platform
     let url: URL
     let forLogin: Bool
+    var desktopMode: Bool = false
     @Binding var state: BrowserState
+    var onWebView: (@MainActor (WKWebView?) -> Void)? = nil
+    var onCookiesChanged: (@MainActor () -> Void)? = nil
 
     struct BrowserState {
         var loading = true
@@ -245,7 +282,9 @@ struct OfficialWebView: UIViewRepresentable {
         configuration.websiteDataStore = .default()
         configuration.allowsInlineMediaPlayback = true
         configuration.mediaTypesRequiringUserActionForPlayback = .all
-        configuration.defaultWebpagePreferences.preferredContentMode = forLogin ? .desktop : .recommended
+        configuration.defaultWebpagePreferences.preferredContentMode = forLogin
+            ? (desktopMode ? .desktop : .mobile)
+            : .recommended
         let isPlayer = url.host == "player.bilibili.com"
         #if DEBUG
         let isSample = isPlayer && ProcessInfo.processInfo.arguments.contains("-siye.uiTestReset")
@@ -255,6 +294,11 @@ struct OfficialWebView: UIViewRepresentable {
         }
         #endif
         let view = WKWebView(frame: .zero, configuration: configuration)
+        if forLogin {
+            view.customUserAgent = BrowserIdentity.webUserAgent(desktop: desktopMode)
+            view.uiDelegate = context.coordinator
+            configuration.websiteDataStore.httpCookieStore.add(context.coordinator)
+        }
         view.navigationDelegate = context.coordinator
         view.allowsBackForwardNavigationGestures = !isPlayer
         if isPlayer {
@@ -272,6 +316,7 @@ struct OfficialWebView: UIViewRepresentable {
             return view
         }
         #endif
+        onWebView?(view)
         view.load(URLRequest(url: url, timeoutInterval: 30))
         return view
     }
@@ -280,21 +325,71 @@ struct OfficialWebView: UIViewRepresentable {
     func updateUIView(_ uiView: WKWebView, context: Context) {}
 
     static func dismantleUIView(_ uiView: WKWebView, coordinator: Coordinator) {
+        if coordinator.forLogin {
+            uiView.configuration.websiteDataStore.httpCookieStore.remove(coordinator)
+            coordinator.onWebView?(nil)
+        }
+        uiView.uiDelegate = nil
         uiView.navigationDelegate = nil
         uiView.pauseAllMediaPlayback(completionHandler: nil)
         uiView.stopLoading()
     }
 
-    func makeCoordinator() -> Coordinator { Coordinator(platform: platform, state: $state) }
+    func makeCoordinator() -> Coordinator {
+        Coordinator(
+            platform: platform,
+            forLogin: forLogin,
+            state: $state,
+            onWebView: onWebView,
+            onCookiesChanged: onCookiesChanged
+        )
+    }
 
     @MainActor
-    final class Coordinator: NSObject, WKNavigationDelegate {
+    final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKHTTPCookieStoreObserver {
         private let platform: Platform
+        let forLogin: Bool
         private let state: Binding<BrowserState>
+        let onWebView: (@MainActor (WKWebView?) -> Void)?
+        private let onCookiesChanged: (@MainActor () -> Void)?
 
-        init(platform: Platform, state: Binding<BrowserState>) {
+        init(
+            platform: Platform,
+            forLogin: Bool,
+            state: Binding<BrowserState>,
+            onWebView: (@MainActor (WKWebView?) -> Void)?,
+            onCookiesChanged: (@MainActor () -> Void)?
+        ) {
             self.platform = platform
+            self.forLogin = forLogin
             self.state = state
+            self.onWebView = onWebView
+            self.onCookiesChanged = onCookiesChanged
+        }
+
+        private func isAllowed(_ url: URL) -> Bool {
+            if forLogin {
+                return BrowserIdentity.loginAllowedURL(url.absoluteString, platform: platform) != nil
+            }
+            return URLSafety.contentURL(url.absoluteString, platform: platform) != nil
+        }
+
+        nonisolated func cookiesDidChange(in cookieStore: WKHTTPCookieStore) {
+            Task { @MainActor [weak self] in
+                self?.onCookiesChanged?()
+            }
+        }
+
+        func webView(
+            _ webView: WKWebView,
+            createWebViewWith configuration: WKWebViewConfiguration,
+            for navigationAction: WKNavigationAction,
+            windowFeatures: WKWindowFeatures
+        ) -> WKWebView? {
+            if forLogin, let url = navigationAction.request.url, isAllowed(url) {
+                webView.load(navigationAction.request)
+            }
+            return nil
         }
 
         func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
@@ -305,13 +400,14 @@ struct OfficialWebView: UIViewRepresentable {
                 return .allow
             }
             #endif
-            guard let url = action.request.url,
-                  URLSafety.contentURL(url.absoluteString, platform: platform) != nil else {
+            guard let url = action.request.url, isAllowed(url) else {
                 if webView.url == nil { failed("该链接不属于平台官方网页") }
                 return .cancel
             }
             if action.targetFrame == nil {
-                if action.navigationType == .linkActivated { webView.load(action.request) }
+                if forLogin || action.navigationType == .linkActivated {
+                    webView.load(action.request)
+                }
                 return .cancel
             }
             return .allow
@@ -327,6 +423,7 @@ struct OfficialWebView: UIViewRepresentable {
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             state.wrappedValue = BrowserState(loading: false, host: webView.url?.host)
+            if forLogin { onCookiesChanged?() }
         }
 
         func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: any Error) {
@@ -359,30 +456,83 @@ struct OfficialPageSheet: View {
     @Environment(\.openURL) private var openURL
     let platform: Platform
     let url: URL?
-    var forLogin = false
+    let forLogin: Bool
+    let onVerifyNative: (@MainActor (Platform) async -> SessionProbeResult)?
+    let onLoginVerified: (@MainActor () -> Void)?
+
     @State private var state = OfficialWebView.BrowserState()
     @State private var attempt = UUID()
+    @State private var desktopMode: Bool
+    @State private var loginStatusBanner: String?
+    @State private var loginConfirmed = false
+    @State private var cookiePulse = 0
+    @State private var loginWebView: WKWebView?
 
-    private var destination: URL? { URLSafety.contentURL(url?.absoluteString, platform: platform) }
+    init(
+        platform: Platform,
+        url: URL?,
+        forLogin: Bool = false,
+        onVerifyNative: (@MainActor (Platform) async -> SessionProbeResult)? = nil,
+        onLoginVerified: (@MainActor () -> Void)? = nil
+    ) {
+        self.platform = platform
+        self.url = url
+        self.forLogin = forLogin
+        self.onVerifyNative = onVerifyNative
+        self.onLoginVerified = onLoginVerified
+        _desktopMode = State(initialValue: BrowserIdentity.prefersDesktopForLogin(platform))
+    }
+
+    private var destination: URL? {
+        if forLogin {
+            let candidate = platform.loginURL(desktop: desktopMode) ?? url
+            return BrowserIdentity.loginAllowedURL(candidate?.absoluteString, platform: platform)
+        }
+        return URLSafety.contentURL(url?.absoluteString, platform: platform)
+    }
 
     var body: some View {
         NavigationStack {
-            Group {
-                if let destination {
-                    if let failure = state.failure {
-                        ContentUnavailableView {
-                            Label("网页加载失败", systemImage: "wifi.exclamationmark")
-                        } description: {
-                            Text(failure)
-                        } actions: {
-                            Button("重新载入", action: reload).buttonStyle(.borderedProminent)
+            VStack(spacing: 0) {
+                if forLogin, let banner = loginStatusBanner ?? (desktopMode ? "当前为桌面版网页；可点右上角切回手机版" : "请在官方页面登录，完成后会自动识别") as String? {
+                    HStack(spacing: 8) {
+                        Image(systemName: loginConfirmed ? "checkmark.circle.fill" : "person.crop.circle")
+                            .foregroundStyle(loginConfirmed ? theme.ok : theme.brand)
+                        Text(banner)
+                            .font(.footnote)
+                            .foregroundStyle(theme.textPrimary)
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(loginConfirmed ? theme.ok.opacity(0.14) : theme.surfaceSecondary)
+                }
+
+                Group {
+                    if let destination {
+                        if let failure = state.failure {
+                            ContentUnavailableView {
+                                Label("网页加载失败", systemImage: "wifi.exclamationmark")
+                            } description: {
+                                Text(failure)
+                            } actions: {
+                                Button("重新载入", action: reload).buttonStyle(.borderedProminent)
+                            }
+                        } else {
+                            OfficialWebView(
+                                platform: platform,
+                                url: destination,
+                                forLogin: forLogin,
+                                desktopMode: desktopMode,
+                                state: $state,
+                                onWebView: { loginWebView = $0 },
+                                onCookiesChanged: { cookiePulse &+= 1 }
+                            )
+                            .id("\(attempt.uuidString)-\(desktopMode)")
                         }
                     } else {
-                        OfficialWebView(platform: platform, url: destination, forLogin: forLogin, state: $state)
-                            .id(attempt)
+                        ContentUnavailableView("原文链接不可用", systemImage: "link.badge.plus")
                     }
-                } else {
-                    ContentUnavailableView("原文链接不可用", systemImage: "link.badge.plus")
                 }
             }
             .navigationBarTitleDisplayMode(.inline)
@@ -405,7 +555,15 @@ struct OfficialPageSheet: View {
                 if let destination {
                     ToolbarItem(placement: .topBarTrailing) {
                         if forLogin {
-                            Button("重新载入", systemImage: "arrow.clockwise", action: reload).labelStyle(.iconOnly)
+                            HStack(spacing: 4) {
+                                Button(desktopMode ? "手机版" : "桌面版") {
+                                    desktopMode.toggle()
+                                    reload()
+                                }
+                                .font(.footnote.weight(.medium))
+                                .accessibilityIdentifier("toggleLoginLayout")
+                                Button("重新载入", systemImage: "arrow.clockwise", action: reload).labelStyle(.iconOnly)
+                            }
                         } else {
                             Menu {
                                 Button("重新载入", systemImage: "arrow.clockwise", action: reload)
@@ -420,10 +578,87 @@ struct OfficialPageSheet: View {
             }
         }
         .tint(theme.brand)
+        .task(id: forLogin ? "\(attempt.uuidString)-\(desktopMode)" : "readonly") {
+            guard forLogin else { return }
+            await monitorLogin()
+        }
+        .onChange(of: cookiePulse) { _, _ in
+            guard forLogin, !loginConfirmed else { return }
+            Task { await checkLiveLoginOnce() }
+        }
     }
 
     private func reload() {
         state = OfficialWebView.BrowserState()
         attempt = UUID()
+    }
+
+    @MainActor
+    private func monitorLogin() async {
+        while !Task.isCancelled && !loginConfirmed {
+            await checkLiveLoginOnce()
+            if loginConfirmed { break }
+            try? await Task.sleep(for: .milliseconds(1500))
+        }
+    }
+
+    @MainActor
+    private func checkLiveLoginOnce() async {
+        guard !loginConfirmed else { return }
+        let scan = await SessionStore.shared.scan(platform: platform)
+        guard scan.hasCredentials else { return }
+
+        if !loginConfirmed {
+            loginStatusBanner = "已检测到登录，正在确认…"
+        }
+
+        let probe: SessionProbeResult
+        switch platform {
+        case .bilibili, .zhihu:
+            if let onVerifyNative {
+                probe = await onVerifyNative(platform)
+            } else {
+                probe = .unknown
+            }
+        case .xhs, .douyin:
+            probe = await probeVisibleLoginWebView()
+        }
+
+        guard !Task.isCancelled, !loginConfirmed else { return }
+        switch probe {
+        case .authenticated:
+            SessionStore.shared.markVerified(for: platform, fingerprint: scan.fingerprint)
+            loginConfirmed = true
+            loginStatusBanner = "已登录"
+            try? await Task.sleep(for: .milliseconds(550))
+            guard !Task.isCancelled else { return }
+            onLoginVerified?()
+            dismiss()
+        case .anonymous:
+            loginStatusBanner = "请在官方页面完成登录"
+        case .unknown:
+            loginStatusBanner = "会话已保存，可点完成返回搜索"
+        }
+    }
+
+    @MainActor
+    private func probeVisibleLoginWebView() async -> SessionProbeResult {
+        guard let webView = loginWebView,
+              let script = SessionProbeScripts.script(for: platform),
+              let current = webView.url,
+              BrowserIdentity.loginAllowedURL(current.absoluteString, platform: platform) != nil else {
+            return .unknown
+        }
+        let raw: String? = await withCheckedContinuation { continuation in
+            webView.evaluateJavaScript(script) { result, _ in
+                continuation.resume(returning: result as? String)
+            }
+        }
+        guard let raw,
+              let json = WebScriptEnvelope.decode(scriptResult: raw)?.raw,
+              let auth = JSONValue.bool(json["auth"]) else {
+            return .unknown
+        }
+        return auth ? .authenticated(name: nil) : .anonymous
     }
 }

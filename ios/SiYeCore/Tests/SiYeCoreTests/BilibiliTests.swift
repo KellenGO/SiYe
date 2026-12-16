@@ -254,6 +254,26 @@ final class BilibiliTests: XCTestCase {
             XCTAssertEqual(error.kind, .network)
         }
     }
+
+    func testVerifySessionDistinguishesSignedInAnonymousAndNetwork() async throws {
+        let navData = try realNav()
+        let authedBody = Data(#"{"code":0,"data":{"isLogin":true,"uname":"测试号"}}"#.utf8)
+        let transport = FakeTransport()
+        transport.enqueue(match: { $0.path == BilibiliAdapter.navPath }) { url, _ in
+            HTTPResponse(status: 200, body: authedBody, url: url)
+        }
+        let authed = BilibiliAdapter(transport: transport, session: CookieSession { _ in "SESSDATA=ok" })
+        let authedOK = try await authed.verifySession()
+        XCTAssertTrue(authedOK)
+
+        let anonTransport = FakeTransport()
+        anonTransport.enqueue(match: { $0.path == BilibiliAdapter.navPath }) { url, _ in
+            HTTPResponse(status: 200, body: navData, url: url)
+        }
+        let anon = BilibiliAdapter(transport: anonTransport, session: CookieSession { _ in "" })
+        let anonOK = try await anon.verifySession()
+        XCTAssertFalse(anonOK)
+    }
 }
 
 /// 线程安全的小计数器，给假传输记录调用次数。

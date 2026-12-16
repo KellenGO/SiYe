@@ -345,6 +345,13 @@ final class WebAdapterTests: XCTestCase {
         XCTAssertNil(OfficialPageURLs.searchURL(platform: .bilibili, keyword: "x"))
         XCTAssertNil(OfficialPageURLs.searchURL(platform: .zhihu, keyword: "x"))
     }
+
+    func testSessionProbeScriptsOnlyTargetWebPlatforms() {
+        XCTAssertNil(SessionProbeScripts.script(for: .bilibili))
+        XCTAssertNil(SessionProbeScripts.script(for: .zhihu))
+        XCTAssertNotNil(SessionProbeScripts.script(for: .xhs))
+        XCTAssertNotNil(SessionProbeScripts.script(for: .douyin))
+    }
 }
 
 private extension String {

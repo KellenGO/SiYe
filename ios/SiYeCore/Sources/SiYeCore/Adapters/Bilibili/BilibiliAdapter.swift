@@ -114,6 +114,22 @@ public final class BilibiliAdapter: @unchecked Sendable {
         }
     }
 
+    /// 登录态核验。直接请求 `/x/web-interface/nav`，不把 `-101` 吞成匿名可用。
+    public func verifySession() async throws -> Bool {
+        guard let url = URL(string: "\(Self.apiBase)\(Self.navPath)") else {
+            throw PlatformError(.parse, "请求地址无效")
+        }
+        do {
+            let root = try await requestJSON(url: url, referer: "\(Self.webBase)/", allowAnonymousNav: false)
+            guard let data = JSONValue.object(root["data"]) else {
+                throw PlatformError(.parse, "B站账号状态响应缺少数据")
+            }
+            return JSONValue.bool(data["isLogin"]) == true
+        } catch let error as PlatformError where error.kind == .loginRequired {
+            return false
+        }
+    }
+
     // MARK: 公开解析（供测试直接调用）
 
     /// 解析 `/x/web-interface/wbi/search/type` 响应。

@@ -185,13 +185,43 @@ final class RequestPolicyTests: XCTestCase {
         XCTAssertTrue(Platform.bilibili.acceptsSessionCookie(domain: ".bilibili.com", path: "/", expires: nil))
         XCTAssertTrue(Platform.zhihu.acceptsSessionCookie(domain: "WWW.ZHIHU.COM", path: "/", expires: now.addingTimeInterval(1), now: now))
         XCTAssertTrue(Platform.bilibili.acceptsSessionCookie(domain: ".api.bilibili.com", path: "/", expires: nil))
+        XCTAssertTrue(Platform.douyin.acceptsSessionCookie(domain: ".douyin.com", path: "/", expires: nil))
+        XCTAssertTrue(Platform.douyin.acceptsSessionCookie(domain: "www.douyin.com", path: "/", expires: nil))
         for domain in ["bilibili.com", "www.bilibili.com", ".passport.bilibili.com", ".com", ".bilibili.com.evil.net", ".zhihu.com", ""] {
             XCTAssertFalse(Platform.bilibili.acceptsSessionCookie(domain: domain, path: "/", expires: nil), domain)
         }
+        XCTAssertFalse(Platform.douyin.acceptsSessionCookie(domain: ".sso.douyin.com", path: "/", expires: nil))
         XCTAssertFalse(Platform.zhihu.acceptsSessionCookie(domain: ".zhihu.com", path: "/signin", expires: nil))
         XCTAssertFalse(Platform.zhihu.acceptsSessionCookie(domain: ".zhihu.com", path: "/", expires: now, now: now))
         XCTAssertFalse(Platform.xhs.acceptsSessionCookie(domain: ".xiaohongshu.com", path: "/", expires: nil))
-        XCTAssertFalse(Platform.douyin.acceptsSessionCookie(domain: ".douyin.com", path: "/", expires: nil))
+        XCTAssertTrue(Platform.xhs.acceptsEvidenceCookie(domain: ".xiaohongshu.com", path: "/", expires: nil))
+        XCTAssertFalse(Platform.xhs.acceptsEvidenceCookie(domain: ".xhscdn.com", path: "/", expires: nil))
+    }
+
+    func testBrowserIdentityAndSessionEvidence() {
+        XCTAssertFalse(BrowserIdentity.prefersDesktopForLogin(.bilibili))
+        XCTAssertFalse(BrowserIdentity.prefersDesktopForLogin(.zhihu))
+        XCTAssertFalse(BrowserIdentity.prefersDesktopForLogin(.xhs))
+        XCTAssertFalse(BrowserIdentity.prefersDesktopForLogin(.douyin))
+        XCTAssertTrue(BrowserIdentity.mobileSafariUserAgent.contains("iPhone"))
+        XCTAssertTrue(BrowserIdentity.mobileSafariUserAgent.contains("Safari/"))
+        XCTAssertTrue(BrowserIdentity.desktopSafariUserAgent.contains("Version/"))
+        XCTAssertEqual(Platform.bilibili.loginURL(desktop: false)?.absoluteString, "https://passport.bilibili.com/h5-app/passport/login")
+        XCTAssertEqual(Platform.bilibili.loginURL(desktop: true)?.absoluteString, "https://passport.bilibili.com/login")
+
+        XCTAssertNotNil(BrowserIdentity.loginAllowedURL("https://passport.douyin.com/login", platform: .douyin))
+        XCTAssertNotNil(BrowserIdentity.loginAllowedURL("https://sso.douyin.com/auth", platform: .douyin))
+        XCTAssertNil(BrowserIdentity.loginAllowedURL("https://evil.example/login", platform: .douyin))
+
+        XCTAssertNil(SessionEvidence.fingerprint(for: .zhihu, cookieHeader: "d_c0=only_dc0"))
+        let fp1 = SessionEvidence.fingerprint(for: .zhihu, cookieHeader: "z_c0=secret_val; d_c0=dev_val")
+        let fp2 = SessionEvidence.fingerprint(for: .zhihu, cookieHeader: "d_c0=dev_val; z_c0=secret_val")
+        XCTAssertNotNil(fp1)
+        XCTAssertEqual(fp1, fp2)
+        XCTAssertFalse(fp1?.contains("secret_val") ?? true)
+        XCTAssertNotNil(SessionEvidence.fingerprint(for: .bilibili, cookieHeader: "SESSDATA=abc"))
+        XCTAssertNotNil(SessionEvidence.fingerprint(for: .xhs, cookieHeader: "web_session=xyz"))
+        XCTAssertNotNil(SessionEvidence.fingerprint(for: .douyin, cookieHeader: "sessionid_ss=123"))
     }
 
     func testAPIOriginIsPreservedOnRedirect() {

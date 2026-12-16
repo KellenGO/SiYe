@@ -97,64 +97,34 @@ public struct WebScriptEnvelope: @unchecked Sendable {
 // MARK: - 登录状态探测脚本
 
 public enum SessionProbeScripts {
-    /// B站：直接问 nav 接口（页面内 fetch 自带 cookie）。
-    public static let bilibili = #"""
-    (() => {
-      if (!window.__siyeAuthAt || Date.now() - window.__siyeAuthAt > 5000) {
-        window.__siyeAuthAt = Date.now();
-        fetch('https://api.bilibili.com/x/web-interface/nav', { credentials: 'include' })
-          .then(async r => {
-            if (!r.ok) return;
-            try {
-              const j = await r.json();
-              if (typeof j?.data?.isLogin === 'boolean') window.__siyeAuth = j.data.isLogin;
-              if (typeof j?.data?.uname === 'string') window.__siyeName = j.data.uname;
-            } catch (_) {}
-          }).catch(() => {});
-      }
-      return JSON.stringify({ auth: window.__siyeAuth ?? null, name: window.__siyeName ?? null });
-    })()
-    """#
-
-    /// 知乎：问 `/api/v4/me`。页面内的请求不需要 x-zse-96（同源会话）。
-    public static let zhihu = #"""
-    (() => {
-      if (!window.__siyeAuthAt || Date.now() - window.__siyeAuthAt > 5000) {
-        window.__siyeAuthAt = Date.now();
-        fetch('https://www.zhihu.com/api/v4/me', { credentials: 'include' })
-          .then(async r => {
-            if (r.status === 401) { window.__siyeAuth = false; return; }
-            if (!r.ok) return;
-            try {
-              const j = await r.json();
-              if (j && j.id && j.name) { window.__siyeAuth = true; window.__siyeName = j.name; }
-              else if (j && (j.error || j.message)) { window.__siyeAuth = false; }
-            } catch (_) {}
-          }).catch(() => {});
-      }
-      return JSON.stringify({ auth: window.__siyeAuth ?? null, name: window.__siyeName ?? null });
-    })()
-    """#
-
-    /// 小红书：读 `__INITIAL_STATE__.user.loggedIn`。
+    /// 小红书：兼容 Vue 3 ref (`_rawValue` / `_value` / `value`) 与 userInfo。
     public static let xhs = #"""
     (() => {
-      const unwrap = v => v && typeof v === 'object' && Object.prototype.hasOwnProperty.call(v, 'value') ? v.value : v;
-      const state = unwrap(window.__INITIAL_STATE__?.user?.loggedIn);
+      const unwrap = v => v && typeof v === 'object' ? (v._rawValue ?? v._value ?? v.value ?? v) : v;
+      const user = unwrap(window.__INITIAL_STATE__?.user);
+      const state = unwrap(user?.loggedIn);
       let auth = null;
       if (typeof state === 'boolean') auth = state;
+      if (auth === null) {
+        const info = unwrap(user?.userInfo);
+        const uid = unwrap(info?.userId ?? info?.user_id);
+        if (typeof uid === 'string' && uid.length > 0 && unwrap(info?.guest) !== true) auth = true;
+      }
       const visible = e => !!e && e.getBoundingClientRect().width > 0 && e.getBoundingClientRect().height > 0;
       if (auth === null && [...document.querySelectorAll('input[placeholder*=手机号],input[type=password]')].some(visible)) auth = false;
       return JSON.stringify({ auth });
     })()
     """#
 
-    /// 抖音：桌面版登录后头像会链到 `/user/self`。
+    /// 抖音：兼容桌面与移动端登录态（/user/MS4w... 跳转或头像 / 登录入口）。
     public static let douyin = #"""
     (() => {
       const visible = e => !!e && e.getBoundingClientRect().width > 0 && e.getBoundingClientRect().height > 0;
       let auth = null;
-      if ([...document.querySelectorAll('header a[href*="/user/self"] img')].some(visible)) auth = true;
+      if (/^\/user\/MS4w[A-Za-z0-9_-]+/.test(location.pathname)) auth = true;
+      if (auth === null && [
+        ...document.querySelectorAll('header a[href*="/user/self"] img, a[href*="/user/self"] img, [data-e2e="user-info"] img, [data-e2e="user-avatar"]')
+      ].some(visible)) auth = true;
       if (auth === null && [...document.querySelectorAll('input[placeholder*=手机号],input[type=password]')].some(visible)) auth = false;
       if (auth === null) {
         const header = document.querySelector('header');
@@ -164,12 +134,12 @@ public enum SessionProbeScripts {
     })()
     """#
 
-    public static func script(for platform: Platform) -> String {
+    /// 仅小红书与抖音仍需在网页上下文探测登录态；B站与知乎改由原生接口核验。
+    public static func script(for platform: Platform) -> String? {
         switch platform {
-        case .bilibili: bilibili
-        case .zhihu: zhihu
         case .xhs: xhs
         case .douyin: douyin
+        case .bilibili, .zhihu: nil
         }
     }
 }
