@@ -134,7 +134,7 @@ struct SettingsPage: View {
         } header: {
             Text("搜索")
         } footer: {
-            Text("每次搜索默认最多取 \(Platform.defaultLimitPerPlatform) 条。平台可返回的数量可能更少。")
+            Text("每个平台默认每页 \(Platform.defaultLimitPerPlatform) 条。知乎每页最多 20 条，小红书和抖音仅显示网页首批结果。")
         }
         .listRowBackground(theme.surface)
     }

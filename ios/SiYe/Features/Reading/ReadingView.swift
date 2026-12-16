@@ -37,11 +37,6 @@ struct ReadingView: View {
                     ForEach(rows) { row in
                         blockView(row)
                     }
-                    Divider().padding(.top, 10)
-                    Label(item.platform.displayName + " · " + (item.author ?? item.contentType.displayName), systemImage: "checkmark")
-                        .font(.footnote)
-                        .foregroundStyle(theme.textSecondary)
-                        .frame(maxWidth: .infinity)
                 } else {
                     LoadingRow(text: "正在读取正文…")
                 }
