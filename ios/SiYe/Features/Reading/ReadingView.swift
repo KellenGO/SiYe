@@ -339,7 +339,7 @@ private struct ReadingImageViewer: View {
                     .onEnded { value in scale = min(5, max(1, scale * value.magnification)) }
             )
         }
-        .background(.black.ignoresSafeArea())
+        .background(Color.black, ignoresSafeAreaEdges: .all)
         .overlay(alignment: .topTrailing) {
             Button { dismiss() } label: {
                 Image(systemName: "xmark.circle.fill")
