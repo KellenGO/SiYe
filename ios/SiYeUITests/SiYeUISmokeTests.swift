@@ -191,11 +191,8 @@ final class SiYeUISmokeTests: XCTestCase {
         tap(app.buttons["hotword.0"])
         let video = "bilibili:BV1111111111"
         tap(app.buttons["open.\(video)"])
-        let player = app.webViews.firstMatch
-        XCTAssertTrue(player.waitForExistence(timeout: 15))
-        XCTAssertTrue(app.progressIndicators["mediaLoading"].waitForNonExistence(timeout: 35))
-        XCTAssertTrue(player.exists)
-        XCTAssertFalse(app.buttons["重新载入"].exists)
+        let player = app.webViews["inlinePlayer.ready"]
+        XCTAssertTrue(player.waitForExistence(timeout: 45), "离线播放器尚未载入")
         XCTAssertTrue(app.buttons["readerOriginal"].isEnabled)
         XCTAssertFalse(app.buttons["readerFont"].exists)
         capture("18-video")
@@ -206,6 +203,8 @@ final class SiYeUISmokeTests: XCTestCase {
         XCTAssertTrue(player.waitForExistence(timeout: 8))
         // 点系统视频控件，用真实画面复查从评论返回后能否继续播放。
         player.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        let playing = app.webViews["inlinePlayer.playing"]
+        XCTAssertTrue(playing.waitForExistence(timeout: 35), "点播放后没有收到实际显示的视频帧")
         capture("25-playback")
         tap(app.buttons["favorite.\(video)"])
         tap(app.navigationBars.buttons.element(boundBy: 0))

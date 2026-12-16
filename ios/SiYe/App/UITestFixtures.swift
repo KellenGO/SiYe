@@ -2,6 +2,7 @@
 // 仅供 UI 测试使用。使用真实编排器、解析器与阅读服务，网络边界返回固定的虚构数据。
 import Foundation
 import SiYeCore
+import WebKit
 
 struct UITestFixtures: HTTPTransport, WebReadingBridge {
     @MainActor
@@ -32,7 +33,7 @@ struct UITestFixtures: HTTPTransport, WebReadingBridge {
         <!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1">
         <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; media-src data:; style-src 'unsafe-inline'">
         <style>html,body,video{margin:0;width:100%;height:100%;display:block;background:black;object-fit:cover}</style>
-        </head><body><video aria-label="离线样片" playsinline muted controls loop preload="metadata"
+        </head><body><video aria-label="离线样片" playsinline muted controls loop preload="none"
         poster="data:image/jpeg;base64,\(poster)" src="data:video/mp4;base64,\(clip)"></video></body></html>
         """
     }
@@ -150,5 +151,41 @@ struct UITestFixtures: HTTPTransport, WebReadingBridge {
     }
 
     func probeSession(platform: Platform) async -> SessionProbeResult { .unknown }
+}
+
+/// 只为离线 UI 样片报告浏览器的真实加载与出帧状态。测试仍需亲自点系统播放键。
+@MainActor
+final class SamplePlaybackProbe: NSObject, WKScriptMessageHandler {
+    static func install(in configuration: WKWebViewConfiguration) {
+        let controller = configuration.userContentController
+        controller.add(SamplePlaybackProbe(), name: "siyeVideoProbe")
+        let source = """
+        (() => {
+            const video = document.querySelector('video');
+            if (!video) return;
+            const report = value => window.webkit.messageHandlers.siyeVideoProbe.postMessage(value);
+            const ready = () => report('ready');
+            if (document.readyState === 'complete') ready();
+            else window.addEventListener('load', ready, {once:true});
+            video.addEventListener('error', () => report('failed'), {once:true});
+            const frame = (_, metadata) => {
+                if (!video.paused && video.videoWidth === 480 && video.videoHeight === 270 &&
+                    video.currentTime > 0.10 && metadata.mediaTime > 0.10) {
+                    report('playing');
+                } else {
+                    video.requestVideoFrameCallback(frame);
+                }
+            };
+            video.requestVideoFrameCallback(frame);
+        })();
+        """
+        controller.addUserScript(WKUserScript(source: source, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
+    }
+
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard message.frameInfo.isMainFrame, let value = message.body as? String,
+              ["ready", "failed", "playing"].contains(value) else { return }
+        message.webView?.accessibilityIdentifier = "inlinePlayer." + value
+    }
 }
 #endif

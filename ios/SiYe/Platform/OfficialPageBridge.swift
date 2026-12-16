@@ -246,9 +246,16 @@ struct OfficialWebView: UIViewRepresentable {
         configuration.allowsInlineMediaPlayback = true
         configuration.mediaTypesRequiringUserActionForPlayback = .all
         configuration.defaultWebpagePreferences.preferredContentMode = forLogin ? .desktop : .recommended
+        let isPlayer = url.host == "player.bilibili.com"
+        #if DEBUG
+        let isSample = isPlayer && ProcessInfo.processInfo.arguments.contains("-siye.uiTestReset")
+        if isSample {
+            configuration.websiteDataStore = .nonPersistent()
+            SamplePlaybackProbe.install(in: configuration)
+        }
+        #endif
         let view = WKWebView(frame: .zero, configuration: configuration)
         view.navigationDelegate = context.coordinator
-        let isPlayer = url.host == "player.bilibili.com"
         view.allowsBackForwardNavigationGestures = !isPlayer
         if isPlayer {
             view.scrollView.contentInsetAdjustmentBehavior = .never
@@ -258,7 +265,7 @@ struct OfficialWebView: UIViewRepresentable {
             view.accessibilityIdentifier = "inlinePlayer"
         }
         #if DEBUG
-        if isPlayer, ProcessInfo.processInfo.arguments.contains("-siye.uiTestReset") {
+        if isSample {
             if let html = try? UITestFixtures.playerHTML(coast: url.query?.contains("BV2222222222") == true) {
                 view.loadHTMLString(html, baseURL: nil)
             }
