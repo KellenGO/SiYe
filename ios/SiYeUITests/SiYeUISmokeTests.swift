@@ -126,6 +126,31 @@ final class SiYeUISmokeTests: XCTestCase {
         XCTAssertTrue(app.buttons["open.\(article)"].waitForExistence(timeout: 10))
     }
 
+    func testWatchLaterFromCardDefersTheVisitUntilReading() {
+        let app = launch()
+        accept(app)
+        tap(app.buttons["hotword.0"])
+        let clock = app.buttons["later.\(article)"]
+        let card = app.buttons["open.\(article)"]
+        tap(clock)
+        XCTAssertEqual(clock.label, "移出稍后再看")
+        XCTAssertTrue(app.buttons["toggleLayout"].exists)
+        capture("26-quick-save")
+        select("历史", in: app)
+        XCTAssertTrue(app.staticTexts["还没有浏览记录"].waitForExistence(timeout: 10))
+        select("收藏", in: app)
+        tap(app.buttons["folder.later"])
+        XCTAssertTrue(card.waitForExistence(timeout: 12))
+        XCTAssertEqual(clock.label, "移出稍后再看")
+        capture("27-later")
+        tap(card)
+        XCTAssertTrue(app.staticTexts["从地图上的一个点开始"].waitForExistence(timeout: 15))
+        XCTAssertEqual(app.buttons["favorite.\(article)"].label, "加入收藏")
+        tap(app.navigationBars.buttons.element(boundBy: 0))
+        select("历史", in: app)
+        XCTAssertTrue(card.waitForExistence(timeout: 12))
+    }
+
     func testLoginFailureKeepsOtherResultsAndFilters() {
         let app = launch()
         accept(app)
