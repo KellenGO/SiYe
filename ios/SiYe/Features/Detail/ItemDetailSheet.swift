@@ -6,10 +6,8 @@ struct ItemDetailSheet: View {
     @Environment(\.theme) private var theme
     @Environment(\.dismiss) private var dismiss
     let item: SearchItem
-    var onOpenReading: (() -> Void)? = nil
     @State private var editor: LibraryEntry?
     @State private var showOriginal = false
-    @State private var didRecordVisit = false
 
     private var metrics: [MetricKey] {
         MetricKey.allCases.filter { (item.metrics[$0.rawValue] ?? -1) >= 0 }
@@ -61,12 +59,6 @@ struct ItemDetailSheet: View {
             .sheet(item: $editor) { entry in FavoriteEditorSheet(entry: entry) }
             .sheet(isPresented: $showOriginal) {
                 OfficialPageSheet(platform: item.platform, url: item.originalPage)
-            }
-            .onAppear {
-                if !didRecordVisit && !item.supportsInAppReading {
-                    didRecordVisit = true
-                    model.recordVisit(item)
-                }
             }
         }
         .presentationDragIndicator(.visible)
@@ -150,23 +142,10 @@ struct ItemDetailSheet: View {
             HStack(spacing: 12) {
                 SaveButtons(item: item)
                 Spacer()
-                if item.supportsInAppReading, let onOpenReading {
-                    Button {
-                        showOriginal = true
-                    } label: {
-                        Image(systemName: "safari").frame(width: 44, height: 44)
-                    }
-                    .accessibilityLabel("查看官方页面")
-                    .disabled(item.originalPage == nil)
-                    PrimaryButton(title: "阅读", systemImage: "book", action: onOpenReading)
-                } else {
-                    PrimaryButton(title: item.contentType == .video ? "打开视频" : "查看原文",
-                                  systemImage: item.contentType == .video ? "play.fill" : "safari",
-                                  isEnabled: item.originalPage != nil) {
-                        showOriginal = true
-                    }
-                    .accessibilityIdentifier("openOfficialPage")
+                PrimaryButton(title: "查看原文", systemImage: "safari", isEnabled: item.originalPage != nil) {
+                    showOriginal = true
                 }
+                .accessibilityIdentifier("openOfficialPage")
             }
         }
         .padding(.horizontal, 18)

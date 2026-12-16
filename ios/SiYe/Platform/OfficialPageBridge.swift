@@ -248,7 +248,23 @@ struct OfficialWebView: UIViewRepresentable {
         configuration.defaultWebpagePreferences.preferredContentMode = forLogin ? .desktop : .recommended
         let view = WKWebView(frame: .zero, configuration: configuration)
         view.navigationDelegate = context.coordinator
-        view.allowsBackForwardNavigationGestures = true
+        let isPlayer = url.host == "player.bilibili.com"
+        view.allowsBackForwardNavigationGestures = !isPlayer
+        if isPlayer {
+            view.scrollView.contentInsetAdjustmentBehavior = .never
+            view.scrollView.isScrollEnabled = false
+            view.isOpaque = false
+            view.backgroundColor = .black
+            view.accessibilityIdentifier = "inlinePlayer"
+        }
+        #if DEBUG
+        if isPlayer, ProcessInfo.processInfo.arguments.contains("-siye.uiTestReset") {
+            if let html = try? UITestFixtures.playerHTML(coast: url.query?.contains("BV2222222222") == true) {
+                view.loadHTMLString(html, baseURL: url)
+            }
+            return view
+        }
+        #endif
         view.load(URLRequest(url: url, timeoutInterval: 30))
         return view
     }
@@ -258,6 +274,7 @@ struct OfficialWebView: UIViewRepresentable {
 
     static func dismantleUIView(_ uiView: WKWebView, coordinator: Coordinator) {
         uiView.navigationDelegate = nil
+        uiView.pauseAllMediaPlayback(completionHandler: nil)
         uiView.stopLoading()
     }
 
@@ -275,6 +292,12 @@ struct OfficialWebView: UIViewRepresentable {
 
         func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
             if action.targetFrame?.isMainFrame == false { return .allow }
+            #if DEBUG
+            if ProcessInfo.processInfo.arguments.contains("-siye.uiTestReset"),
+               webView.accessibilityIdentifier == "inlinePlayer", action.request.url?.absoluteString == "about:blank" {
+                return .allow
+            }
+            #endif
             guard let url = action.request.url,
                   URLSafety.contentURL(url.absoluteString, platform: platform) != nil else {
                 if webView.url == nil { failed("该链接不属于平台官方网页") }

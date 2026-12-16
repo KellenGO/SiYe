@@ -24,6 +24,54 @@ struct ReadingView: View {
     private var fontSize: CGFloat { CGFloat(preferences.readerFontSize) * textScale }
 
     var body: some View {
+        Group { content }
+        .background(theme.surface.ignoresSafeArea())
+        .navigationTitle(item.contentType.supportsInAppReading ? "阅读" : item.contentType.displayName)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.visible, for: .navigationBar)
+        .toolbar(.hidden, for: .tabBar)
+        .toolbar {
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                if item.contentType.supportsInAppReading {
+                    Button { showFontControls.toggle() } label: {
+                        Image(systemName: "textformat.size")
+                    }
+                    .accessibilityLabel("调整字号")
+                    .accessibilityIdentifier("readerFont")
+                }
+                Button { showDetails = true } label: {
+                    Image(systemName: "ellipsis")
+                }
+                .accessibilityLabel("查看详情")
+                .accessibilityIdentifier("readerDetails")
+            }
+        }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if showFontControls, item.contentType.supportsInAppReading { fontBar }
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) { actions }
+        .sheet(isPresented: $showComments) { CommentsSheet(item: item) }
+        .sheet(isPresented: $showDetails) { ItemDetailSheet(item: item) }
+        .sheet(isPresented: $showOriginal) {
+            OfficialPageSheet(platform: item.platform, url: item.originalPage)
+        }
+        .fullScreenCover(item: $focusedImage) { photo in ReadingImageViewer(photo: photo) }
+        .task(id: attempt) { await load() }
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        if let player = item.inlinePlayerURL {
+            VideoPreview(item: item, player: player, showOriginal: { showOriginal = true },
+                         showComments: { showComments = true })
+        } else if item.contentType.supportsInAppReading {
+            article
+        } else {
+            MediaPreview(item: item, url: item.originalPage, showOriginal: { showOriginal = true })
+        }
+    }
+
+    private var article: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 18) {
                 header
@@ -47,36 +95,6 @@ struct ReadingView: View {
             .frame(maxWidth: 710)
             .frame(maxWidth: .infinity)
         }
-        .background(theme.surface.ignoresSafeArea())
-        .navigationTitle("阅读")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar(.visible, for: .navigationBar)
-        .toolbar(.hidden, for: .tabBar)
-        .toolbar {
-            ToolbarItemGroup(placement: .topBarTrailing) {
-                Button { showFontControls.toggle() } label: {
-                    Image(systemName: "textformat.size")
-                }
-                .accessibilityLabel("调整字号")
-                .accessibilityIdentifier("readerFont")
-                Button { showDetails = true } label: {
-                    Image(systemName: "ellipsis")
-                }
-                .accessibilityLabel("查看详情")
-                .accessibilityIdentifier("readerDetails")
-            }
-        }
-        .safeAreaInset(edge: .top, spacing: 0) {
-            if showFontControls { fontBar }
-        }
-        .safeAreaInset(edge: .bottom, spacing: 0) { actions }
-        .sheet(isPresented: $showComments) { CommentsSheet(item: item) }
-        .sheet(isPresented: $showDetails) { ItemDetailSheet(item: item) }
-        .sheet(isPresented: $showOriginal) {
-            OfficialPageSheet(platform: item.platform, url: item.originalPage)
-        }
-        .fullScreenCover(item: $focusedImage) { photo in ReadingImageViewer(photo: photo) }
-        .task(id: attempt) { await load() }
     }
 
     private var header: some View {
@@ -290,7 +308,7 @@ struct ReadingView: View {
             recorded = true
             model.recordVisit(target.item)
         }
-        guard detail == nil else { return }
+        guard detail == nil, target.item.contentType.supportsInAppReading else { return }
         failure = nil
         do {
             let loaded = try await model.loadReading(target.item)
