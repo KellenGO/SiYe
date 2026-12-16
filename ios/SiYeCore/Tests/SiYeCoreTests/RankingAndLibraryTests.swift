@@ -511,6 +511,23 @@ final class LibraryStoreTests: XCTestCase {
         XCTAssertFalse(store.isFavorite(extra))
     }
 
+    func testFullWatchLaterReportsCombinedCapacityAndCanPromoteAnExistingEntry() throws {
+        let entries = (0..<LibraryStore.maxCombinedEntries).map {
+            LibraryEntry(item: sample(String($0)), savedAt: Date(), saved: false, watchLater: true)
+        }
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        let data = try encoder.encode(LibrarySnapshot(entries: entries))
+        let store = LibraryStore(storage: MemoryLibraryStorage(data: data))
+        let expected = LibraryError.entryLimitReached(1000)
+        XCTAssertThrowsError(try store.addWatchLater(sample("extra"))) { XCTAssertEqual($0 as? LibraryError, expected) }
+        XCTAssertThrowsError(try store.toggleWatchLater(sample("extra"))) { XCTAssertEqual($0 as? LibraryError, expected) }
+        XCTAssertThrowsError(try store.addFavorite(sample("extra"))) { XCTAssertEqual($0 as? LibraryError, expected) }
+        XCTAssertTrue(try store.addFavorite(sample("123")))
+        XCTAssertEqual(store.favorites().count, 1)
+        XCTAssertEqual(store.watchLater().count, 1000)
+    }
+
     func testFavoriteLimitIsEnforced() throws {
         let (store, _) = makeStore()
         for index in 0..<LibraryStore.maxEntries {

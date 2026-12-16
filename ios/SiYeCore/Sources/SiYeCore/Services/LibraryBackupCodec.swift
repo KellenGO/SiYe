@@ -155,8 +155,8 @@ enum LibraryBackupCodec {
                 existing.item = LibraryStore.mergeItem(existing: entry.item, incoming: existing.item)
                 snapshot.entries[index] = existing
             } else {
-                guard snapshot.entries.count < LibraryStore.maxEntries * 2 else {
-                    throw LibraryError.backupInvalid("收藏与稍后再看合计超过 1000 条")
+                guard snapshot.entries.count < LibraryStore.maxCombinedEntries else {
+                    throw LibraryError.entryLimitReached(LibraryStore.maxCombinedEntries)
                 }
                 indices[entry.id] = snapshot.entries.count
                 snapshot.entries.append(entry)
