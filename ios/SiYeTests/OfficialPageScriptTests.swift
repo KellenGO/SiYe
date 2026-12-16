@@ -1,0 +1,97 @@
+import XCTest
+import WebKit
+import SiYeCore
+
+/// 在真实 WebKit 布局引擎中跑生产脚本。HTML 全部内联，禁止子资源，隔离网页登录数据。
+@MainActor
+final class OfficialPageScriptTests: XCTestCase {
+    private func run(_ script: String, html: String, at url: URL) async throws -> WebScriptEnvelope {
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = .nonPersistent()
+        configuration.defaultWebpagePreferences.preferredContentMode = .desktop
+        let page = WKWebView(frame: CGRect(x: 0, y: 0, width: 1200, height: 900), configuration: configuration)
+        page.isHidden = true
+        let document = """
+        <!doctype html><html><head><meta charset="utf-8">
+        <meta http-equiv="Content-Security-Policy" content="default-src 'none'">
+        </head><body>\(html)</body></html>
+        """
+        _ = try XCTUnwrap(page.loadHTMLString(document, baseURL: url))
+        defer { page.stopLoading() }
+        for _ in 0..<300 {
+            if !page.isLoading { break }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        XCTAssertFalse(page.isLoading)
+        // 内存文档的地址可能是 about:blank。用传给 WebKit 的 baseURL 表示对应的平台路由。
+        let source = "((location) => \(script))(new URL(document.baseURI))"
+        let raw: String = try await withCheckedThrowingContinuation { continuation in
+            page.evaluateJavaScript(source) { result, error in
+                if let error { continuation.resume(throwing: error) }
+                else if let value = result as? String { continuation.resume(returning: value) }
+                else { continuation.resume(throwing: PlatformError(.parse)) }
+            }
+        }
+        return try XCTUnwrap(WebScriptEnvelope.decode(scriptResult: raw))
+    }
+
+    func testXHSOnlyOpensVisibleSearchCardAndItsNote() async throws {
+        let search = try XCTUnwrap(OfficialPageURLs.searchURL(platform: .xhs, keyword: "徒步"))
+        let id = "0123456789abcdef01234567"
+        let envelope = try await run(XHSWebScripts.extractResults, html: """
+        <section class="note-item" hidden>
+            <a class="cover" href="/explore/111111111111111111111111">忽略</a><b class="title">不可见</b>
+        </section>
+        <section class="note-item">
+            <a class="cover" href="/explore/\(id)">封面</a>
+            <span class="title">沿河徒步</span><span class="name">清风</span><span class="count">1.2万</span>
+        </section>
+        """, at: search)
+        let results = try XCTUnwrap(OfficialPageResponse.search(envelope, at: search, platform: .xhs, keyword: "徒步", page: 1))
+        XCTAssertEqual(results.items.map(\.contentID), [id])
+        let item = try XCTUnwrap(results.items.first)
+        XCTAssertEqual(item.author, "清风")
+        XCTAssertEqual(item.metrics[MetricKey.likeCount.rawValue], 12000)
+        let url = try XCTUnwrap(URL(string: item.url))
+        let note = try await run(XHSWebScripts.extractNoteDetail, html: """
+        <article><h1 id="detail-title">沿河徒步</h1><p id="detail-desc">河边的柳树发芽了。</p></article>
+        """, at: url)
+        let detail = try XCTUnwrap(OfficialPageResponse.detail(note, at: url, item: item))
+        XCTAssertTrue(detail.blocks.contains(.paragraph("河边的柳树发芽了。")))
+    }
+
+    func testDouyinUsesSelectedEntryAndExcludesRecommendationsAndPlayback() async throws {
+        let search = try XCTUnwrap(OfficialPageURLs.searchURL(platform: .douyin, keyword: "海边"))
+        let id = "1234567890123456789"
+        let envelope = try await run(DouyinWebScripts.extractResults, html: """
+        <aside><a href="/video/87654321" title="推荐">推荐</a></aside>
+        <div class="search-result-card"><a href="/video/\(id)">作品</a>
+        <div data-e2e="video-desc">海边的日出</div><span data-e2e="video-author">朝霞</span></div>
+        """, at: search)
+        let results = try XCTUnwrap(OfficialPageResponse.search(envelope, at: search, platform: .douyin, keyword: "海边", page: 1))
+        XCTAssertEqual(results.items.map(\.contentID), [id])
+        let item = try XCTUnwrap(results.items.first)
+        XCTAssertEqual(item.title, "海边的日出")
+        let url = try XCTUnwrap(URL(string: item.url))
+        let page = try await run(DouyinWebScripts.extractVideoDetail, html: """
+        <script type="application/json">{"feed":[
+          {"aweme_id":"87654321","desc":"推荐内容"},
+          {"aweme_id":"\(id)","desc":"天边亮起一片橙色。","video":{"play_addr":{"url_list":["unwanted"]}}}
+        ]}</script>
+        """, at: url)
+        let detail = try XCTUnwrap(OfficialPageResponse.detail(page, at: url, item: item))
+        XCTAssertTrue(detail.blocks.contains(.paragraph("天边亮起一片橙色。")))
+        XCTAssertFalse(detail.bodyPreview.contains("推荐内容"))
+        let data = try XCTUnwrap(JSONValue.object(page.raw["data"]))
+        let video = try XCTUnwrap(JSONValue.object(data["video"]))
+        XCTAssertNil(video["play_addr"])
+    }
+
+    func testLoginPromptIsNotAnEmptySuccess() async throws {
+        let url = try XCTUnwrap(OfficialPageURLs.searchURL(platform: .xhs, keyword: "日落"))
+        let envelope = try await run(XHSWebScripts.extractResults, html: "<input placeholder='手机号'>", at: url)
+        XCTAssertThrowsError(try OfficialPageResponse.search(envelope, at: url, platform: .xhs, keyword: "日落", page: 1)) {
+            XCTAssertEqual(($0 as? PlatformError)?.kind, .loginRequired)
+        }
+    }
+}
