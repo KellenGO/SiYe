@@ -197,7 +197,7 @@ public enum XHSWebParser {
             let title = TextClean.title(JSONValue.string(row["title"]))
             guard !title.isEmpty else { continue }
             guard seen.insert(id).inserted else { continue }
-            let cover = URLSafety.httpsURL(JSONValue.string(row["thumbnail"]), allowedHosts: ["xhscdn.com"])
+            let cover = Platform.xhs.imageURL(JSONValue.string(row["thumbnail"]))
             var metrics: [String: Int] = [:]
             if let like = MetricFormatter.parseCount(JSONValue.string(row["metric"])) {
                 metrics[MetricKey.likeCount.rawValue] = like.value
@@ -206,7 +206,7 @@ public enum XHSWebParser {
             items.append(SearchItem(
                 platform: .xhs,
                 contentID: id,
-                contentType: .note,
+                contentType: JSONValue.string(row["kind"]) == "video" ? .video : .note,
                 title: title,
                 snippet: "",
                 author: JSONValue.string(row["author"]).map(TextClean.plain),
@@ -250,8 +250,8 @@ public enum XHSWebParser {
         }
         var imageURLs: [String] = []
         for row in JSONValue.array(envelope.raw["images"])?.compactMap({ JSONValue.object($0) }) ?? [] {
-            if let raw = JSONValue.string(row["url"]),
-               let url = URLSafety.httpsURL(raw, allowedHosts: ["xhscdn.com"]) {
+            if let url = Platform.xhs.imageURL(JSONValue.string(row["url"])),
+               imageURLs.count < 30, !imageURLs.contains(url.absoluteString) {
                 imageURLs.append(url.absoluteString)
             }
         }
@@ -276,6 +276,8 @@ public enum XHSWebParser {
         }
 
         var enriched = item
+        if kind == "video" { enriched.contentType = .video }
+        if enriched.coverURL == nil { enriched.coverURL = imageURLs.first }
         if !title.isEmpty { enriched.title = title }
         // 正文摘要取描述的前 200 字，仅用于收藏列表预览；`blocks` 才是正文。
         if !description.isEmpty { enriched.snippet = String(description.prefix(200)) }
@@ -324,15 +326,17 @@ public enum DouyinWebParser {
             if let like = MetricFormatter.parseCount(JSONValue.string(row["metric"])) {
                 metrics[MetricKey.likeCount.rawValue] = like.value
             }
-            let cover = URLSafety.httpsURL(JSONValue.string(row["thumbnail"]), allowedHosts: mediaHosts)
+            let cover = Platform.douyin.imageURL(JSONValue.string(row["thumbnail"]))
+            let isGallery = JSONValue.string(row["kind"]) == "note"
+            let route = isGallery ? "note" : "video"
             items.append(SearchItem(
                 platform: .douyin,
                 contentID: id,
-                contentType: .video,
+                contentType: isGallery ? .note : .video,
                 title: title,
                 snippet: "",
                 author: JSONValue.string(row["author"]).map(TextClean.plain),
-                url: "https://www.douyin.com/video/\(id)",
+                url: "https://www.douyin.com/\(route)/\(id)",
                 coverURL: cover?.absoluteString,
                 metrics: metrics,
                 rank: rank
@@ -373,7 +377,7 @@ public enum DouyinWebParser {
             guard imageURLs.count < 31, let row = JSONValue.object(value),
                   let addresses = JSONValue.array(row["url_list"]) else { return }
             for address in addresses {
-                guard let url = URLSafety.httpsURL(JSONValue.string(address), allowedHosts: mediaHosts) else { continue }
+                guard let url = Platform.douyin.imageURL(JSONValue.string(address)) else { continue }
                 if !imageURLs.contains(url.absoluteString) { imageURLs.append(url.absoluteString) }
                 return
             }
@@ -384,7 +388,7 @@ public enum DouyinWebParser {
         guard !blocks.isEmpty else {
             throw PlatformError(.unsupported, "抖音没有返回可读内容，请前往官方页面查看")
         }
-        blocks.append(.notice("视频可在抖音官方页面观看"))
+        if item.contentType == .video { blocks.append(.notice("视频可在抖音官方页面观看")) }
 
         var metrics: [String: Int] = [:]
         if let statistics = JSONValue.object(data["statistics"]) {
@@ -401,6 +405,7 @@ public enum DouyinWebParser {
         }
 
         var enriched = item
+        if enriched.coverURL == nil { enriched.coverURL = imageURLs.first }
         // 抖音没有独立标题：desc 的第一行当标题，整段作为预览。
         if !description.isEmpty {
             let firstLine = description.split(separator: "\n", omittingEmptySubsequences: true)

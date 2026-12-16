@@ -94,8 +94,6 @@ public enum ReadingSource: String, Sendable, Codable {
 /// 平台没有，而且解析结果不可测）。
 public enum ReadingHTMLParser {
     /// 知乎图片只接受 `pic*.zhimg.com` 这类可信 CDN。
-    static let imageHosts = ["zhimg.com", "zhihu.com"]
-
     public static func parse(_ html: String?) -> (blocks: [ReadingBlock], images: [String], notices: [String], limited: Bool) {
         guard let html, !html.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             return ([], [], [], false)
@@ -195,9 +193,9 @@ public enum ReadingHTMLParser {
                     }
                 case "img":
                     guard skipDepth == 0, unsupportedDepth == 0 else { break }
-                    let candidates = [attributes["data-original"], attributes["data-actualsrc"], attributes["src"]]
+                    let candidates = [attributes["data-original"], attributes["data-actualsrc"], attributes["data-src"], attributes["src"]]
                     if images.count < 60, let url = candidates.lazy.compactMap({
-                        URLSafety.httpsURL($0, allowedHosts: imageHosts)?.absoluteString
+                        URLSafety.httpsURL($0, allowedHosts: Platform.zhihu.imageHosts)?.absoluteString
                     }).first, !images.contains(url) {
                         images.append(url)
                         if inFigure {

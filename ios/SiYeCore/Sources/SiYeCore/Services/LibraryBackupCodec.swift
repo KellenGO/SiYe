@@ -171,13 +171,7 @@ enum LibraryBackupCodec {
     }
 
     private static func publicCover(_ raw: String?, platform: Platform) -> String? {
-        let hosts: [String] = switch platform {
-        case .xhs: ["xhscdn.com"]
-        case .bilibili: ["hdslb.com", "bilibili.com"]
-        case .zhihu: ["zhimg.com", "zhihu.com"]
-        case .douyin: DouyinWebParser.mediaHosts
-        }
-        return URLSafety.httpsURL(raw, allowedHosts: hosts)?.withoutQuery?.absoluteString
+        platform.imageURL(raw)?.withoutQuery?.absoluteString
     }
 }
 

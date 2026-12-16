@@ -184,8 +184,9 @@ public final class BilibiliAdapter: @unchecked Sendable {
             }
         }
 
-        let coverRaw = JSONValue.string(view["pic"]) ?? JSONValue.string(view["cover"])
-        let cover = URLSafety.httpsURL(coverRaw, allowedHosts: ["hdslb.com", "bilibili.com"])?.absoluteString
+        let cover = ["pic", "cover", "thumbnail"].lazy.compactMap {
+            Platform.bilibili.imageURL(JSONValue.string(view[$0]))?.absoluteString
+        }.first
 
         var metrics: [String: Int] = [:]
         if let stat = JSONValue.object(view["stat"]) {

@@ -43,7 +43,7 @@ final class OfficialPageScriptTests: XCTestCase {
             <a class="cover" href="/explore/111111111111111111111111">忽略</a><b class="title">不可见</b>
         </section>
         <section class="note-item">
-            <a class="cover" href="/explore/\(id)">封面</a>
+            <a class="cover" href="/explore/\(id)"><img data-src="//ci.xhscdn.com/a.jpg" alt="">封面</a>
             <span class="title">沿河徒步</span><span class="name">清风</span><span class="count">1.2万</span>
         </section>
         """, at: search)
@@ -51,6 +51,7 @@ final class OfficialPageScriptTests: XCTestCase {
         XCTAssertEqual(results.items.map(\.contentID), [id])
         let item = try XCTUnwrap(results.items.first)
         XCTAssertEqual(item.author, "清风")
+        XCTAssertEqual(item.coverURL, "https://ci.xhscdn.com/a.jpg")
         XCTAssertEqual(item.metrics[MetricKey.likeCount.rawValue], 12000)
         let url = try XCTUnwrap(URL(string: item.url))
         let note = try await run(XHSWebScripts.extractNoteDetail, html: """
@@ -66,12 +67,14 @@ final class OfficialPageScriptTests: XCTestCase {
         let envelope = try await run(DouyinWebScripts.extractResults, html: """
         <aside><a href="/video/87654321" title="推荐">推荐</a></aside>
         <div class="search-result-card"><a href="/video/\(id)">作品</a>
+        <video poster="https://p3.douyinpic.com/clip.jpg"></video>
         <div data-e2e="video-desc">海边的日出</div><span data-e2e="video-author">朝霞</span></div>
         """, at: search)
         let results = try XCTUnwrap(OfficialPageResponse.search(envelope, at: search, platform: .douyin, keyword: "海边", page: 1))
         XCTAssertEqual(results.items.map(\.contentID), [id])
         let item = try XCTUnwrap(results.items.first)
         XCTAssertEqual(item.title, "海边的日出")
+        XCTAssertEqual(item.coverURL, "https://p3.douyinpic.com/clip.jpg")
         let url = try XCTUnwrap(URL(string: item.url))
         let page = try await run(DouyinWebScripts.extractVideoDetail, html: """
         <script type="application/json">{"feed":[
