@@ -292,8 +292,7 @@ private struct SavedItems: View {
                     }
                 } else {
                     ForEach(matches) { entry in
-                        ItemCard(item: entry.item, note: entry.note, onOpen: { route.open(entry.item) },
-                                 onDetail: { route.detail = entry.item })
+                        ItemCard(item: entry.item, note: entry.note, onOpen: { route.open(entry.item) })
                     }
                 }
             }

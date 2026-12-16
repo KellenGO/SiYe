@@ -42,7 +42,8 @@ final class SiYeAppTests: XCTestCase {
         settings.limitPerPlatform = 1_000
         settings.readerFontSize = 40
         settings.selectedPlatforms = []
-        settings.usesGridLayout = true
+        XCTAssertTrue(settings.usesGridLayout)
+        settings.usesGridLayout = false
         XCTAssertTrue(settings.rememberSearches)
         XCTAssertTrue(settings.rememberVisits)
         settings.rememberSearches = false
@@ -51,7 +52,7 @@ final class SiYeAppTests: XCTestCase {
         XCTAssertEqual(restored.limitPerPlatform, Platform.maxLimitPerPlatform)
         XCTAssertEqual(restored.readerFontSize, 24)
         XCTAssertEqual(restored.selectedPlatforms, [])
-        XCTAssertTrue(restored.usesGridLayout)
+        XCTAssertFalse(restored.usesGridLayout)
         XCTAssertFalse(restored.rememberSearches)
         XCTAssertFalse(restored.rememberVisits)
         restored.readerFontSize = .nan

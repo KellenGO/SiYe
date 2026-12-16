@@ -39,7 +39,7 @@ struct HistoryPage: View {
                 ForEach(visible) { entry in
                     let item = entry.item
                     ItemCard(item: item, dateInfo: RelativeTime.text(from: entry.visitedAt),
-                             onOpen: { route.open(item) }, onDetail: { route.detail = item })
+                             onOpen: { route.open(item) })
                         .listRowSeparator(.hidden)
                         .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
                         .listRowBackground(Color.clear)

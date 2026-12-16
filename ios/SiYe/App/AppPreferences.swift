@@ -94,7 +94,7 @@ final class AppPreferences: ObservableObject {
             : parsedPlatforms
         let sortRaw = defaults.string(forKey: Keys.sortMode) ?? ""
         sortMode = SearchSortMode(rawValue: sortRaw) ?? .comprehensive
-        usesGridLayout = defaults.object(forKey: Keys.gridLayout) as? Bool ?? false
+        usesGridLayout = defaults.object(forKey: Keys.gridLayout) as? Bool ?? true
         let limit = defaults.integer(forKey: Keys.limitPerPlatform)
         limitPerPlatform = limit == 0 ? Platform.defaultLimitPerPlatform : max(1, min(limit, Platform.maxLimitPerPlatform))
         rememberSearches = defaults.object(forKey: Keys.rememberSearches) as? Bool ?? true

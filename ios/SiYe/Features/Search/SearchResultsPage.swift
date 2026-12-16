@@ -7,6 +7,7 @@ struct SearchResultsPage: View {
     @Environment(\.theme) private var theme
     @Environment(\.openAccounts) private var openAccounts
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.horizontalSizeClass) private var widthClass
     let onBackToHome: () -> Void
     let onOpenReading: (SearchItem) -> Void
 
@@ -347,12 +348,12 @@ struct SearchResultsPage: View {
     }
 
     private func resultList(_ groups: [ResultGroup]) -> some View {
-        let columns = [GridItem(grid ? .adaptive(minimum: 155) : .flexible(), spacing: 10, alignment: .top)]
+        let columns = [GridItem(grid ? .adaptive(minimum: widthClass == .regular ? 198 : 138) : .flexible(), spacing: 10, alignment: .top)]
         return LazyVGrid(columns: columns, alignment: .leading, spacing: 12) {
             ForEach(groups) { group in
                 let item = group.representative
                 VStack(spacing: 4) {
-                    ItemCard(item: item, grid: grid, onOpen: { open(item) }, onDetail: { detailItem = item })
+                    ItemCard(item: item, grid: grid, onOpen: { open(item) })
                     if group.isCrossPlatform { alternateSources(group) }
                 }
             }

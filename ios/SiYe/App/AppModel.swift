@@ -197,9 +197,9 @@ final class AppModel: ObservableObject {
     }
 
     @discardableResult
-    func toggleWatchLater(_ item: SearchItem) -> Bool {
+    func toggleWatchLater(_ item: SearchItem, showMessage: Bool = true) -> Bool {
         let message = library.isWatchLater(item) ? "已从稍后再看移除" : "已加入稍后再看"
-        return changeLibrary(message) { _ = try library.toggleWatchLater(item) }
+        return changeLibrary(showMessage ? message : nil) { _ = try library.toggleWatchLater(item) }
     }
 
     @discardableResult
