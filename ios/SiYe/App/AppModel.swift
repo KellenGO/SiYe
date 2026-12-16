@@ -14,6 +14,7 @@ final class AppModel: ObservableObject {
     let library: LibraryStore
     let coordinator: SearchCoordinator
     let reading: ReadingService
+    let photos: PhotoStore
     let trending: TrendingService
     private let webBridge: any WebReadingBridge
 
@@ -53,6 +54,7 @@ final class AppModel: ObservableObject {
         self.webBridge = bridge
         let store = library ?? AppModel.makeDefaultLibrary()
         self.library = store
+        self.photos = PhotoStore(transport: transport)
 
         let reader = ReadingService(transport: transport, cookies: cookies, webBridge: bridge)
         self.reading = reader
@@ -195,9 +197,9 @@ final class AppModel: ObservableObject {
     }
 
     @discardableResult
-    func toggleWatchLater(_ item: SearchItem) -> Bool {
+    func toggleWatchLater(_ item: SearchItem, showMessage: Bool = true) -> Bool {
         let message = library.isWatchLater(item) ? "已从稍后再看移除" : "已加入稍后再看"
-        return changeLibrary(message) { _ = try library.toggleWatchLater(item) }
+        return changeLibrary(showMessage ? message : nil) { _ = try library.toggleWatchLater(item) }
     }
 
     @discardableResult
@@ -302,6 +304,7 @@ final class AppModel: ObservableObject {
         discardSearch()
         activeReading = nil
         (webBridge as? OfficialPageBridge)?.cancelAll()
+        photos.clear()
         defer { isClearingSessions = false }
         await SessionStore.shared.clearWebData()
         let library = self.library

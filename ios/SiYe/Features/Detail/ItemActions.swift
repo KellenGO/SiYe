@@ -4,18 +4,7 @@ import SiYeCore
 extension SearchItem {
     var originalPage: URL? { URLSafety.contentURL(url, platform: platform) }
 
-    var imageHosts: [String] {
-        switch platform {
-        case .xhs: ["xhscdn.com"]
-        case .douyin: DouyinWebParser.mediaHosts
-        case .zhihu: ["zhimg.com", "zhihu.com"]
-        case .bilibili: ["hdslb.com", "bilibili.com"]
-        }
-    }
-
-    var displayCover: URL? {
-        URLSafety.httpsURL(coverURL, allowedHosts: imageHosts)
-    }
+    var displayCover: URL? { platform.imageURL(coverURL) }
 }
 
 /// 结果、详情、阅读与资料库使用同一组操作，移除最后一份有备注的内容前需要确认。
@@ -23,6 +12,7 @@ struct SaveButtons: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.theme) private var theme
     let item: SearchItem
+    var laterOnly = false
     @State private var confirmUnstar = false
     @State private var confirmRemoveLater = false
 
@@ -31,27 +21,29 @@ struct SaveButtons: View {
         let favorite = entry?.saved == true
         let later = entry?.watchLater == true
         HStack(spacing: 0) {
-            Button {
-                if favorite { confirmUnstar = true }
-                else { model.toggleFavorite(item) }
-            } label: {
-                actionIcon(favorite ? "star.fill" : "star", active: favorite)
-            }
-            .accessibilityLabel(favorite ? "取消收藏" : "加入收藏")
-            .accessibilityValue(favorite ? "已收藏" : "未收藏")
-            .accessibilityIdentifier("favorite.\(item.id)")
-            .confirmationDialog("取消收藏？", isPresented: $confirmUnstar, titleVisibility: .visible) {
-                Button("取消收藏", role: .destructive) { model.removeFavorite(item) }
-                Button("保留", role: .cancel) {}
-            } message: {
-                Text(model.removalMessage(for: item))
+            if !laterOnly {
+                Button {
+                    if favorite { confirmUnstar = true }
+                    else { model.toggleFavorite(item) }
+                } label: {
+                    actionIcon(favorite ? "star.fill" : "star", active: favorite)
+                }
+                .accessibilityLabel(favorite ? "取消收藏" : "加入收藏")
+                .accessibilityValue(favorite ? "已收藏" : "未收藏")
+                .accessibilityIdentifier("favorite.\(item.id)")
+                .confirmationDialog("取消收藏？", isPresented: $confirmUnstar, titleVisibility: .visible) {
+                    Button("取消收藏", role: .destructive) { model.removeFavorite(item) }
+                    Button("保留", role: .cancel) {}
+                } message: {
+                    Text(model.removalMessage(for: item))
+                }
             }
 
             Button {
                 if later && !favorite && entry?.note.isEmpty == false {
                     confirmRemoveLater = true
                 } else {
-                    model.toggleWatchLater(item)
+                    model.toggleWatchLater(item, showMessage: !laterOnly)
                 }
             } label: {
                 actionIcon(later ? "clock.fill" : "clock", active: later)
@@ -60,7 +52,7 @@ struct SaveButtons: View {
             .accessibilityValue(later ? "已加入" : "未加入")
             .accessibilityIdentifier("later.\(item.id)")
             .confirmationDialog("移出稍后再看？", isPresented: $confirmRemoveLater, titleVisibility: .visible) {
-                Button("移出并删除备注", role: .destructive) { model.toggleWatchLater(item) }
+                Button("移出并删除备注", role: .destructive) { model.toggleWatchLater(item, showMessage: !laterOnly) }
                 Button("保留", role: .cancel) {}
             } message: {
                 Text("这条内容尚未收藏。移出后将同时删除备注。")

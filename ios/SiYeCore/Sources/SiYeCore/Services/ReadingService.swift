@@ -16,10 +16,17 @@ import Foundation
 public protocol WebReadingBridge: Sendable {
     /// 读取一条小红书/抖音内容的正文。失败时抛 ``PlatformError``。
     func readDetail(for item: SearchItem) async throws -> ReadingDetail
+    func readComments(for item: SearchItem) async throws -> CommentPage
     /// 读取平台搜索页结果。
     func search(platform: Platform, keyword: String, page: Int) async throws -> SearchPage
     /// 在官方页面探测登录态。
     func probeSession(platform: Platform) async -> SessionProbeResult
+}
+
+public extension WebReadingBridge {
+    func readComments(for item: SearchItem) async throws -> CommentPage {
+        throw PlatformError(.unsupported, "请在原文查看评论")
+    }
 }
 
 public enum SessionProbeResult: Sendable, Equatable {
@@ -107,6 +114,32 @@ public final class ReadingService: @unchecked Sendable {
     }
 
     // MARK: 读取
+
+    /// 按需拉取单页，游标和会话都不能跨内容或跨账号复用。
+    public func comments(for item: SearchItem, cursor: CommentCursor? = nil) async throws -> CommentPage {
+        try Task.checkCancellation()
+        let session = state.get().session
+        guard cursor == nil || (cursor?.itemID == item.id && cursor?.session == session) else {
+            throw PlatformError(.cancelled)
+        }
+        var page: CommentPage
+        switch item.platform {
+        case .bilibili:
+            let adapter = BilibiliAdapter(transport: transport, session: CookieSession(cookies: cookies))
+            page = try await adapter.comments(for: item, cursor: cursor)
+        case .zhihu:
+            let reader = cookies
+            let adapter = ZhihuAdapter(transport: transport, cookies: { await reader(.zhihu) }, clock: clock)
+            page = try await adapter.comments(for: item, cursor: cursor)
+        case .xhs, .douyin:
+            guard let webBridge, cursor == nil else { throw PlatformError(.unsupported) }
+            page = try await webBridge.readComments(for: item)
+        }
+        try Task.checkCancellation()
+        guard state.get().session == session else { throw PlatformError(.cancelled) }
+        page.next?.session = session
+        return page
+    }
 
     /// 读取一条内容的正文。
     public func detail(for item: SearchItem) async throws -> ReadingDetail {

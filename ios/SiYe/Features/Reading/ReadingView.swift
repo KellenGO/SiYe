@@ -11,11 +11,13 @@ struct ReadingView: View {
     let target: ReadingTarget
     @State private var detail: ReadingDetail?
     @State private var rows: [ReadingRow] = []
+    @State private var photos: [URL] = []
     @State private var failure: PlatformError?
     @State private var attempt = 0
     @State private var recorded = false
     @State private var showFontControls = false
     @State private var showOriginal = false
+    @State private var showComments = false
     @State private var showDetails = false
     @State private var focusedImage: ReadingImage?
 
@@ -23,10 +25,63 @@ struct ReadingView: View {
     private var fontSize: CGFloat { CGFloat(preferences.readerFontSize) * textScale }
 
     var body: some View {
+        Group { content }
+        .background(theme.surface.ignoresSafeArea())
+        .navigationTitle(item.contentType.supportsInAppReading ? "阅读" : item.contentType.displayName)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.visible, for: .navigationBar)
+        .toolbar(.hidden, for: .tabBar)
+        .toolbar {
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                if item.contentType.supportsInAppReading {
+                    Button { showFontControls.toggle() } label: {
+                        Image(systemName: "textformat.size")
+                    }
+                    .accessibilityLabel("调整字号")
+                    .accessibilityIdentifier("readerFont")
+                }
+                Button { showDetails = true } label: {
+                    Image(systemName: "ellipsis")
+                }
+                .accessibilityLabel("查看详情")
+                .accessibilityIdentifier("readerDetails")
+            }
+        }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if showFontControls, item.contentType.supportsInAppReading { fontBar }
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) { actions }
+        .sheet(isPresented: $showComments) { CommentsSheet(item: item) }
+        .sheet(isPresented: $showDetails) { ItemDetailSheet(item: item) }
+        .sheet(isPresented: $showOriginal) {
+            OfficialPageSheet(platform: item.platform, url: item.originalPage)
+        }
+        .fullScreenCover(item: $focusedImage) { photo in ReadingImageViewer(photo: photo) }
+        .task(id: attempt) { await load() }
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        if let player = item.inlinePlayerURL {
+            VideoPreview(item: item, player: player, showOriginal: { showOriginal = true },
+                         showComments: { showComments = true })
+        } else if item.contentType.supportsInAppReading {
+            article
+        } else {
+            MediaPreview(item: item, url: item.originalPage, showOriginal: { showOriginal = true })
+        }
+    }
+
+    private var article: some View {
         ScrollView {
+            if !photos.isEmpty {
+                NoteGallery(platform: item.platform, photos: photos, showOriginal: { showOriginal = true })
+                    .frame(maxWidth: 620)
+            }
             LazyVStack(alignment: .leading, spacing: 18) {
                 header
                 if let failure {
+                    if let url = item.displayCover { imageBlock(url.absoluteString, caption: nil) }
                     unavailable(failure)
                 } else if let detail {
                     if let notice = detail.notice, !notice.isEmpty, !detail.blocks.contains(.notice(notice)) {
@@ -46,35 +101,6 @@ struct ReadingView: View {
             .frame(maxWidth: 710)
             .frame(maxWidth: .infinity)
         }
-        .background(theme.surface.ignoresSafeArea())
-        .navigationTitle("阅读")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar(.visible, for: .navigationBar)
-        .toolbar(.hidden, for: .tabBar)
-        .toolbar {
-            ToolbarItemGroup(placement: .topBarTrailing) {
-                Button { showFontControls.toggle() } label: {
-                    Image(systemName: "textformat.size")
-                }
-                .accessibilityLabel("调整字号")
-                .accessibilityIdentifier("readerFont")
-                Button { showDetails = true } label: {
-                    Image(systemName: "ellipsis")
-                }
-                .accessibilityLabel("查看详情")
-                .accessibilityIdentifier("readerDetails")
-            }
-        }
-        .safeAreaInset(edge: .top, spacing: 0) {
-            if showFontControls { fontBar }
-        }
-        .safeAreaInset(edge: .bottom, spacing: 0) { actions }
-        .sheet(isPresented: $showDetails) { ItemDetailSheet(item: item) }
-        .sheet(isPresented: $showOriginal) {
-            OfficialPageSheet(platform: item.platform, url: item.originalPage)
-        }
-        .fullScreenCover(item: $focusedImage) { photo in ReadingImageViewer(photo: photo) }
-        .task(id: attempt) { await load() }
     }
 
     private var header: some View {
@@ -102,10 +128,11 @@ struct ReadingView: View {
                 .accessibilityIdentifier("readerTitle")
             if let author = item.author, !author.isEmpty {
                 HStack(spacing: 10) {
-                    if let url = URLSafety.httpsURL(detail?.authorAvatarURL, allowedHosts: item.imageHosts) {
-                        AsyncImage(url: url) { image in
-                            image.resizable().scaledToFill()
-                        } placeholder: { theme.brandSoft }
+                    if let url = item.platform.imageURL(detail?.authorAvatarURL) {
+                        ItemPhoto(url: url, platform: item.platform, size: .avatar) { phase in
+                            if let image = phase.image { image.resizable().scaledToFill() }
+                            else { theme.brandSoft }
+                        }
                         .frame(width: 36, height: 36)
                         .clipShape(Circle())
                         .accessibilityHidden(true)
@@ -127,12 +154,25 @@ struct ReadingView: View {
             SaveButtons(item: item)
             ItemShareButton(item: item)
             Spacer(minLength: 2)
-            Button { showOriginal = true } label: {
-                Label(item.contentType == .video ? "打开视频" : "查看原文",
-                      systemImage: item.contentType == .video ? "play.fill" : "safari")
-                    .font(.subheadline.weight(.semibold))
-                    .frame(minHeight: 44)
+            Button { showComments = true } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: "bubble.left")
+                    if let count = item.metrics[MetricKey.commentCount.rawValue], count > 0 {
+                        Text(MetricFormatter.compact(count)).monospacedDigit()
+                    } else {
+                        Text("评论")
+                    }
+                }
+                .font(.subheadline.weight(.semibold))
+                .lineLimit(1)
+                .frame(minWidth: 44, minHeight: 44)
             }
+            .accessibilityLabel("查看评论")
+            .accessibilityIdentifier("readerComments")
+            Button { showOriginal = true } label: {
+                Image(systemName: "safari").frame(width: 44, height: 44)
+            }
+            .accessibilityLabel("在四野内打开原文")
             .disabled(item.originalPage == nil)
             .accessibilityIdentifier("readerOriginal")
         }
@@ -214,8 +254,8 @@ struct ReadingView: View {
 
     private func imageBlock(_ raw: String, caption: String?) -> some View {
         VStack(spacing: 8) {
-            if let url = URLSafety.httpsURL(raw, allowedHosts: item.imageHosts) {
-                AsyncImage(url: url) { phase in
+            if let url = URLSafety.httpsURL(raw, allowedHosts: item.platform.imageHosts) {
+                ItemPhoto(url: url, platform: item.platform, size: .article) { phase in
                     switch phase {
                     case .success(let image):
                         Button { focusedImage = ReadingImage(image: image, caption: caption) } label: {
@@ -225,6 +265,7 @@ struct ReadingView: View {
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel(caption ?? "查看大图")
+                        .accessibilityIdentifier("readingImage")
                     case .failure: imageFailure
                     default:
                         ProgressView().frame(maxWidth: .infinity, minHeight: 120)
@@ -274,13 +315,24 @@ struct ReadingView: View {
             recorded = true
             model.recordVisit(target.item)
         }
-        guard detail == nil else { return }
+        guard detail == nil, target.item.contentType.supportsInAppReading else { return }
         failure = nil
         do {
             let loaded = try await model.loadReading(target.item)
             try Task.checkCancellation()
             guard !loaded.blocks.isEmpty else { throw PlatformError(.parse, "没有读到正文，可在平台查看原文。") }
-            rows = ReadingRow.makeRows(loaded.blocks)
+            var blocks = loaded.blocks
+            if loaded.item.contentType == .note {
+                photos = loaded.imageURLs.compactMap { item.platform.imageURL($0) }
+                if photos.isEmpty, let cover = loaded.item.displayCover { photos = [cover] }
+                let displayed = Set(photos)
+                blocks.removeAll { block in
+                    guard case .image(let raw, nil) = block,
+                          let url = item.platform.imageURL(raw) else { return false }
+                    return displayed.contains(url)
+                }
+            }
+            rows = ReadingRow.makeRows(blocks)
             detail = loaded
         } catch {
             guard !Task.isCancelled else { return }
@@ -314,36 +366,12 @@ private struct ReadingImage: Identifiable {
 private struct ReadingImageViewer: View {
     @Environment(\.dismiss) private var dismiss
     let photo: ReadingImage
-    @State private var scale: CGFloat = 1
-    @GestureState private var magnification: CGFloat = 1
 
     var body: some View {
-        let zoom = min(5, max(1, scale * magnification))
-        GeometryReader { geometry in
-            ScrollView([.horizontal, .vertical]) {
-                photo.image.resizable().scaledToFit()
-                    .frame(width: geometry.size.width * zoom, height: geometry.size.height * zoom)
-                    .onTapGesture(count: 2) { scale = scale > 1 ? 1 : 2.5 }
-                    .accessibilityLabel(photo.caption ?? "正文图片")
+        ZoomableReadingImage(image: photo.image, label: photo.caption ?? "正文图片")
+            .background(Color.black, ignoresSafeAreaEdges: .all)
+            .overlay(alignment: .topTrailing) {
+                CloseReadingImage { dismiss() }
             }
-            .defaultScrollAnchor(.center)
-            .scrollIndicators(.hidden)
-            .simultaneousGesture(
-                MagnifyGesture()
-                    .updating($magnification) { value, state, _ in state = value.magnification }
-                    .onEnded { value in scale = min(5, max(1, scale * value.magnification)) }
-            )
-        }
-        .background(Color.black, ignoresSafeAreaEdges: .all)
-        .overlay(alignment: .topTrailing) {
-            Button { dismiss() } label: {
-                Image(systemName: "xmark.circle.fill")
-                    .font(.title)
-                    .foregroundStyle(.white, .black.opacity(0.6))
-                    .frame(width: 48, height: 48)
-            }
-            .accessibilityLabel("关闭大图")
-            .padding(.horizontal)
-        }
     }
 }

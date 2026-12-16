@@ -272,22 +272,23 @@ extension SearchCoordinatorTests {
     }
 
     func testNewSearchRejectsLateResponsesAndDuplicatePlatforms() async {
-        let started = Locked(false)
-        let cancelled = Locked(false)
+        let started = expectation(description: "旧请求已经启动")
+        let cancelled = expectation(description: "旧请求已响应取消")
         let bridge = TestSearchBridge { platform, keyword in
             if keyword == "旧" {
-                started.swap(true)
+                started.fulfill()
                 do { try await Task.sleep(for: .seconds(10)) }
-                catch { cancelled.swap(true) }
+                catch is CancellationError { cancelled.fulfill() }
             }
             return [makeItem(platform, id: keyword, title: keyword)]
         }
         let coordinator = SearchCoordinator(transport: FakeTransport(), cookies: { _ in "" }, webBridge: bridge)
         coordinator.search(keyword: "旧", platforms: [.xhs])
-        for _ in 0..<200 where !started.get() { try? await Task.sleep(for: .milliseconds(10)) }
+        await fulfillment(of: [started], timeout: 3)
         coordinator.search(keyword: "新", platforms: [.xhs, .xhs, .douyin])
+        // 新搜索有可能先结束。旧请求真正响应取消后，再核对当前结果。
+        await fulfillment(of: [cancelled], timeout: 3)
         let done = await waitForTerminal(coordinator)
-        XCTAssertTrue(cancelled.get())
         XCTAssertEqual(done.results.map(\.title), ["新", "新"])
         XCTAssertEqual(done.platforms, [.xhs, .douyin])
         XCTAssertFalse(done.isRunning)

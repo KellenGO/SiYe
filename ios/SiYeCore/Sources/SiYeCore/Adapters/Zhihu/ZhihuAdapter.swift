@@ -139,6 +139,21 @@ public final class ZhihuAdapter: @unchecked Sendable {
 
     // MARK: 公开解析
 
+    /// 只使用搜索响应内公开的图片，不为每张卡片单独请求详情。
+    private static func searchCover(_ row: [String: Any]) -> String? {
+        for key in ["thumbnail", "thumbnail_url", "title_image", "image_url", "cover_url", "cover"] {
+            let raw = JSONValue.object(row[key]).flatMap { JSONValue.firstString($0, "url", "src") }
+                ?? JSONValue.string(row[key])
+            if let url = Platform.zhihu.imageURL(raw) { return url.absoluteString }
+        }
+        guard !ReadingService.isExplicitlyDenied(row), !ReadingService.isLimited(row),
+              let html = row["content"] as? String else { return nil }
+        let beginning = String(html.prefix(8192))
+        guard beginning.range(of: "<img", options: .caseInsensitive) != nil else { return nil }
+        let parsed = ReadingHTMLParser.parse(beginning)
+        return parsed.limited ? nil : parsed.images.first
+    }
+
     /// 解析 `data[]`：跳过问题/话题/用户卡片，只保留回答、文章、视频。
     public static func parseSearchItems(_ data: [Any]) throws -> [SearchItem] {
         var items: [SearchItem] = []
@@ -176,8 +191,7 @@ public final class ZhihuAdapter: @unchecked Sendable {
                 snippet = TextClean.snippet(JSONValue.firstString(question, "excerpt", "description"))
             }
 
-            let coverRaw = JSONValue.firstString(objectValue, "thumbnail", "thumbnail_url", "title_image", "image_url", "cover_url")
-            let cover = URLSafety.httpsURL(coverRaw, allowedHosts: ["zhimg.com", "zhihu.com"])?.absoluteString
+            let cover = searchCover(objectValue)
 
             var metrics: [String: Int] = [:]
             if let likes = JSONValue.int(objectValue["voteup_count"]), likes >= 0 {

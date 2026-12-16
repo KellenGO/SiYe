@@ -51,6 +51,11 @@ final class SiYeUISmokeTests: XCTestCase {
         select("搜索", in: app)
         XCTAssertTrue(app.textFields["searchField"].waitForExistence(timeout: 8))
         capture("09-home-dark")
+        XCTAssertTrue(app.buttons["source.bilibili"].isSelected)
+        XCTAssertFalse(app.buttons["source.xhs"].isSelected)
+        tap(app.buttons["hotword.0"])
+        XCTAssertTrue(app.buttons["open.\(article)"].waitForExistence(timeout: 15))
+        capture("28-grid-dark")
     }
 
     private let article = "zhihu:article:12345"
@@ -65,19 +70,36 @@ final class SiYeUISmokeTests: XCTestCase {
         accept(app)
         tap(app.buttons["hotword.0"])
         XCTAssertTrue(app.buttons["toggleLayout"].waitForExistence(timeout: 15))
-        capture("10-results")
-        tap(app.buttons["toggleLayout"])
         capture("11-grid")
+        XCTAssertFalse(app.buttons["favorite.\(article)"].exists)
+        let quick = app.buttons["later.\(article)"]
+        tap(quick)
+        XCTAssertEqual(quick.label, "移出稍后再看")
+        XCTAssertTrue(app.buttons["toggleLayout"].exists)
+        tap(quick)
+        XCTAssertEqual(quick.label, "加入稍后再看")
+        tap(app.buttons["toggleLayout"])
+        capture("10-results")
         tap(app.buttons["toggleLayout"])
         tap(app.buttons["source.zhihu"])
         tap(app.buttons["open.\(article)"])
         XCTAssertTrue(app.staticTexts["从地图上的一个点开始"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.buttons["readingImage"].firstMatch.waitForExistence(timeout: 12))
         capture("12-reading")
+        tap(app.buttons["readingImage"].firstMatch)
+        XCTAssertTrue(app.buttons["关闭大图"].waitForExistence(timeout: 12))
+        capture("23-photo")
+        tap(app.buttons["关闭大图"])
         tap(app.buttons["readerFont"])
         let done = app.buttons["完成"]
         XCTAssertTrue(done.waitForExistence(timeout: 8))
         capture("19-font")
         done.tap()
+        tap(app.buttons["readerComments"])
+        XCTAssertTrue(app.staticTexts["我到桥边是六点半，雾还没散。"].waitForExistence(timeout: 12))
+        capture("21-comments")
+        tap(app.buttons["closeComments"])
+        XCTAssertTrue(app.staticTexts["从地图上的一个点开始"].waitForExistence(timeout: 8))
         tap(app.buttons["favorite.\(article)"])
         tap(app.buttons["later.\(article)"])
         tap(app.buttons["readerDetails"])
@@ -107,6 +129,31 @@ final class SiYeUISmokeTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["还没有浏览记录"].waitForExistence(timeout: 12))
         select("收藏", in: app)
         XCTAssertTrue(app.buttons["open.\(article)"].waitForExistence(timeout: 10))
+    }
+
+    func testWatchLaterFromCardDefersTheVisitUntilReading() {
+        let app = launch()
+        accept(app)
+        tap(app.buttons["hotword.0"])
+        let clock = app.buttons["later.\(article)"]
+        let card = app.buttons["open.\(article)"]
+        tap(clock)
+        XCTAssertEqual(clock.label, "移出稍后再看")
+        XCTAssertTrue(app.buttons["toggleLayout"].exists)
+        capture("26-quick-save")
+        select("历史", in: app)
+        XCTAssertTrue(app.staticTexts["还没有浏览记录"].waitForExistence(timeout: 10))
+        select("收藏", in: app)
+        tap(app.buttons["folder.later"])
+        XCTAssertTrue(card.waitForExistence(timeout: 12))
+        XCTAssertEqual(clock.label, "移出稍后再看")
+        capture("27-later")
+        tap(card)
+        XCTAssertTrue(app.staticTexts["从地图上的一个点开始"].waitForExistence(timeout: 15))
+        XCTAssertEqual(app.buttons["favorite.\(article)"].label, "加入收藏")
+        tap(app.navigationBars.buttons.element(boundBy: 0))
+        select("历史", in: app)
+        XCTAssertTrue(card.waitForExistence(timeout: 12))
     }
 
     func testLoginFailureKeepsOtherResultsAndFilters() {
@@ -144,14 +191,48 @@ final class SiYeUISmokeTests: XCTestCase {
         tap(app.buttons["hotword.0"])
         let video = "bilibili:BV1111111111"
         tap(app.buttons["open.\(video)"])
-        let official = app.buttons["openOfficialPage"]
-        XCTAssertTrue(official.waitForExistence(timeout: 12))
-        XCTAssertTrue(official.isEnabled)
+        let player = app.webViews["inlinePlayer.ready"]
+        XCTAssertTrue(player.waitForExistence(timeout: 45), "离线播放器尚未载入")
+        XCTAssertTrue(app.buttons["readerOriginal"].isEnabled)
+        XCTAssertFalse(app.buttons["readerFont"].exists)
         capture("18-video")
-        tap(app.buttons["closeDetail"])
+        tap(app.buttons["readerComments"])
+        XCTAssertTrue(app.staticTexts["脚步声和风声都录进去了，好喜欢。"].waitForExistence(timeout: 12))
+        capture("22-video-comments")
+        tap(app.buttons["closeComments"])
+        XCTAssertTrue(player.waitForExistence(timeout: 8))
+        // 点系统视频控件，用真实画面复查从评论返回后能否继续播放。
+        player.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        let playing = app.webViews["inlinePlayer.playing"]
+        XCTAssertTrue(playing.waitForExistence(timeout: 35), "点播放后没有收到实际显示的视频帧")
+        capture("25-playback")
+        tap(app.buttons["favorite.\(video)"])
+        tap(app.navigationBars.buttons.element(boundBy: 0))
         select("历史", in: app)
         XCTAssertTrue(app.staticTexts["还没有浏览记录"].waitForExistence(timeout: 12))
         XCTAssertFalse(app.buttons["open.\(video)"].exists)
+    }
+
+    func testNoteGalleryPreservesActivePhotoAndLoadsVisibleComments() {
+        let app = launch()
+        accept(app)
+        tap(app.buttons["source.xhs"])
+        tap(app.buttons["source.bilibili"])
+        tap(app.buttons["source.zhihu"])
+        tap(app.buttons["hotword.2"])
+        tap(app.buttons["open.xhs:111111111111111111111111"])
+        let first = app.buttons["galleryImage.0"]
+        XCTAssertTrue(first.waitForExistence(timeout: 15))
+        capture("24-gallery")
+        first.swipeLeft()
+        let second = app.staticTexts["galleryIndex.1"].firstMatch
+        XCTAssertTrue(second.waitForExistence(timeout: 12))
+        tap(app.buttons["galleryImage.1"])
+        tap(app.buttons["关闭大图"])
+        XCTAssertTrue(second.waitForExistence(timeout: 8))
+        tap(app.buttons["readerComments"])
+        XCTAssertTrue(app.staticTexts["第二张的光真好。"].waitForExistence(timeout: 12))
+        XCTAssertTrue(app.staticTexts["仅显示网页已加载的评论"].exists)
     }
 
     func testCreateEmptyFolder() {

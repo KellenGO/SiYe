@@ -25,9 +25,11 @@ public enum XHSWebScripts {
       const unwrap = v => v && typeof v === 'object' && Object.prototype.hasOwnProperty.call(v, 'value') ? v.value : v;
       const visible = e => !!e && e.getBoundingClientRect().width > 0 && e.getBoundingClientRect().height > 0;
       const feeds = unwrap(window.__INITIAL_STATE__?.search?.feeds);
-      const searchIds = new Set(Array.isArray(feeds)
-        ? feeds.map(f => f && (f.id || f.noteId || f.note_id)).filter(Boolean)
-        : []);
+      const feedByID = new Map();
+      for (const feed of Array.isArray(feeds) ? feeds : []) {
+        const id = feed && (feed.id || feed.noteId || feed.note_id);
+        if (id) feedByID.set(String(id).toLowerCase(), unwrap(feed.noteCard || feed.note_card) || {});
+      }
       const cards = location.pathname === '/search_result'
         ? [...document.querySelectorAll('section.note-item, .note-item')].filter(visible) : [];
       const items = [];
@@ -40,14 +42,20 @@ public enum XHSWebScripts {
         const match = url.pathname.match(/\/(?:explore|search_result)\/([a-f0-9]{24})\/?$/i);
         if (!match) continue;
         const id = match[1].toLowerCase();
-        if (searchIds.size > 0 && !searchIds.has(id)) continue;
+        if (feedByID.size > 0 && !feedByID.has(id)) continue;
+        const note = feedByID.get(id) || {};
         const title = (card.querySelector('.title')?.innerText || card.querySelector('.title')?.textContent || '').trim();
         if (!title) continue;
         const author = (card.querySelector('.author .name, .author-wrapper .name, .name')?.innerText || '').trim();
         const metric = (card.querySelector('.like-wrapper .count, .count')?.innerText || '').trim();
-        const image = card.querySelector('img');
-        const thumbnail = image ? (image.currentSrc || image.src || '') : '';
-        items.push({ id, url: url.origin + url.pathname + url.search, title, author, metric, thumbnail });
+        const image = card.querySelector('a.cover img, .cover img') || card.querySelector('img:not(.avatar)');
+        const cover = unwrap(note.cover) || {};
+        const thumbnail = [image?.getAttribute?.('data-src'), image?.getAttribute?.('data-original'),
+          image?.currentSrc, image?.src, cover.urlDefault, cover.url_default, cover.url, cover.urlPre]
+          .find(raw => typeof raw === 'string' && /^(?:https?:)?\/\/(?:[\w.-]+\.)?xhscdn\.com\//i.test(raw)) || '';
+        const kind = note.type === 'video' || card.querySelector('.play-icon, .video-icon, [class*=video-play], video')
+          ? 'video' : 'note';
+        items.push({ id, url: url.origin + url.pathname + url.search, title, author, metric, thumbnail, kind });
       }
       const text = document.body?.innerText || '';
       const hasMore = unwrap(window.__INITIAL_STATE__?.search?.hasMore);
@@ -264,7 +272,8 @@ public enum DouyinWebScripts {
       const seen = new Set();
       if (!location.pathname.startsWith('/search/')) return JSON.stringify({ items, challenge, loginVisible });
       const anchors = document.querySelectorAll(
-        '.search-result-card > a[href*="/video/"], [data-e2e=search-result] a[href*="/video/"], [data-e2e=search-video] a[href*="/video/"]'
+        '.search-result-card a[href*="/video/"], [data-e2e=search-result] a[href*="/video/"], [data-e2e=search-video] a[href*="/video/"], ' +
+        '.search-result-card a[href*="/note/"], [data-e2e=search-result] a[href*="/note/"], [data-e2e=search-video] a[href*="/note/"]'
       );
       anchors.forEach(a => {
         if (!visible(a)) return;
@@ -272,7 +281,7 @@ public enum DouyinWebScripts {
         if (!card) return;
         let url;
         try { url = new URL(a.href, location.href); } catch (_) { return; }
-        if (url.hostname !== 'www.douyin.com' || !/^\/video\/\d{8,30}\/?$/.test(url.pathname)) return;
+        if (url.protocol !== 'https:' || url.hostname !== 'www.douyin.com' || !/^\/(?:video|note)\/\d{8,24}\/?$/.test(url.pathname)) return;
         const id = url.pathname.split('/').filter(Boolean).pop();
         if (!id || seen.has(id)) return;
         const title = (a.querySelector(':scope > div > div:nth-child(2) > div > div:first-child')?.textContent
@@ -283,10 +292,16 @@ public enum DouyinWebScripts {
           || card.querySelector('[data-e2e=video-author]')?.textContent || '').trim();
         const metric = (a.querySelector(':scope > div > div:first-child > div:first-child > div:nth-child(2) > div:nth-child(2) > div:nth-child(3) > span:nth-child(2)')?.textContent
           || card.querySelector('[data-e2e=video-like]')?.textContent || '').trim();
-        const image = card.querySelector('img');
-        const thumbnail = image ? (image.currentSrc || image.src || '') : '';
+        const image = a.querySelector('img:not([class*=avatar])') || card.querySelector('img:not([class*=avatar])');
+        const poster = card.querySelector('video')?.poster;
+        const css = card.querySelector('[style*="background-image"]')?.style?.backgroundImage || '';
+        const background = css.match(/^url\(["']?(.*?)["']?\)$/)?.[1];
+        const thumbnail = [poster, image?.getAttribute?.('data-src'), image?.getAttribute?.('data-original'),
+          image?.currentSrc, image?.src, background]
+          .find(raw => typeof raw === 'string' && /^(?:https?:)?\/\/(?:[\w.-]+\.)?(?:douyinpic|douyinvod|douyinstatic|byteimg|douyin)\.com\//i.test(raw)) || '';
+        const kind = url.pathname.startsWith('/note/') ? 'note' : 'video';
         seen.add(id);
-        items.push({ id, title, author, metric, thumbnail, url: url.origin + url.pathname });
+        items.push({ id, title, author, metric, thumbnail, kind, url: url.origin + url.pathname });
       });
       return JSON.stringify({
         items, challenge, loginVisible, url: location.href,
@@ -301,7 +316,7 @@ public enum DouyinWebScripts {
     /// 推荐流里的其它视频一律不算 —— 否则会读到别人的标题和统计。
     public static let extractVideoDetail = #"""
     (() => {
-      const match = location.pathname.match(/^\/video\/(\d{8,30})\/?$/);
+      const match = location.pathname.match(/^\/(?:video|note)\/(\d{8,24})\/?$/);
       if (location.protocol !== 'https:' || !['www.douyin.com', 'douyin.com'].includes(location.hostname) || !match) {
         return JSON.stringify({ id: null, complete: false, notice: '当前页面不是抖音视频详情页' });
       }
@@ -371,6 +386,56 @@ public enum DouyinWebScripts {
     (() => {
       const body = document.body?.innerText || '';
       return JSON.stringify({ challenge: /完成验证|拖动滑块|访问过于频繁/.test(body) });
+    })()
+    """#
+}
+
+public enum WebCommentScript {
+    /// 仅读取当前作品已呈现的评论。未出现列表和明确空态时不推断评论数。
+    public static let visible = #"""
+    (() => {
+      const visible = e => !!e && e.getBoundingClientRect().width > 0 && e.getBoundingClientRect().height > 0
+        && getComputedStyle(e).visibility !== 'hidden' && getComputedStyle(e).opacity !== '0';
+      const xhs = /(^|\.)xiaohongshu\.com$/.test(location.hostname);
+      const match = xhs
+        ? location.pathname.match(/^\/(?:explore|search_result|discovery\/item)\/([a-f0-9]{24})\/?$/i)
+        : location.pathname.match(/^\/(?:video|note)\/(\d{8,24})\/?$/);
+      if (!match) return JSON.stringify({url:location.href});
+      const containers = xhs ? '.comments-container,.comments-el,.comments-list,[data-testid=comments]'
+                             : '[data-e2e=comment-list],[data-e2e=comment-container],[data-e2e=comment-area]';
+      const root = [...document.querySelectorAll(containers)].find(visible);
+      const challenge = [...document.querySelectorAll('[id*=captcha],[class*=captcha],[class*=verify-wrap]')].some(visible);
+      const loginVisible = [...document.querySelectorAll('input[placeholder*=手机号],input[type=password]')].some(visible)
+        || /登录后.*(?:查看|展开)评论/.test(root?.innerText || '');
+      const rows = [];
+      if (root) {
+        const selector = xhs ? '.comment-item' : '[data-e2e=comment-item]';
+        const text = (el, path) => (el.querySelector(path)?.innerText || '').trim();
+        const candidates = [...root.querySelectorAll(selector)].filter(visible).slice(0,90);
+        const extract = (el, index) => {
+          const message = text(el, xhs ? '.content .note-text,.content span,.content' :
+            '[data-e2e=comment-content],[data-e2e=comment-text],.comment-content');
+          const author = text(el, xhs ? '.author .name,.author a,.name' :
+            '[data-e2e=comment-author],[data-e2e=comment-user-name],a[href*="/user/"]');
+          if (!message) return null;
+          const id = el.getAttribute('data-comment-id') || el.id || 'visible-'+index;
+          return {id, text:message.slice(0,8000), author:author.slice(0,100), replies:[]};
+        };
+        const entries = new Map();
+        candidates.forEach((el,i) => {
+          const comment = extract(el,i);
+          if (!comment) return;
+          const parent = el.parentElement?.closest(selector);
+          const replies = el.closest('.replies,.sub-comments,[data-e2e=comment-reply-list]');
+          const first = parent || (replies && replies.closest('.parent-comment')?.querySelector(selector));
+          const owner = first && entries.get(first);
+          if (owner && owner.replies.length < 3) owner.replies.push(comment);
+          else if (!first && !replies && rows.length < 30) rows.push(comment);
+          entries.set(el,comment);
+        });
+      }
+      const empty = !!root && rows.length === 0 && /暂无评论|还没有评论/.test(root.innerText);
+      return JSON.stringify({id:match[1],url:location.href,items:rows,empty,challenge,loginVisible});
     })()
     """#
 }

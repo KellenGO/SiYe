@@ -7,6 +7,7 @@ struct SearchResultsPage: View {
     @Environment(\.theme) private var theme
     @Environment(\.openAccounts) private var openAccounts
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.horizontalSizeClass) private var widthClass
     let onBackToHome: () -> Void
     let onOpenReading: (SearchItem) -> Void
 
@@ -16,7 +17,6 @@ struct SearchResultsPage: View {
     @State private var exclusionText = ""
     @State private var contentFilter: ResultFilter.Format = .all
     @State private var showFilters = false
-    @State private var detailItem: SearchItem?
     @State private var activePlatformFilter: Platform?
     @State private var expandedGroups = Set<String>()
 
@@ -78,12 +78,6 @@ struct SearchResultsPage: View {
             clearFilters()
             showFilters = false
             expandedGroups.removeAll()
-        }
-        .sheet(item: $detailItem) { item in
-            ItemDetailSheet(item: item, onOpenReading: {
-                detailItem = nil
-                onOpenReading(item)
-            })
         }
     }
 
@@ -347,12 +341,12 @@ struct SearchResultsPage: View {
     }
 
     private func resultList(_ groups: [ResultGroup]) -> some View {
-        let columns = [GridItem(grid ? .adaptive(minimum: 155) : .flexible(), spacing: 10, alignment: .top)]
+        let columns = [GridItem(grid ? .adaptive(minimum: widthClass == .regular ? 198 : 138) : .flexible(), spacing: 10, alignment: .top)]
         return LazyVGrid(columns: columns, alignment: .leading, spacing: 12) {
             ForEach(groups) { group in
                 let item = group.representative
                 VStack(spacing: 4) {
-                    ItemCard(item: item, grid: grid, onOpen: { open(item) }, onDetail: { detailItem = item })
+                    ItemCard(item: item, grid: grid, onOpen: { onOpenReading(item) })
                     if group.isCrossPlatform { alternateSources(group) }
                 }
             }
@@ -379,7 +373,7 @@ struct SearchResultsPage: View {
             if expanded {
                 ForEach(group.sources) { source in
                     Divider()
-                    Button { open(source) } label: {
+                    Button { onOpenReading(source) } label: {
                         HStack(spacing: 8) {
                             PlatformGlyph(platform: source.platform, size: 20)
                             Text(source.title).font(.subheadline).lineLimit(2)
@@ -409,10 +403,5 @@ struct SearchResultsPage: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.top, 6)
-    }
-
-    private func open(_ item: SearchItem) {
-        if item.supportsInAppReading { onOpenReading(item) }
-        else { detailItem = item }
     }
 }

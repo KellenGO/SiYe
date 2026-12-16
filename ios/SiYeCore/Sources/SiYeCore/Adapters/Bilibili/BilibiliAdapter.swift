@@ -184,8 +184,9 @@ public final class BilibiliAdapter: @unchecked Sendable {
             }
         }
 
-        let coverRaw = JSONValue.string(view["pic"]) ?? JSONValue.string(view["cover"])
-        let cover = URLSafety.httpsURL(coverRaw, allowedHosts: ["hdslb.com", "bilibili.com"])?.absoluteString
+        let cover = ["pic", "cover", "thumbnail"].lazy.compactMap {
+            Platform.bilibili.imageURL(JSONValue.string(view[$0]))?.absoluteString
+        }.first
 
         var metrics: [String: Int] = [:]
         if let stat = JSONValue.object(view["stat"]) {
@@ -294,6 +295,48 @@ public final class BilibiliAdapter: @unchecked Sendable {
 
     // MARK: 请求
 
+    func comments(for item: SearchItem, cursor: CommentCursor?) async throws -> CommentPage {
+        guard let id = BilibiliVideoID(item.contentID), let value = id.queryItem.value else {
+            throw PlatformError(.unsupported, "请在原文查看评论")
+        }
+        let referer = "\(Self.webBase)/video/\(item.contentID)"
+        let oid: String
+        if let prior = cursor?.videoID {
+            oid = prior
+        } else if id.queryItem.name == "aid" {
+            oid = value
+        } else {
+            guard let url = URL(string: Self.apiBase + "/x/web-interface/view?bvid=" + value) else {
+                throw PlatformError(.parse)
+            }
+            let info = try await requestJSON(url: url, referer: referer)
+            guard let view = JSONValue.object(info["data"]), JSONValue.string(view["bvid"]) == value,
+                  let aid = JSONValue.int(view["aid"]), aid > 0 else {
+                throw PlatformError(.parse, "无法确认这条视频的评论")
+            }
+            oid = String(aid)
+        }
+        try Task.checkCancellation()
+        let offset = cursor?.offset ?? "0"
+        let path = "/x/v2/reply/main?type=1&oid=\(oid)&mode=3&next=\(offset)&ps=20"
+        guard let url = URL(string: Self.apiBase + path) else { throw PlatformError(.parse) }
+        let root = try await requestJSON(url: url, referer: referer)
+        guard let data = JSONValue.object(root["data"]) else {
+            throw PlatformError(.parse, "B站未返回评论列表")
+        }
+        let paging = JSONValue.object(data["cursor"])
+        let isEnd = JSONValue.bool(paging?["is_end"])
+        let rows = JSONValue.array(data["replies"])
+        guard rows != nil || (isEnd == true && data["replies"] is NSNull) else {
+            throw PlatformError(.unsupported, "请在原文查看评论")
+        }
+        var next: CommentCursor?
+        if isEnd == false, let page = JSONValue.int(paging?["next"]), page > 0, String(page) != offset {
+            next = CommentCursor(itemID: item.id, offset: String(page), videoID: oid)
+        }
+        return try CommentPage(rows: rows ?? [], next: next, videoID: oid)
+    }
+
     private static func browserHeaders(referer: String?, cookie: String? = nil) -> [String: String] {
         var headers: [String: String] = [
             "User-Agent": userAgent,
@@ -349,7 +392,7 @@ public final class BilibiliAdapter: @unchecked Sendable {
         case -509, -799:
             return PlatformError(.rateLimited, "B站暂时限制了访问频率")
         default:
-            return PlatformError(.parse, "B站搜索失败，请稍后重试")
+            return PlatformError(.parse, isSearch ? "B站搜索失败，请稍后重试" : "B站暂时无法加载内容")
         }
     }
 

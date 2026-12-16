@@ -137,6 +137,7 @@ public struct LibraryBackup: Codable, Sendable {
 
 public enum LibraryError: Error, Sendable, Equatable {
     case favoriteLimitReached(Int)
+    case entryLimitReached(Int)
     case noteTooLong(Int)
     case folderNameInvalid
     case folderNameReserved
@@ -151,6 +152,7 @@ public enum LibraryError: Error, Sendable, Equatable {
     public var userMessage: String {
         switch self {
         case .favoriteLimitReached(let limit): "收藏已达 \(limit) 条上限，请先清理不需要的内容"
+        case .entryLimitReached(let limit): "收藏与稍后再看合计已达 \(limit) 条上限，请先移除部分条目"
         case .noteTooLong(let limit): "备注最多 \(limit) 字"
         case .folderNameInvalid: "收藏夹名称需要 1 至 24 个字"
         case .folderNameTaken: "已有同名收藏夹"
@@ -232,6 +234,7 @@ public final class MemoryLibraryStorage: LibraryStorage, @unchecked Sendable {
 
 public final class LibraryStore: @unchecked Sendable {
     public static let maxEntries = 500
+    public static let maxCombinedEntries = maxEntries * 2
     public static let maxHistory = 1000
     public static let maxNoteLength = 1000
     public static let maxFolders = 40
@@ -383,8 +386,10 @@ public final class LibraryStore: @unchecked Sendable {
         let index = snapshot.entries.firstIndex { $0.id == item.id }
         let alreadySaved = index.map { snapshot.entries[$0].saved } ?? false
         if !alreadySaved {
-            guard snapshot.entries.lazy.filter(\.saved).count < Self.maxEntries,
-                  index != nil || snapshot.entries.count < Self.maxEntries * 2 else {
+            guard index != nil || snapshot.entries.count < Self.maxCombinedEntries else {
+                throw LibraryError.entryLimitReached(Self.maxCombinedEntries)
+            }
+            guard snapshot.entries.lazy.filter(\.saved).count < Self.maxEntries else {
                 throw LibraryError.favoriteLimitReached(Self.maxEntries)
             }
         }
@@ -414,8 +419,8 @@ public final class LibraryStore: @unchecked Sendable {
                 snapshot.entries[index] = entry
                 return true
             }
-            guard snapshot.entries.count < Self.maxEntries * 2 else {
-                throw LibraryError.favoriteLimitReached(Self.maxEntries)
+            guard snapshot.entries.count < Self.maxCombinedEntries else {
+                throw LibraryError.entryLimitReached(Self.maxCombinedEntries)
             }
             snapshot.entries.append(LibraryEntry(item: item, savedAt: clock(), saved: false, watchLater: true))
             return true
@@ -439,8 +444,8 @@ public final class LibraryStore: @unchecked Sendable {
                 snapshot.entries[index] = entry
                 return entry.watchLater
             }
-            guard snapshot.entries.count < Self.maxEntries * 2 else {
-                throw LibraryError.favoriteLimitReached(Self.maxEntries)
+            guard snapshot.entries.count < Self.maxCombinedEntries else {
+                throw LibraryError.entryLimitReached(Self.maxCombinedEntries)
             }
             snapshot.entries.append(LibraryEntry(item: item, savedAt: clock(), saved: false, watchLater: true))
             return true

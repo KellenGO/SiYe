@@ -191,6 +191,21 @@ final class OfficialPageBridge: WebReadingBridge {
         throw PlatformError(.unsupported, "未能读取正文，可打开官方页面查看")
     }
 
+    func readComments(for item: SearchItem) async throws -> CommentPage {
+        guard item.platform == .xhs || item.platform == .douyin,
+              let url = URLSafety.contentURL(item.url, platform: item.platform) else { throw PlatformError(.unsupported) }
+        let page = makePage(for: item.platform)
+        defer { release(page) }
+        try await page.load(url)
+        for attempt in 0..<5 {
+            try await Task.sleep(for: .milliseconds(attempt == 0 ? 250 : 650))
+            let raw = try await page.evaluate(WebCommentScript.visible)
+            guard let envelope = WebScriptEnvelope.decode(scriptResult: raw), let current = page.currentURL else { continue }
+            if let result = try OfficialPageResponse.comments(envelope, at: current, item: item) { return result }
+        }
+        throw PlatformError(.unsupported, "网页暂未显示评论，可在原文展开查看")
+    }
+
     func probeSession(platform: Platform) async -> SessionProbeResult {
         guard let url = platform.homeURL else { return .unknown }
         let webPage = makePage(for: platform)
@@ -231,9 +246,32 @@ struct OfficialWebView: UIViewRepresentable {
         configuration.allowsInlineMediaPlayback = true
         configuration.mediaTypesRequiringUserActionForPlayback = .all
         configuration.defaultWebpagePreferences.preferredContentMode = forLogin ? .desktop : .recommended
+        let isPlayer = url.host == "player.bilibili.com"
+        #if DEBUG
+        let isSample = isPlayer && ProcessInfo.processInfo.arguments.contains("-siye.uiTestReset")
+        if isSample {
+            configuration.websiteDataStore = .nonPersistent()
+            SamplePlaybackProbe.install(in: configuration)
+        }
+        #endif
         let view = WKWebView(frame: .zero, configuration: configuration)
         view.navigationDelegate = context.coordinator
-        view.allowsBackForwardNavigationGestures = true
+        view.allowsBackForwardNavigationGestures = !isPlayer
+        if isPlayer {
+            view.scrollView.contentInsetAdjustmentBehavior = .never
+            view.scrollView.isScrollEnabled = false
+            view.isOpaque = false
+            view.backgroundColor = .clear
+            view.accessibilityIdentifier = "inlinePlayer"
+        }
+        #if DEBUG
+        if isSample {
+            if let html = try? UITestFixtures.playerHTML(coast: url.query?.contains("BV2222222222") == true) {
+                view.loadHTMLString(html, baseURL: nil)
+            }
+            return view
+        }
+        #endif
         view.load(URLRequest(url: url, timeoutInterval: 30))
         return view
     }
@@ -243,6 +281,7 @@ struct OfficialWebView: UIViewRepresentable {
 
     static func dismantleUIView(_ uiView: WKWebView, coordinator: Coordinator) {
         uiView.navigationDelegate = nil
+        uiView.pauseAllMediaPlayback(completionHandler: nil)
         uiView.stopLoading()
     }
 
@@ -260,6 +299,12 @@ struct OfficialWebView: UIViewRepresentable {
 
         func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
             if action.targetFrame?.isMainFrame == false { return .allow }
+            #if DEBUG
+            if ProcessInfo.processInfo.arguments.contains("-siye.uiTestReset"),
+               webView.accessibilityIdentifier == "inlinePlayer", action.request.url?.absoluteString == "about:blank" {
+                return .allow
+            }
+            #endif
             guard let url = action.request.url,
                   URLSafety.contentURL(url.absoluteString, platform: platform) != nil else {
                 if webView.url == nil { failed("该链接不属于平台官方网页") }

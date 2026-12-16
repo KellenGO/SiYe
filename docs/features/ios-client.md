@@ -6,10 +6,10 @@
 
 | 平台 | 搜索与分页 | 阅读或打开 |
 |---|---|---|
-| B站 | 原生请求，按返回状态翻页 | 点开视频详情，在官方页面播放 |
-| 知乎 | 需要本机登录状态，每页最多 20 条 | 回答和文章可阅读，优先使用平台随搜索返回的可见正文。视频及问题页走官方页面 |
-| 小红书 | WebKit 读取搜索页中可确认的首批笔记 | 图文、描述和页面已提供的图片。视频与限权内容回到原文 |
-| 抖音 | WebKit 读取搜索页中可确认的首批作品 | 作品文字、封面及图集，播放交给官方页面 |
+| B站 | 原生请求，按返回状态翻页 | 内嵌[官方播放器](https://player.bilibili.com/)，视频评论可分页 |
+| 知乎 | 需要本机登录状态，每页最多 20 条 | 回答和文章可阅读，优先使用平台随搜索返回的可见正文。文下评论可分页，视频及问题页在应用内打开官方页面 |
+| 小红书 | WebKit 读取搜索页中可确认的首批笔记 | 原生图文和可滑动图集，视频用应用内官方页面，评论限网页可见内容 |
+| 抖音 | WebKit 读取搜索页中可确认的首批作品 | 原生图集，视频用应用内官方页面，评论限网页可见内容 |
 
 默认选中 B站与知乎。每个平台请求量可在 1 至 40 之间调节，默认 20，实际数量由平台上限和网页渲染情况决定。热搜只来自抖音、B站和知乎。首页榜单独立刷新，一路失败时仍能切换到其他榜单。
 
@@ -26,6 +26,8 @@
 | 平台接入 | Core `Adapters/Bilibili/BilibiliAdapter.swift`、`Adapters/Zhihu/ZhihuAdapter.swift` 的 `search`。应用 `Platform/OfficialPageBridge.swift` 的 `search`、`readDetail`，配合 Core `Adapters/Web/WebScripts.swift` 和 `Adapters/Web/WebAdapters.swift` 的 `OfficialPageResponse` |
 | 会话与请求范围 | 应用 `Platform/SessionStore.swift` 的 `cookieHeader`、`clearWebData`。Core `Models/Platform.swift` 的 `acceptsSessionCookie`、`Support/Transport.swift` 的 `permitsRedirect`、`Text/TextClean.swift` 的 `URLSafety` |
 | 阅读与链接 | Core `Services/ReadingService.swift` 的 `detail`、`Reading/ReadingHTMLParser.swift` 的 `parse`。应用 `Features/Reading/ReadingView.swift`、`Features/Detail/ItemDetailSheet.swift`、`Features/Detail/ItemActions.swift` |
+| 封面与媒体 | Core `Models/ItemMedia.swift` 的 `imageURL` 和 `inlinePlayerURL`。应用 `DesignSystem/ItemPhoto.swift`、`Features/Reading/MediaPreview.swift`、`Features/Reading/NoteGallery.swift` |
+| 评论 | Core `Services/ReadingService.swift` 的 `comments` 和 `Reading/CommentPage.swift`。应用 `Features/Reading/CommentsSheet.swift` 和 `Platform/OfficialPageBridge.swift` 的 `readComments` |
 | 收藏与历史 | Core `Services/LibraryStore.swift` 的 `mutate`、`updateFavorite`、`renameFolder`、`recordVisit`、`clearAccessParameters`。应用 `Features/Favorites/FavoritesPage.swift`、`Features/Detail/LibraryEditors.swift`、`Features/History/HistoryPage.swift` |
 | 备份互导 | Core `Services/LibraryBackupCodec.swift` 的 `encode`、`decode` 和 `merge`。应用 `FavoritesPage` 的 `prepareExport` 和 `handleImport` |
 | 外观与记录选项 | 应用 `App/AppPreferences.swift`、`DesignSystem/Theme.swift`、`DesignSystem/Landscape.swift`、`Features/Settings/SettingsPage.swift` |
@@ -33,6 +35,8 @@
 ## 需要保持的行为
 
 - 跨平台任务独立进行。停止、单平台重试和加载下一页不得用迟到的旧响应覆盖其他平台的结果。筛选对组内每个来源生效，匹配次要来源时可以从该来源进入。
+- 搜索默认封面网格，可切换列表。无图时展示标题。卡片时钟只切换稍后再看，不计入浏览。搜索、其他来源、历史与收藏点开后走同一浏览页，详情面板不会重复记一次访问。
+- 仅向对应平台的 HTTPS 图片主机请求媒体，缩略图与大图分开缓存。文章配图按正文顺序显示，图集以首图确定高度。浏览页关闭后暂停播放。评论仅在展开面板时读取，游标绑定内容与会话，不跨作品拼接。窗口关闭会释放评论。
 - 搜索词与浏览历史分别控制。停记后已有记录保留，本次未记录的搜索在离开结果页后失效。关闭本机记录不会改变平台端的行为。
 - 登录、验证码和访问限制由平台处理。网页不匹配所选关键词或内容编号时不展示推荐内容。没有明确的空态时，解析失败与无结果分别处理。阅读页明确区分摘要、正文和受限提示。
 - 知乎搜索随附正文最多复用 10 分钟，完整阅读结果最多缓存 2 分钟。清除网页数据会取消相关请求并使缓存失效。解除授权、平台改版或临时参数过期后，已保存的原文可能需要重新搜索。
@@ -43,6 +47,6 @@
 ## 验收
 
 - SwiftPM 测试位于 `ios/SiYeCore/Tests/SiYeCoreTests/`。覆盖模拟网络响应、脚本结果、合并排序、分页、取消、正文、备份和存储异常。
-- 应用测试位于 `ios/SiYeTests/`。WebKit 测试加载内联 HTML 并禁用外部资源。界面流程位于 `ios/SiYeUITests/SiYeUISmokeTests.swift`。Debug 参数 `-siye.uiTestReset YES` 选择独立偏好、内存资料和离线响应。Release 排除此入口。
+- 应用测试位于 `ios/SiYeTests/`。WebKit 测试加载内联 HTML 并禁用外部资源。界面流程位于 `ios/SiYeUITests/SiYeUISmokeTests.swift`。Debug 参数 `-siye.uiTestReset YES` 选择独立偏好、内存资料和离线响应。离线样片检查视频解码、播放和暂停，界面测试检查图集、评论、收藏及隐私开关。Release 排除此入口和 `SiYeDemo*` 样本，打包脚本再次检查。
 - 构建入口为 `ios/SiYe.xcodeproj`、`ios/scripts/ios.sh` 和 `.github/workflows/ios.yml`。主分支相关代码推送和面向主分支的相关 PR 运行构建。手动选择 `all` 额外执行界面测试和截图导出。校验脚本为 `ios/scripts/validate_project.py` 和 `ios/scripts/verify_ipa.py`。
 - 真机签名、平台登录与验证、官网跳转及媒体播放仍需实际设备和账号。离线样本不能验证当日的线上接口或网页结构。

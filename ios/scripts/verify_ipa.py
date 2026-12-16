@@ -26,6 +26,8 @@ def verify(ipa: Path) -> None:
         for member in archive.infolist():
             name = member.filename
             parts = PurePosixPath(name).parts
+            require(not any(part.startswith("SiYeDemo") or part == "PreviewMedia" for part in parts),
+                    "发布包不能包含离线演示素材")
             require(not stat.S_ISLNK(member.external_attr >> 16), f"IPA 不应包含符号链接 {name!r}")
             require((name == "Payload/" or name.startswith(BASE)) and ".." not in parts and "\\" not in name,
                     f"包内路径异常 {name!r}")

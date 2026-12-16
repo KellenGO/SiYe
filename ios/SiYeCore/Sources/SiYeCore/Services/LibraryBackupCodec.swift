@@ -155,8 +155,8 @@ enum LibraryBackupCodec {
                 existing.item = LibraryStore.mergeItem(existing: entry.item, incoming: existing.item)
                 snapshot.entries[index] = existing
             } else {
-                guard snapshot.entries.count < LibraryStore.maxEntries * 2 else {
-                    throw LibraryError.backupInvalid("收藏与稍后再看合计超过 1000 条")
+                guard snapshot.entries.count < LibraryStore.maxCombinedEntries else {
+                    throw LibraryError.entryLimitReached(LibraryStore.maxCombinedEntries)
                 }
                 indices[entry.id] = snapshot.entries.count
                 snapshot.entries.append(entry)
@@ -171,13 +171,7 @@ enum LibraryBackupCodec {
     }
 
     private static func publicCover(_ raw: String?, platform: Platform) -> String? {
-        let hosts: [String] = switch platform {
-        case .xhs: ["xhscdn.com"]
-        case .bilibili: ["hdslb.com", "bilibili.com"]
-        case .zhihu: ["zhimg.com", "zhihu.com"]
-        case .douyin: DouyinWebParser.mediaHosts
-        }
-        return URLSafety.httpsURL(raw, allowedHosts: hosts)?.withoutQuery?.absoluteString
+        platform.imageURL(raw)?.withoutQuery?.absoluteString
     }
 }
 
