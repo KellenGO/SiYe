@@ -1,5 +1,5 @@
 import { type KeyboardEvent as ReactKeyboardEvent, type ReactNode, useCallback, useEffect, useId, useReducer, useRef, useState, FormEvent, Dispatch, SetStateAction } from "react";
-import { ArrowRight, Check, HardDrive, Search, Loader2, X, RotateCcw, Sparkles } from "lucide-react";
+import { ArrowRight, HardDrive, Search, Loader2, X, RotateCcw, Sparkles } from "lucide-react";
 import type { PlatformSlug } from "@/types/search";
 import { PLATFORM_LABELS } from "@/types/search";
 import type { SearchHistoryItem } from "@/lib/searchExperience";
@@ -378,7 +378,6 @@ export function SearchBar({
               >
                 <PlatformGlyph platform={p} size={16} variant="brand" className="platform-tile-glyph" />
                 <span>{PLATFORM_LABELS[p]}</span>
-                <Check className="platform-choice-check" aria-hidden="true" />
               </button>
               {onPlatformFetch && (
                 <button
