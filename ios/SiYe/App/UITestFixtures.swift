@@ -32,7 +32,7 @@ struct UITestFixtures: HTTPTransport, WebReadingBridge {
         <!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1">
         <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; media-src data:; style-src 'unsafe-inline'">
         <style>html,body,video{margin:0;width:100%;height:100%;display:block;background:black;object-fit:cover}</style>
-        </head><body><video aria-label="离线样片" playsinline muted controls preload="metadata"
+        </head><body><video aria-label="离线样片" playsinline muted controls loop preload="metadata"
         poster="data:image/jpeg;base64,\(poster)" src="data:video/mp4;base64,\(clip)"></video></body></html>
         """
     }

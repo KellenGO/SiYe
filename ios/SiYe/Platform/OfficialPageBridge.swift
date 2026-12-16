@@ -254,13 +254,13 @@ struct OfficialWebView: UIViewRepresentable {
             view.scrollView.contentInsetAdjustmentBehavior = .never
             view.scrollView.isScrollEnabled = false
             view.isOpaque = false
-            view.backgroundColor = .black
+            view.backgroundColor = .clear
             view.accessibilityIdentifier = "inlinePlayer"
         }
         #if DEBUG
         if isPlayer, ProcessInfo.processInfo.arguments.contains("-siye.uiTestReset") {
             if let html = try? UITestFixtures.playerHTML(coast: url.query?.contains("BV2222222222") == true) {
-                view.loadHTMLString(html, baseURL: url)
+                view.loadHTMLString(html, baseURL: nil)
             }
             return view
         }

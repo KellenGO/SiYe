@@ -17,7 +17,7 @@ struct VideoPreview: View {
                     .frame(width: width, height: width * 9 / 16)
                     .clipped()
                     .frame(maxWidth: .infinity)
-                    .background(.black)
+                    .background(.black, ignoresSafeAreaEdges: [])
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
                         HStack(spacing: 10) {
@@ -115,17 +115,18 @@ struct MediaPreview: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(theme.surfaceSecondary)
                 } else {
+                    if state.loading, item.inlinePlayerURL != nil, let cover = item.displayCover {
+                        RemoteCover(url: cover, platform: item.platform, cornerRadius: 0)
+                    }
                     OfficialWebView(platform: item.platform, url: url, forLogin: false, state: $state)
                         .id(attempt)
                     if state.loading {
-                        ZStack {
-                            if item.inlinePlayerURL != nil, let cover = item.displayCover {
-                                RemoteCover(url: cover, platform: item.platform, cornerRadius: 0)
-                                    .overlay(.black.opacity(0.22))
-                            }
-                            ProgressView().padding(12).background(.regularMaterial, in: Circle())
-                        }
-                        .allowsHitTesting(false)
+                        ProgressView("正在载入")
+                            .labelsHidden()
+                            .padding(10)
+                            .background(.regularMaterial, in: Circle())
+                            .accessibilityIdentifier("mediaLoading")
+                            .allowsHitTesting(false)
                     }
                 }
             }
