@@ -78,6 +78,26 @@ final class CommentPageTests: XCTestCase {
         XCTAssertTrue(transport.requests.allSatisfy { $0.url.host == "www.zhihu.com" && $0.url.path.contains("/articles/234/") })
     }
 
+    func testWebCommentsVerifyBothVisiblePageAndReportedPath() throws {
+        let id = "1234567890123456789"
+        let url = try XCTUnwrap(URL(string: "https://www.douyin.com/video/" + id))
+        let item = makeItem(.douyin, id: id, title: "山谷", url: url.absoluteString)
+        var data: [String: Any] = ["url": url.absoluteString, "id": id]
+        func page(_ at: URL) throws -> CommentPage? {
+            try OfficialPageResponse.comments(WebScriptEnvelope(json: data), at: at, item: item)
+        }
+        XCTAssertNil(try page(url))
+        data["empty"] = true
+        XCTAssertEqual(try page(url)?.comments.count, 0)
+        data["items"] = [["id": "42", "author":"河流", "text":"看到了山泉"]]
+        XCTAssertEqual(try page(url)?.comments.first?.text, "看到了山泉")
+        XCTAssertNil(try page(url.appendingPathComponent("100")))
+        data["url"] = "https://www.douyin.com/user/" + id
+        XCTAssertNil(try page(url))
+        data["challenge"] = true
+        XCTAssertThrowsError(try page(url)) { XCTAssertEqual(($0 as? PlatformError)?.kind, .challenge) }
+    }
+
     func testLoginAndBadPayloadAreNeverReportedAsEmptyThreads() async throws {
         let transport = FakeTransport()
         let item = makeItem(.zhihu, id: "answer:123", title: "风", type: .answer)

@@ -517,6 +517,24 @@ public enum OfficialPageResponse {
         }
     }
 
+    public static func comments(
+        _ envelope: WebScriptEnvelope, at url: URL, item: SearchItem
+    ) throws -> CommentPage? {
+        try validate(envelope, at: url, platform: item.platform, requiresLogin: envelope.items.isEmpty)
+        guard item.platform == .xhs || item.platform == .douyin,
+              let reported = envelope.url.flatMap({ URL(string: $0) }),
+              URLSafety.contentURL(reported.absoluteString, platform: item.platform) != nil,
+              let identity = JSONValue.string(envelope.raw["id"]),
+              identity.lowercased() == item.contentID.lowercased() else { return nil }
+        let prefixes = item.platform == .xhs ? ["/explore", "/search_result", "/discovery/item"] : ["/video", "/note"]
+        for address in [url, reported] {
+            guard prefixes.contains(where: { address.path == $0 + "/" + identity || address.path == $0 + "/" + identity + "/" }),
+                  address.lastPathComponent.lowercased() == identity.lowercased() else { return nil }
+        }
+        guard !envelope.items.isEmpty || envelope.empty else { return nil }
+        return try CommentPage(rows: envelope.items, visibleOnly: true)
+    }
+
     private static func validate(
         _ envelope: WebScriptEnvelope, at url: URL, platform: Platform, requiresLogin: Bool
     ) throws {

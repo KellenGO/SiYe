@@ -90,6 +90,23 @@ final class OfficialPageScriptTests: XCTestCase {
         XCTAssertNil(video["play_addr"])
     }
 
+    func testVisibleCommentsStayUnderTheirParentAndExcludeHiddenRows() async throws {
+        let id = "0123456789abcdef01234567"
+        let url = try XCTUnwrap(URL(string: "https://www.xiaohongshu.com/explore/" + id))
+        let item = SearchItem(platform: .xhs, contentID: id, contentType: .note, title: "山谷", url: url.absoluteString)
+        let page = try await run(WebCommentScript.visible, html: """
+        <section class="comments-container"><div class="parent-comment">
+        <div class="comment-item" id="c1"><span class="name">山林</span><div class="content">山谷里有雾吗</div></div>
+        <div class="replies"><div class="comment-item" id="c2"><div class="content">清晨有</div></div></div>
+        </div><div class="comment-item" hidden><span class="content">隐藏的留言</span></div></section>
+        <div class="comment-item"><span class="content">推荐页</span></div>
+        """, at: url)
+        let result = try XCTUnwrap(OfficialPageResponse.comments(page, at: url, item: item))
+        XCTAssertEqual(result.comments.map(\.text), ["山谷里有雾吗"])
+        XCTAssertEqual(result.comments.first?.replies.map(\.text), ["清晨有"])
+        XCTAssertTrue(result.visibleOnly)
+    }
+
     func testLoginPromptIsNotAnEmptySuccess() async throws {
         let url = try XCTUnwrap(OfficialPageURLs.searchURL(platform: .xhs, keyword: "日落"))
         let envelope = try await run(XHSWebScripts.extractResults, html: "<input placeholder='手机号'>", at: url)

@@ -191,6 +191,21 @@ final class OfficialPageBridge: WebReadingBridge {
         throw PlatformError(.unsupported, "未能读取正文，可打开官方页面查看")
     }
 
+    func readComments(for item: SearchItem) async throws -> CommentPage {
+        guard item.platform == .xhs || item.platform == .douyin,
+              let url = URLSafety.contentURL(item.url, platform: item.platform) else { throw PlatformError(.unsupported) }
+        let page = makePage(for: item.platform)
+        defer { release(page) }
+        try await page.load(url)
+        for attempt in 0..<5 {
+            try await Task.sleep(for: .milliseconds(attempt == 0 ? 250 : 650))
+            let raw = try await page.evaluate(WebCommentScript.visible)
+            guard let envelope = WebScriptEnvelope.decode(scriptResult: raw), let current = page.currentURL else { continue }
+            if let result = try OfficialPageResponse.comments(envelope, at: current, item: item) { return result }
+        }
+        throw PlatformError(.unsupported, "网页暂未显示评论，可在原文展开查看")
+    }
+
     func probeSession(platform: Platform) async -> SessionProbeResult {
         guard let url = platform.homeURL else { return .unknown }
         let webPage = makePage(for: platform)

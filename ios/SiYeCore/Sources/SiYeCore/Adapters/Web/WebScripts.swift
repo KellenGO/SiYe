@@ -389,3 +389,53 @@ public enum DouyinWebScripts {
     })()
     """#
 }
+
+public enum WebCommentScript {
+    /// 仅读取当前作品已呈现的评论。未出现列表和明确空态时不推断评论数。
+    public static let visible = #"""
+    (() => {
+      const visible = e => !!e && e.getBoundingClientRect().width > 0 && e.getBoundingClientRect().height > 0
+        && getComputedStyle(e).visibility !== 'hidden' && getComputedStyle(e).opacity !== '0';
+      const xhs = /(^|\.)xiaohongshu\.com$/.test(location.hostname);
+      const match = xhs
+        ? location.pathname.match(/^\/(?:explore|search_result|discovery\/item)\/([a-f0-9]{24})\/?$/i)
+        : location.pathname.match(/^\/(?:video|note)\/(\d{8,24})\/?$/);
+      if (!match) return JSON.stringify({url:location.href});
+      const containers = xhs ? '.comments-container,.comments-el,.comments-list,[data-testid=comments]'
+                             : '[data-e2e=comment-list],[data-e2e=comment-container],[data-e2e=comment-area]';
+      const root = [...document.querySelectorAll(containers)].find(visible);
+      const challenge = [...document.querySelectorAll('[id*=captcha],[class*=captcha],[class*=verify-wrap]')].some(visible);
+      const loginVisible = [...document.querySelectorAll('input[placeholder*=手机号],input[type=password]')].some(visible)
+        || /登录后.*(?:查看|展开)评论/.test(root?.innerText || '');
+      const rows = [];
+      if (root) {
+        const selector = xhs ? '.comment-item' : '[data-e2e=comment-item]';
+        const text = (el, path) => (el.querySelector(path)?.innerText || '').trim();
+        const candidates = [...root.querySelectorAll(selector)].filter(visible).slice(0,90);
+        const extract = (el, index) => {
+          const message = text(el, xhs ? '.content .note-text,.content span,.content' :
+            '[data-e2e=comment-content],[data-e2e=comment-text],.comment-content');
+          const author = text(el, xhs ? '.author .name,.author a,.name' :
+            '[data-e2e=comment-author],[data-e2e=comment-user-name],a[href*="/user/"]');
+          if (!message) return null;
+          const id = el.getAttribute('data-comment-id') || el.id || 'visible-'+index;
+          return {id, text:message.slice(0,8000), author:author.slice(0,100), replies:[]};
+        };
+        const entries = new Map();
+        candidates.forEach((el,i) => {
+          const comment = extract(el,i);
+          if (!comment) return;
+          const parent = el.parentElement?.closest(selector);
+          const replies = el.closest('.replies,.sub-comments,[data-e2e=comment-reply-list]');
+          const first = parent || (replies && replies.closest('.parent-comment')?.querySelector(selector));
+          const owner = first && entries.get(first);
+          if (owner && owner.replies.length < 3) owner.replies.push(comment);
+          else if (!first && !replies && rows.length < 30) rows.push(comment);
+          entries.set(el,comment);
+        });
+      }
+      const empty = !!root && rows.length === 0 && /暂无评论|还没有评论/.test(root.innerText);
+      return JSON.stringify({id:match[1],url:location.href,items:rows,empty,challenge,loginVisible});
+    })()
+    """#
+}
