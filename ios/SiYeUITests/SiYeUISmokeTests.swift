@@ -73,6 +73,11 @@ final class SiYeUISmokeTests: XCTestCase {
         tap(app.buttons["open.\(article)"])
         XCTAssertTrue(app.staticTexts["从地图上的一个点开始"].waitForExistence(timeout: 15))
         capture("12-reading")
+        tap(app.buttons["readerFont"])
+        let done = app.buttons["完成"]
+        XCTAssertTrue(done.waitForExistence(timeout: 8))
+        capture("19-font")
+        done.tap()
         tap(app.buttons["favorite.\(article)"])
         tap(app.buttons["later.\(article)"])
         tap(app.buttons["readerDetails"])
@@ -125,6 +130,30 @@ final class SiYeUISmokeTests: XCTestCase {
         XCTAssertTrue(app.buttons["retry-xhs"].waitForExistence(timeout: 12))
     }
 
+    func testVideoDetailsRespectDisabledVisitHistory() {
+        let app = launch()
+        accept(app)
+        select("设置", in: app)
+        app.swipeUp()
+        let visits = app.switches["rememberVisits"].firstMatch
+        XCTAssertTrue(visits.waitForExistence(timeout: 12))
+        // SwiftUI 表单的可访问控件可能覆盖整行，轻点右边的开关。
+        visits.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+        capture("20-privacy")
+        select("搜索", in: app)
+        tap(app.buttons["hotword.0"])
+        let video = "bilibili:BV1111111111"
+        tap(app.buttons["open.\(video)"])
+        let official = app.buttons["openOfficialPage"]
+        XCTAssertTrue(official.waitForExistence(timeout: 12))
+        XCTAssertTrue(official.isEnabled)
+        capture("18-video")
+        tap(app.buttons["closeDetail"])
+        select("历史", in: app)
+        XCTAssertTrue(app.staticTexts["还没有浏览记录"].waitForExistence(timeout: 12))
+        XCTAssertFalse(app.buttons["open.\(video)"].exists)
+    }
+
     func testCreateEmptyFolder() {
         let app = launch()
         accept(app)
@@ -140,6 +169,8 @@ final class SiYeUISmokeTests: XCTestCase {
     }
 
     private func capture(_ name: String) {
+        // 仅在截图前等系统图标和外观切换动画结束，功能断言仍等待相应控件出现。
+        Thread.sleep(forTimeInterval: 0.45)
         let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         attachment.name = name
         attachment.lifetime = .keepAlways

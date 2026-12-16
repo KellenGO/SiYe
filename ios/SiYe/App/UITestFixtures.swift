@@ -24,7 +24,7 @@ struct UITestFixtures: HTTPTransport, WebReadingBridge {
         case TrendingEndpoints.bilibili.path:
             json = """
             {"data":{"trending":{"list":[
-                {"keyword":"雨后山谷的第一缕阳光","heat_score":3218000},
+                {"keyword":"周末徒步","heat_score":3218000},
                 {"keyword":"在城市里寻找候鸟","heat_score":1806000},
                 {"keyword":"入门咖啡豆怎么选","heat_score":958000},
                 {"keyword":"一周便当灵感","heat_score":756000},
@@ -53,7 +53,7 @@ struct UITestFixtures: HTTPTransport, WebReadingBridge {
             json = """
             {"code":0,"data":{"numPages":1,"result":[
                 {"bvid":"BV1111111111","title":"徒步影像｜山谷里的清晨","author":"山外有山","play":28510,"duration":"5:21"},
-                {"bvid":"BV2222222222","title":"记录一次海边日落","author":"浮光","play":8256,"duration":"2:09"}
+                {"bvid":"BV2222222222","title":"沿着海岸线徒步到日落","author":"浮光","play":8256,"duration":"2:09"}
             ]}}
             """
         case ZhihuAdapter.searchPath:
@@ -62,8 +62,8 @@ struct UITestFixtures: HTTPTransport, WebReadingBridge {
             "author":{"name":"林间来信"},"voteup_count":1024,"comment_count":42,
             "excerpt":"从熟悉的城市边缘出发，把路程切成几段，给停下来观察留一点时间。",
             "content":"<p>清晨的山谷还蒙着薄雾。我们在旧石桥旁停下，听水声从脚下流过。</p><h2>从地图上的一个点开始</h2><p>第一条路线可以从熟悉的城市边缘出发。沿着河岸走一段，经过竹林，在视野开阔的地方休息。</p><blockquote>给停下来观察留一点时间。</blockquote><ol><li>标记起点和终点</li><li>记下沿途的地标</li></ol>"}},
-            {"object":{"type":"answer","id":"67890","title":"你会选择怎样的周末？","author":{"name":"青禾"},
-            "question":{"id":"45678","title":"你会选择怎样的周末？"},"content":"<p>去公园散步，看看小鸟。</p>"}}],
+            {"object":{"type":"answer","id":"67890","title":"周末徒步一般带些什么？","author":{"name":"青禾"},
+            "question":{"id":"45678","title":"周末徒步一般带些什么？"},"content":"<p>我会带上水壶、相机和一小本观鸟手册。</p>"}}],
             "paging":{"is_end":true}}
             """
         default:
