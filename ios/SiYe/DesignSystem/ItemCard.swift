@@ -69,13 +69,14 @@ struct ItemCard: View {
     private var tile: some View {
         if let url = item.displayCover {
             RemoteCover(url: url, platform: item.platform, aspectRatio: 1.25, cornerRadius: 0)
+                .fixedSize(horizontal: false, vertical: true)
                 .overlay(alignment: .bottom) { coverInfo }
             Text(title)
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(theme.textPrimary)
                 .lineSpacing(2)
                 .lineLimit(2)
-                .frame(maxWidth: .infinity, minHeight: twoLines, maxHeight: .infinity, alignment: .topLeading)
+                .frame(maxWidth: .infinity, minHeight: twoLines, alignment: .topLeading)
                 .padding(.horizontal, 10)
                 .padding(.top, 9)
         } else {
@@ -97,6 +98,7 @@ struct ItemCard: View {
                 .padding(13)
             }
             .aspectRatio(1.25, contentMode: .fit)
+            .fixedSize(horizontal: false, vertical: true)
             VStack(alignment: .leading, spacing: 4) {
                 if !item.snippet.isEmpty, item.snippet != title {
                     Text(item.snippet).font(.subheadline).lineLimit(2)
@@ -110,7 +112,7 @@ struct ItemCard: View {
             }
             .font(.footnote)
             .foregroundStyle(theme.textSecondary)
-            .frame(maxWidth: .infinity, minHeight: twoLines, maxHeight: .infinity, alignment: .topLeading)
+            .frame(maxWidth: .infinity, minHeight: twoLines, alignment: .topLeading)
             .padding(.horizontal, 10)
             .padding(.top, 9)
         }
