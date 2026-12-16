@@ -18,7 +18,29 @@ struct UITestFixtures: HTTPTransport, WebReadingBridge {
         )
     }
 
+    static func media(_ resource: String, extension fileType: String) throws -> Data {
+        guard let url = Bundle.main.url(forResource: "SiYeDemo" + resource, withExtension: fileType) else {
+            throw PlatformError(.parse, "找不到离线样本")
+        }
+        return try Data(contentsOf: url)
+    }
+
+    static func playerHTML(coast: Bool = false) throws -> String {
+        let poster = try media(coast ? "Coast" : "Valley", extension: "jpg").base64EncodedString()
+        let clip = try media("Motion", extension: "mp4").base64EncodedString()
+        return """
+        <!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1">
+        <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; media-src data:; style-src 'unsafe-inline'">
+        <style>html,body,video{margin:0;width:100%;height:100%;display:block;background:black;object-fit:cover}</style>
+        </head><body><video aria-label="离线样片" playsinline muted controls preload="metadata"
+        poster="data:image/jpeg;base64,\(poster)" src="data:video/mp4;base64,\(clip)"></video></body></html>
+        """
+    }
+
     func send(method: String, url: URL, headers: [String: String], body: Data?, timeoutSeconds: TimeInterval) async throws -> HTTPResponse {
+        if let name = ["/siye-demo/valley.jpg":"Valley", "/siye-demo/coast.jpg":"Coast", "/siye-demo/bridge.jpg":"Bridge"][url.path] {
+            return HTTPResponse(status: 200, body: try Self.media(name, extension: "jpg"), url: url)
+        }
         let json: String
         switch url.path {
         case TrendingEndpoints.bilibili.path:
@@ -49,11 +71,22 @@ struct UITestFixtures: HTTPTransport, WebReadingBridge {
             {"code":0,"data":{"wbi_img":{"img_url":"https://fixture.invalid/11111111111111111111111111111111.png",
             "sub_url":"https://fixture.invalid/22222222222222222222222222222222.png"}}}
             """
+        case "/x/web-interface/view":
+            let second = url.query?.contains("BV2222222222") == true
+            json = second ? #"{"code":0,"data":{"bvid":"BV2222222222","aid":2}}"# : #"{"code":0,"data":{"bvid":"BV1111111111","aid":1}}"#
+        case "/x/v2/reply/main":
+            json = """
+            {"code":0,"data":{"cursor":{"is_end":true},"replies":[
+                {"rpid":1,"member":{"uname":"一朵云"},"content":{"message":"脚步声和风声都录进去了，好喜欢。"},"like":36},
+                {"rpid":2,"member":{"uname":"春树"},"content":{"message":"下次也想带上相机，慢慢走。"},"like":9}]}}
+            """
         case BilibiliAdapter.searchPath:
             json = """
             {"code":0,"data":{"numPages":1,"result":[
-                {"bvid":"BV1111111111","title":"徒步影像｜山谷里的清晨","author":"山外有山","play":28510,"duration":"5:21"},
-                {"bvid":"BV2222222222","title":"沿着海岸线徒步到日落","author":"浮光","play":8256,"duration":"2:09"}
+                {"bvid":"BV1111111111","title":"徒步影像｜山谷里的清晨","author":"山外有山","play":28510,"duration":"5:21","review":2,"like":1600,
+                 "pic":"https://i1.hdslb.com/siye-demo/valley.jpg","description":"早上五点出发，走过松林时刚好看见山谷里的第一束光。"},
+                {"bvid":"BV2222222222","title":"沿着海岸线徒步到日落","author":"浮光","play":8256,"duration":"2:09",
+                 "pic":"//i1.hdslb.com/siye-demo/coast.jpg","description":"沿海边的小路一直往西，走到天色变成橙红。"}
             ]}}
             """
         case "/api/v4/comment_v5/articles/12345/root_comment":
@@ -66,10 +99,12 @@ struct UITestFixtures: HTTPTransport, WebReadingBridge {
         case ZhihuAdapter.searchPath:
             json = """
             {"data":[{"object":{"type":"article","id":"12345","title":"第一次徒步，如何规划路线？",
-            "author":{"name":"林间来信"},"voteup_count":1024,"comment_count":42,
+            "author":{"name":"林间来信"},"voteup_count":1024,"comment_count":2,
+            "title_image":"https://pic1.zhimg.com/siye-demo/bridge.jpg",
             "excerpt":"从熟悉的城市边缘出发，把路程切成几段，给停下来观察留一点时间。",
-            "content":"<p>清晨的山谷还蒙着薄雾。我们在旧石桥旁停下，听水声从脚下流过。</p><h2>从地图上的一个点开始</h2><p>第一条路线可以从熟悉的城市边缘出发。沿着河岸走一段，经过竹林，在视野开阔的地方休息。</p><blockquote>给停下来观察留一点时间。</blockquote><ol><li>标记起点和终点</li><li>记下沿途的地标</li></ol>"}},
-            {"object":{"type":"answer","id":"67890","title":"周末徒步一般带些什么？","author":{"name":"青禾"},
+            "content":"<p>清晨的山谷还蒙着薄雾。我们在旧石桥旁停下，听水声从脚下流过。</p><h2>从地图上的一个点开始</h2><figure><img src='https://pic1.zhimg.com/siye-demo/bridge.jpg'><figcaption>沿途的旧石桥</figcaption></figure><p>第一条路线可以从熟悉的城市边缘出发。沿着河岸走一段，经过竹林，在视野开阔的地方休息。</p><blockquote>给停下来观察留一点时间。</blockquote><ol><li>标记起点和终点</li><li>记下沿途的地标</li></ol>"}},
+            {"object":{"type":"answer","id":"67890","title":"周末徒步一般带些什么？","author":{"name":"青禾"},"voteup_count":263,
+            "excerpt":"我的背包里有水壶、相机和观鸟手册。",
             "question":{"id":"45678","title":"周末徒步一般带些什么？"},"content":"<p>我会带上水壶、相机和一小本观鸟手册。</p>"}}],
             "paging":{"is_end":true}}
             """
