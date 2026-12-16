@@ -1,92 +1,48 @@
-# iOS 客户端
+# 四野 iOS 客户端
 
-## 一句话
+**iOS 1.0.0（1）** 支持 iPhone 和 iPad，最低系统 27.0。默认 Bundle ID 为 `com.kellengo.siye`。使用、自签和构建命令见[打包说明](../../ios/README.md)，平台选择与存储取舍见[架构记录](../decisions/2026-12-15-iOS客户端架构.md)。
 
-四野的原生 iOS 客户端（目标 iOS 27.0，最低部署 17.0）：在手机上完成 B站、知乎、小红书、抖音的聚合搜索、站内阅读、收藏与历史，全部数据只保存在本机，不依赖 Windows 主机或任何云端服务。
+## 平台能力
 
-## 代码入口
+| 平台 | 搜索与分页 | 阅读或打开 |
+|---|---|---|
+| B站 | 原生请求，按返回状态翻页 | 点开视频详情，在官方页面播放 |
+| 知乎 | 需要本机登录状态，每页最多 20 条 | 回答和文章可阅读，优先使用平台随搜索返回的可见正文。视频及问题页走官方页面 |
+| 小红书 | WebKit 读取搜索页中可确认的首批笔记 | 图文、描述和页面已提供的图片。视频与限权内容回到原文 |
+| 抖音 | WebKit 读取搜索页中可确认的首批作品 | 作品文字、封面及图集，播放交给官方页面 |
 
-| 职责 | 位置 |
+默认选中 B站与知乎。每个平台请求量可在 1 至 40 之间调节，默认 20，实际数量由平台上限和网页渲染情况决定。热搜只来自抖音、B站和知乎。首页榜单独立刷新，一路失败时仍能切换到其他榜单。
+
+## 主要代码入口
+
+应用目录为 `ios/SiYe/`。表中 Core 目录指 `ios/SiYeCore/Sources/SiYeCore/`。
+
+| 功能 | 文件和入口 |
 |---|---|
-| 工程与构建 | `ios/SiYe.xcodeproj`、`ios/SiYe.xcodeproj/xcshareddata/xcschemes/SiYe.xcscheme`、`.github/workflows/ios.yml` |
-| 核心库（纯 Swift，可无 Xcode 测试） | `ios/SiYeCore/Package.swift` |
-| 数据模型、平台与失败原因 | `ios/SiYeCore/Sources/SiYeCore/Models/{Platform,SearchItem}.swift` |
-| 文本清洗、HTML 实体、URL 安全 | `ios/SiYeCore/Sources/SiYeCore/Text/TextClean.swift` |
-| 摘要算法（MD5 / SM3） | `ios/SiYeCore/Sources/SiYeCore/Support/Crypto.swift` |
-| 请求签名（B站 WBI、知乎 x-zse-96） | `ios/SiYeCore/Sources/SiYeCore/Signing/Signers.swift` |
-| B站搜索适配器 | `ios/SiYeCore/Sources/SiYeCore/Adapters/Bilibili/BilibiliAdapter.swift` |
-| 知乎搜索与详情适配器 | `ios/SiYeCore/Sources/SiYeCore/Adapters/Zhihu/ZhihuAdapter.swift` |
-| 小红书 / 抖音页面脚本与解析 | `ios/SiYeCore/Sources/SiYeCore/Adapters/Web/{WebScripts,WebAdapters}.swift` |
-| 正文 HTML 解析与阅读模型 | `ios/SiYeCore/Sources/SiYeCore/Reading/ReadingHTMLParser.swift` |
-| 排序、去重、交错合并 | `ios/SiYeCore/Sources/SiYeCore/Ranking/Ranking.swift` |
-| 收藏库（收藏 / 稍后再看 / 收藏夹 / 备注 / 历史 / 备份） | `ios/SiYeCore/Sources/SiYeCore/Services/LibraryStore.swift` |
-| 搜索编排（并发、取消、渐进、单平台重搜） | `ios/SiYeCore/Sources/SiYeCore/Services/SearchCoordinator.swift` |
-| 阅读服务（知乎正文复用、缓存界限） | `ios/SiYeCore/Sources/SiYeCore/Services/ReadingService.swift` |
-| 热搜（抖音 / B站 / 知乎） | `ios/SiYeCore/Sources/SiYeCore/Services/TrendingService.swift` |
-| 应用入口、主题、路由 | `ios/SiYe/App/{SiYeApp,MainTabs,AppModel,AppPreferences}.swift`、`ios/SiYe/DesignSystem/Theme.swift` |
-| 会话与官方页面桥 | `ios/SiYe/Platform/{SessionStore,OfficialPageBridge}.swift` |
-| 页面 | `ios/SiYe/Features/{Search,Reading,Favorites,History,Accounts,Detail,Settings,Onboarding}/` |
-| 工程校验脚本 | `ios/scripts/validate_project.py` |
-| 核心测试 | `ios/SiYeCore/Tests/SiYeCoreTests/` |
-| 模拟器单元测试 | `ios/SiYeTests/SiYeAppTests.swift` |
+| 首次使用与导航 | 应用 `App/SiYeApp.swift` 的 `RootView`、`App/LicenseGateView.swift`、`App/MainTabs.swift`。接受须知后再加载热搜 |
+| 首页与账号 | 应用 `Features/Search/SearchHomePage.swift`、`Features/Search/TrendingBoard.swift`、`Features/Accounts/AccountsPage.swift`。Core `Services/TrendingService.swift` 的 `loadAll` |
+| 搜索与取消 | 应用 `App/AppModel.swift` 的 `search`、`loadMore`、`leaveResults`。Core `Services/SearchCoordinator.swift` 的 `search`、`refreshPlatform`、`finish`、`SearchComposer.compose` |
+| 排序、聚合和筛选 | Core `Ranking/Ranking.swift`、`Ranking/ResultFilter.swift` 的 `apply` 和 `matches`。应用 `Features/Search/SearchResultsPage.swift`、`DesignSystem/ItemCard.swift` |
+| 平台接入 | Core `Adapters/Bilibili/BilibiliAdapter.swift`、`Adapters/Zhihu/ZhihuAdapter.swift` 的 `search`。应用 `Platform/OfficialPageBridge.swift` 的 `search`、`readDetail`，配合 Core `Adapters/Web/WebScripts.swift` 和 `Adapters/Web/WebAdapters.swift` 的 `OfficialPageResponse` |
+| 会话与请求范围 | 应用 `Platform/SessionStore.swift` 的 `cookieHeader`、`clearWebData`。Core `Models/Platform.swift` 的 `acceptsSessionCookie`、`Support/Transport.swift` 的 `permitsRedirect`、`Text/TextClean.swift` 的 `URLSafety` |
+| 阅读与链接 | Core `Services/ReadingService.swift` 的 `detail`、`Reading/ReadingHTMLParser.swift` 的 `parse`。应用 `Features/Reading/ReadingView.swift`、`Features/Detail/ItemDetailSheet.swift`、`Features/Detail/ItemActions.swift` |
+| 收藏与历史 | Core `Services/LibraryStore.swift` 的 `mutate`、`updateFavorite`、`renameFolder`、`recordVisit`、`clearAccessParameters`。应用 `Features/Favorites/FavoritesPage.swift`、`Features/Detail/LibraryEditors.swift`、`Features/History/HistoryPage.swift` |
+| 备份互导 | Core `Services/LibraryBackupCodec.swift` 的 `encode`、`decode` 和 `merge`。应用 `FavoritesPage` 的 `prepareExport` 和 `handleImport` |
+| 外观与记录选项 | 应用 `App/AppPreferences.swift`、`DesignSystem/Theme.swift`、`DesignSystem/Landscape.swift`、`Features/Settings/SettingsPage.swift` |
 
-## 关键决定
+## 需要保持的行为
 
-- **两层结构：`SiYeCore`（纯 Swift）+ `SiYe`（SwiftUI）。** 签名、解析、排序、去重、收藏库这些「错了没人看得出来」的逻辑全部放进 `SiYeCore`，不依赖 SwiftUI / UIKit / CryptoKit，因此可以在 Windows 的 SwiftPM 上直接 `swift test`（开发机没有 Xcode）。App 层只做状态转接与界面。取舍见[决策记录](../decisions/2026-12-15-iOS客户端架构.md)。
-- **B站与知乎走原生 HTTP，小红书与抖音走官方页面内取数。** B站 WBI 与知乎 `x-zse-96` 是纯函数，可在设备端重算，所以原生请求更快、更省电。小红书 `x-s` / 抖音 `a_bogus` 与前端脚本强绑定且频繁改版，移动端不重算——改用隐藏 `WKWebView` 加载官方页面，注入只读脚本读页面已经渲染的结果。代价是慢几秒、依赖页面结构；收益是不会因签名过期整条链路失效。取舍见[决策记录](../decisions/2026-12-15-iOS客户端架构.md)。
-- **B站请求使用桌面 Chrome UA，不是 iPhone UA。** 2026-12-15 实测：同一 WBI 参数下，iPhone UA 请求 `/x/web-interface/wbi/search/type` 直接返回 `v_voucher` 风控凭证与 0 条结果，桌面 UA 正常返回。App 发的是普通 HTTP 请求而不是网页导航，UA 与内核不一致不会被察觉。
-- **B站无效 WBI 签名表现为 challenge，不是错误码。** 实测坏 `w_rid` 时平台返回 `200 + code:0 + v_voucher`，与真实风控无法区分。因此第一次遇到 challenge/signature 时刷新 WBI 密钥重试一次（只多一次 nav + 一次搜索），仍失败就如实报风控，不无限重试。
-- **会话只存一份，在系统 `WKWebsiteDataStore`。** 官方页面取数与原生请求共用同一份 Cookie；`SessionStore` 只按平台域名过滤读出，绝不把 A 平台的 Cookie 发到 B 平台。四野不保存账号密码、不代填表单。
-- **失败原因分开，不把网络错误翻译成「未登录」。** `FailureKind` 区分 loginRequired / challenge / rateLimited / network / signature / parse / unsupported / cancelled；只有「重试也不会好」的原因（登录、验证、限流、签名）才在下一轮自动取消平台勾选，断网不取消。桌面端踩过「网络失败被兜成 login_required」的坑。
-- **知乎搜索只认 answer / article / zvideo。** `search_v3` 里混着问题、话题、用户卡片；`answer_count=0` 是占位不是真实总数。回答的 `visits_count` 在不同回答间会重复，不当阅读量。
-- **正文不拿摘要冒充。** 知乎搜索响应自带 `content` 时零额外请求复用；没有就按需请求详情接口，权限拒绝、空正文、付费/截断分别处理（付费是「只看到部分」= limited，不是「无权读取」）。
-- **收藏与稍后再看是两条独立的线。** 一条内容可以属于多个自建收藏夹，底层只存一份。取消收藏 = 从本机彻底移除（连备注与归属一起删）；重复收藏（`addFavorite`）幂等，保留首次收藏时间与备注，指标只补全不倒退。
-- **排序与去重阈值照抄桌面端并更保守。** 综合排序 = 相关度 0.55 + 平台内名次 0.20 + 时效 0.15 + 互动 0.10；跨平台去重标题最短 6 字（完全相同放宽到 4 字）、模糊阈值 0.9、摘要最短 20 字，宁可漏合并也不误合并。修正了桌面端两个坑：单平台唯一命中不再被系统性压底；平台内相对互动分按每条自己的分数算，而不是整组取第一条。
-- **热搜只做抖音 / B站 / 知乎。** 小红书没有全站热榜，桌面端已决定不接入，移动端沿用。
-- **主题色只管色相，深浅独立。** 8 色 × 浅色/深色/跟随系统，与桌面端 `themeStore.ts` 一致；平台自身品牌色不随主题色变化。
-- **不签名、不内置证书。** CI 产出未签名 IPA，使用者自行重签（见下）。仓库不持有也不应该持有任何开发者证书与描述文件。
+- 跨平台任务独立进行。停止、单平台重试和加载下一页不得用迟到的旧响应覆盖其他平台的结果。筛选对组内每个来源生效，匹配次要来源时可以从该来源进入。
+- 搜索词与浏览历史分别控制。停记后已有记录保留，本次未记录的搜索在离开结果页后失效。关闭本机记录不会改变平台端的行为。
+- 登录、验证码和访问限制由平台处理。网页不匹配所选关键词或内容编号时不展示推荐内容。没有明确的空态时，解析失败与无结果分别处理。阅读页明确区分摘要、正文和受限提示。
+- 知乎搜索随附正文最多复用 10 分钟，完整阅读结果最多缓存 2 分钟。清除网页数据会取消相关请求并使缓存失效。解除授权、平台改版或临时参数过期后，已保存的原文可能需要重新搜索。
+- `Documents/SiYe/library.json` 使用原子写入。iOS 写入使用[系统完整文件保护](https://developer.apple.com/documentation/foundation/nsdata/writingoptions/completefileprotection)。资料无法读取、解码或版本未知时暂停写入，保留原文件。系统偏好保存在本机 UserDefaults，声明位于 `ios/SiYe/Resources/PrivacyInfo.xcprivacy`。
+- 最多 500 条收藏、1000 条收藏与稍后再看的不重复内容、1000 条浏览记录、10 条最近搜索、40 个自建夹。备注最多 1000 字。删除收藏夹只移除归属。条目仍在稍后再看时，取消收藏保留备注。
+- 备份导出桌面版 v5 JSON，兼容旧 iOS v1。文件上限 16 MiB。导入使用平台与内容标识合并，本机已有的非空备注优先。文件校验或写入失败时整批回滚。分享与导出不传递临时访问参数，导入后部分封面或链接可能需要刷新。
 
-## 构建与自签
+## 验收
 
-开发机为 Windows、没有 Xcode，所以编译验证与 IPA 打包在 GitHub Actions 上完成：核心库测试跑在 `ubuntu-24.04`（只需要 Swift 工具链，不占 macOS 运行器），App 编译、模拟器单元测试与 IPA 打包跑在 `xcode-27` 运行器（Xcode 27.1 + iOS 27.0 SDK）。
-
-```bash
-# 核心库测试（Windows / Linux / macOS 都能跑）
-cd ios/SiYeCore && swift test
-
-# 工程与源码静态校验（Windows / Linux，不需要 Xcode）
-python ios/scripts/validate_project.py --verbose
-
-# 模拟器单元测试 + 未签名 IPA（需要 macOS + Xcode 27）
-xcodebuild test -project ios/SiYe.xcodeproj -scheme SiYe \
-  -destination 'platform=iOS Simulator,name=iPhone 18 Pro,OS=27.0' -only-testing:SiYeTests
-xcodebuild build -project ios/SiYe.xcodeproj -scheme SiYe -configuration Release \
-  -sdk iphoneos -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO
-```
-
-CI 的 `iOS Client` 工作流每次推送到 `ios/**` 都会跑核心测试、模拟器测试并产出 `SiYe-iOS-unsigned.ipa` 与 `SiYe-iOS-simulator.app.zip` 两个构建产物。
-
-**自己签名安装：**
-
-1. 从 Actions 下载 `SiYe-iOS-unsigned.ipa`；
-2. 用 AltStore / Sideloadly / TrollStore 等工具，或用自己的开发者证书重签：替换 `Payload/SiYe.app` 里的可执行文件签名与嵌入的描述文件；
-3. 用 Xcode 打开 `ios/SiYe.xcodeproj`，在 Signing & Capabilities 里选自己的 Team，改一个你自己的 Bundle ID，直接运行到真机也可以（需要 macOS）。
-
-Bundle ID 默认 `com.kellengo.siye`，最低支持 iOS 17.0，目标 iOS 27.0。
-
-## 已知坑 / 边界
-
-- **小红书 / 抖音的页面结构随时会变。** 两个平台的搜索结果与详情都是解析页面 DOM 与命名状态对象，平台改版后对应平台可能读到 0 条。脚本已按「只认当前路由 / 当前内容 ID」收紧，读不到时如实报解析失败或空，不会拿推荐流顶替。改版后需要按实际页面更新 `ios/SiYeCore/Sources/SiYeCore/Adapters/Web/WebScripts.swift`。
-- **小红书 / 抖音搜索只取首屏。** 网页版翻页依赖滚动与游标，首版只取第一屏，`换一批` 靠去重叠加；B站/知乎支持页码。这个边界需要后续按真实页面补。
-- **知乎搜索必须登录。** `x-zse-96` 的输入含 cookie 里的 `d_c0`，且匿名搜索一律 403，所以缺 cookie 时直接提示登录，不发注定失败的请求。
-- **B站视频不站内播放。** B站/抖音视频的播放地址是签名 URL 且随时失效，移动端直接播会频繁失败；站内只读文字与封面，播放跳官方 App 或网页。
-- **未用真实付费/登录账号完成全量真机验收。** 核心签名（B站 WBI、知乎 x-zse-96）用桌面端 Python 参考实现生成的固定向量做了硬断言；B站搜索与三平台热搜用真实接口做了实机冒烟（2026-12-15）。知乎需要登录态、小红书与抖音需要网页取数，这三条的真实账号链路与真机 UI 仍需在有设备时补测。
-- **不包含 AI 模式、研究空间、远程收藏同步。** 第一版聚焦聚合搜索、阅读与本地收藏；这些是桌面端后续可选能力，移动端暂未移植。
-- **模拟器 UI 冒烟只覆盖导航。** `SiYeUITests` 在模拟器上走「使用须知 → 引导 → 首页 → 五个标签页 → 深浅切换」并截图，但**不触发真实搜索**（避免依赖账号与网络）。真实平台的搜索、登录、WebView 页面取数与正文渲染仍需真机人工验收；CI 的 `ui-smoke` 任务只在手动触发 workflow_dispatch 时运行。
-
-## 测试怎么跑
-
-- 核心库：`cd ios/SiYeCore && swift test`（127 项）。覆盖摘要与签名固定向量、B站/知乎解析、网页脚本信封解析、正文 HTML 解析、排序去重、收藏库语义、热搜解析。Windows 上需要先装 Swift 工具链（见仓库根 `docs/features/ios-client.md` 的构建说明）。
-- 工程校验：`python ios/scripts/validate_project.py --verbose`（pbxproj、plist、资产目录、Swift 括号平衡）。
-- App 层：CI 的 `xcodebuild test -only-testing:SiYeTests`（模拟器），以及 `SwfitPM` 核心测试。
-- 真实接口冒烟：`ios/SiYeCore` 的临时 smoke target 曾在 2026-12-15 验证 B站搜索与三平台热搜；该 target 不随仓库保留，避免把网络测试混进单元测试。
+- SwiftPM 测试位于 `ios/SiYeCore/Tests/SiYeCoreTests/`。覆盖模拟网络响应、脚本结果、合并排序、分页、取消、正文、备份和存储异常。
+- 应用测试位于 `ios/SiYeTests/`。WebKit 测试加载内联 HTML 并禁用外部资源。界面流程位于 `ios/SiYeUITests/SiYeUISmokeTests.swift`。Debug 参数 `-siye.uiTestReset YES` 选择独立偏好、内存资料和离线响应。Release 排除此入口。
+- 构建入口为 `ios/SiYe.xcodeproj`、`ios/scripts/ios.sh` 和 `.github/workflows/ios.yml`。主分支相关代码推送和面向主分支的相关 PR 运行构建。手动选择 `all` 额外执行界面测试和截图导出。校验脚本为 `ios/scripts/validate_project.py` 和 `ios/scripts/verify_ipa.py`。
+- 真机签名、平台登录与验证、官网跳转及媒体播放仍需实际设备和账号。离线样本不能验证当日的线上接口或网页结构。
