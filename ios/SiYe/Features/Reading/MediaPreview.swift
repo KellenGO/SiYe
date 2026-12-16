@@ -121,10 +121,14 @@ struct MediaPreview: View {
                     OfficialWebView(platform: item.platform, url: url, forLogin: false, state: $state)
                         .id(attempt)
                     if state.loading {
+                        // 网页可能已经可以交互，但视频还在缓冲。保持中央播放键可见。
                         ProgressView("正在载入")
                             .labelsHidden()
-                            .padding(10)
+                            .controlSize(.small)
+                            .padding(8)
                             .background(.regularMaterial, in: Circle())
+                            .padding(10)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                             .accessibilityIdentifier("mediaLoading")
                             .allowsHitTesting(false)
                     }
