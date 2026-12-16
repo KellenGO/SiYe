@@ -4,18 +4,7 @@ import SiYeCore
 extension SearchItem {
     var originalPage: URL? { URLSafety.contentURL(url, platform: platform) }
 
-    var imageHosts: [String] {
-        switch platform {
-        case .xhs: ["xhscdn.com"]
-        case .douyin: DouyinWebParser.mediaHosts
-        case .zhihu: ["zhimg.com", "zhihu.com"]
-        case .bilibili: ["hdslb.com", "bilibili.com"]
-        }
-    }
-
-    var displayCover: URL? {
-        URLSafety.httpsURL(coverURL, allowedHosts: imageHosts)
-    }
+    var displayCover: URL? { platform.imageURL(coverURL) }
 }
 
 /// 结果、详情、阅读与资料库使用同一组操作，移除最后一份有备注的内容前需要确认。

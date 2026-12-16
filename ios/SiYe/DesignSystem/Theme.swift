@@ -496,7 +496,7 @@ struct RemoteCover: View {
             .aspectRatio(aspectRatio, contentMode: .fit)
             .overlay {
                 if let url {
-                    AsyncImage(url: url) { phase in
+                    ItemPhoto(url: url, platform: platform, size: .cover) { phase in
                         if case .success(let image) = phase {
                             image.resizable().scaledToFill()
                         } else {

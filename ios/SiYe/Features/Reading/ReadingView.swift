@@ -102,10 +102,11 @@ struct ReadingView: View {
                 .accessibilityIdentifier("readerTitle")
             if let author = item.author, !author.isEmpty {
                 HStack(spacing: 10) {
-                    if let url = URLSafety.httpsURL(detail?.authorAvatarURL, allowedHosts: item.imageHosts) {
-                        AsyncImage(url: url) { image in
-                            image.resizable().scaledToFill()
-                        } placeholder: { theme.brandSoft }
+                    if let url = item.platform.imageURL(detail?.authorAvatarURL) {
+                        ItemPhoto(url: url, platform: item.platform, size: .avatar) { phase in
+                            if let image = phase.image { image.resizable().scaledToFill() }
+                            else { theme.brandSoft }
+                        }
                         .frame(width: 36, height: 36)
                         .clipShape(Circle())
                         .accessibilityHidden(true)
@@ -214,8 +215,8 @@ struct ReadingView: View {
 
     private func imageBlock(_ raw: String, caption: String?) -> some View {
         VStack(spacing: 8) {
-            if let url = URLSafety.httpsURL(raw, allowedHosts: item.imageHosts) {
-                AsyncImage(url: url) { phase in
+            if let url = URLSafety.httpsURL(raw, allowedHosts: item.platform.imageHosts) {
+                ItemPhoto(url: url, platform: item.platform, size: .article) { phase in
                     switch phase {
                     case .success(let image):
                         Button { focusedImage = ReadingImage(image: image, caption: caption) } label: {
