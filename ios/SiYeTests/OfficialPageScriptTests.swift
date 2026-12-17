@@ -61,6 +61,26 @@ final class OfficialPageScriptTests: XCTestCase {
         XCTAssertTrue(detail.blocks.contains(.paragraph("河边的柳树发芽了。")))
     }
 
+    func testXHSDetailUsesExplicitTypeEvenWithoutDescriptionOrWithEmptyVideoField() async throws {
+        let id = "0123456789abcdef01234567"
+        let url = try XCTUnwrap(URL(string: "https://www.xiaohongshu.com/explore/" + id))
+        let item = SearchItem(platform: .xhs, contentID: id, contentType: .note, title: "海边", url: url.absoluteString)
+        let setup = """
+        window.__INITIAL_STATE__ = {note:{currentNoteId:{_rawValue:'\(id)'},noteDetailMap:{_rawValue:{
+          '\(id)':{note:{_value:{noteId:'\(id)',type:'video'}}}
+        }}}}
+        """
+        let video = try await run(XHSWebScripts.extractNoteDetail, html: "", at: url, setup: setup)
+        let detail = try XCTUnwrap(OfficialPageResponse.detail(video, at: url, item: item))
+        XCTAssertEqual(detail.item.contentType, .video)
+        XCTAssertEqual(detail.item.title, "海边")
+        let note = try await run(XHSWebScripts.extractNoteDetail, html: "", at: url,
+                                 setup: setup.replacingOccurrences(of: "type:'video'", with: "type:'normal',video:{},desc:'图文'"))
+        let article = try XCTUnwrap(OfficialPageResponse.detail(note, at: url, item: item))
+        XCTAssertEqual(article.item.contentType, .note)
+        XCTAssertEqual(article.blocks, [.paragraph("图文")])
+    }
+
     func testVideoSearchKeepsCardTokenAndFillsMissingAccessOnlyFromTheSameNote() async throws {
         let search = try XCTUnwrap(OfficialPageURLs.searchURL(platform: .xhs, keyword: "海边"))
         let a = "0123456789abcdef01234567", b = "111111111111111111111111"

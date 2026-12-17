@@ -202,6 +202,21 @@ final class WebAdapterTests: XCTestCase {
         XCTAssertFalse(detail.imageURLs.contains { $0.contains("evil") })
     }
 
+    func testXHSConfirmedVideoWithoutTextOrImagesOpensTheSameNote() throws {
+        let url = try XCTUnwrap(URL(string: "https://www.xiaohongshu.com/search_result/\(xhsID)?xsec_token=fixture"))
+        let item = SearchItem(platform: .xhs, contentID: xhsID, contentType: .note, title: "海边", url: url.absoluteString)
+        let envelope = WebScriptEnvelope(json: ["id": xhsID, "kind": "video", "complete": true, "limited": false])
+        let detail = try XCTUnwrap(OfficialPageResponse.detail(envelope, at: url, item: item))
+        XCTAssertEqual(detail.item.contentType, .video)
+        XCTAssertEqual(detail.item.title, "海边")
+        XCTAssertEqual(XHSVideoPages(detail.item)?.desktop.absoluteString, "https://www.xiaohongshu.com/explore/\(xhsID)?xsec_token=fixture")
+        XCTAssertEqual(detail.blocks, [.notice("视频可在小红书官方页面观看")])
+        for (kind, limited) in [("normal", false), ("video", true)] {
+            let other = WebScriptEnvelope(json: ["id": xhsID, "kind": kind, "complete": true, "limited": limited])
+            XCTAssertThrowsError(try OfficialPageResponse.detail(other, at: url, item: item))
+        }
+    }
+
     func testXHSIncompleteDetailIsUnsupported() {
         let envelope = WebScriptEnvelope(json: ["id": xhsID, "complete": false, "limited": true])
         let item = makeItem(.xhs, id: xhsID, title: "t", type: .note)

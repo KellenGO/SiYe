@@ -228,11 +228,12 @@ public enum XHSWebParser {
         for urlString in imageURLs.prefix(30) {
             blocks.append(.image(url: urlString, caption: nil))
         }
-        guard !blocks.isEmpty else {
-            throw PlatformError(.unsupported, "小红书未返回可读取的正文，请前往官方页面查看")
-        }
+        // 已核对笔记编号和访问状态。纯视频可以没有介绍和封面。
         if kind == "video" {
             blocks.append(.notice("视频可在小红书官方页面观看"))
+        }
+        guard !blocks.isEmpty else {
+            throw PlatformError(.unsupported, "小红书未返回可读取的正文，请前往官方页面查看")
         }
 
         var metrics: [String: Int] = [:]

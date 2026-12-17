@@ -121,8 +121,10 @@ public enum XHSWebScripts {
     (() => {
       const unwrap = value => {
         let current = value;
-        for (let i = 0; i < 4 && current && typeof current === 'object' && Object.prototype.hasOwnProperty.call(current, 'value'); i++) {
-          current = current.value;
+        for (let i = 0; i < 4 && current && typeof current === 'object'; i++) {
+          const next = current._rawValue ?? current._value ?? current.value;
+          if (next === undefined || next === current) break;
+          current = next;
         }
         return current;
       };
@@ -232,12 +234,14 @@ public enum XHSWebScripts {
       const storeDescription = cleanText(note?.desc) || cleanText(note?.description);
       const description = storeDescription || domDescription;
       const images = storeImages.length ? storeImages : domImages;
-      const type = cleanText(note?.type).toLowerCase();
-      const kind = type === 'video' || !!unwrap(note?.video) || !!unwrap(note?.videoInfo) ? 'video' : 'normal';
+      const type = cleanText(unwrap(note?.type)).toLowerCase();
+      const hasVideo = [unwrap(note?.video), unwrap(note?.videoInfo)]
+        .some(info => info && typeof info === 'object' && Object.keys(info).length > 0);
+      const kind = type === 'video' || (!type && hasVideo) ? 'video' : 'normal';
       const confirmedVideo = storeMatches && kind === 'video';
       const domConfirmed = !!detailRoot && (!!domTitle || !!domDescription || domImages.length > 0);
       const title = storeTitle || domTitle || (description ? description.split('\n').find(line => line.trim())?.trim() || '' : '') ||
-        (confirmedVideo ? '视频笔记' : storeMatches && images.length ? '图文笔记' : '');
+        (storeMatches && !confirmedVideo && images.length ? '图文笔记' : '');
       const contentConfirmed = !!description || images.length > 0 || confirmedVideo;
       const complete = routeMatches && (storeMatches || domConfirmed) && contentConfirmed;
       const interact = unwrap(note?.interactInfo) || unwrap(note?.stats) || {};
