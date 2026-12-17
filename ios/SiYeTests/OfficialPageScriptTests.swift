@@ -61,6 +61,43 @@ final class OfficialPageScriptTests: XCTestCase {
         XCTAssertTrue(detail.blocks.contains(.paragraph("河边的柳树发芽了。")))
     }
 
+    func testVideoSearchKeepsCardTokenAndFillsMissingAccessOnlyFromTheSameNote() async throws {
+        let search = try XCTUnwrap(OfficialPageURLs.searchURL(platform: .xhs, keyword: "海边"))
+        let a = "0123456789abcdef01234567", b = "111111111111111111111111"
+        let page = try await run(XHSWebScripts.extractResults, html: """
+        <section class="note-item"><a class="cover" href="/search_result/\(a)">封面</a><b class="title">海边</b></section>
+        <section class="note-item"><a class="cover" href="/search_result/\(b)?xsec_token=original">封面</a><b class="title">海风</b></section>
+        """, at: search, setup: """
+        window.__INITIAL_STATE__ = {search:{feeds:{_rawValue:[
+            {id:'\(b)',noteCard:{type:'video'},xsecToken:'ignore'},
+            {id:'\(a)',noteCard:{type:'video'},xsecToken:'a/b+c='}
+        ]}}}
+        """)
+        let results = try XHSWebParser.parseResults(page, page: 1)
+        let links = results.items.compactMap { XHSVideoPages($0)?.desktop.absoluteString }
+        XCTAssertEqual(links, [
+            "https://www.xiaohongshu.com/explore/\(a)?xsec_token=a%2Fb%2Bc%3D&xsec_source=pc_search",
+            "https://www.xiaohongshu.com/explore/\(b)?xsec_token=original&xsec_source=pc_search"
+        ])
+    }
+
+    func testXHSVideoDistinguishesMissingPageFromPlayerAndLogin() async throws {
+        let id = "0123456789abcdef01234567"
+        let url = try XCTUnwrap(URL(string: "https://www.xiaohongshu.com/explore/" + id))
+        let missing = try await run(XHSWebScripts.videoStatus,
+                                    html: "<main>你访问的页面不见了，你还可以</main><aside><video></video></aside>", at: url)
+        XCTAssertEqual(missing.raw["status"] as? String, "missing")
+        let login = try await run(XHSWebScripts.videoStatus, html: "<input type=password><p>页面不存在</p>", at: url)
+        XCTAssertEqual(login.raw["status"] as? String, "platform")
+        let ready = try await run(XHSWebScripts.videoStatus,
+                                  html: "<video width=320 height=180></video><p>页面不存在</p>", at: url)
+        XCTAssertEqual(ready.raw["status"] as? String, "player")
+        XCTAssertEqual(ready.raw["id"] as? String, id)
+        XCTAssertNil(ready.raw["src"])
+        let loading = try await run(XHSWebScripts.videoStatus, html: "<video hidden></video>", at: url)
+        XCTAssertEqual(loading.raw["status"] as? String, "waiting")
+    }
+
     func testDouyinUsesSelectedEntryAndExcludesRecommendationsAndPlayback() async throws {
         let search = try XCTUnwrap(OfficialPageURLs.searchURL(platform: .douyin, keyword: "海边"))
         let id = "1234567890123456789"

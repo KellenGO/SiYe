@@ -36,6 +36,40 @@ public extension SearchItem {
     }
 }
 
+/// 搜索结果里的 /search_result/{id} 是桌面搜索路由，手机网页不一定支持。
+/// 两个入口都由同一篇笔记生成，临时访问参数仅随站内导航使用。
+public struct XHSVideoPages: Equatable, Sendable {
+    public let id: String
+    public let desktop: URL
+    public let mobile: URL
+
+    public init?(_ item: SearchItem) {
+        let id = item.contentID.lowercased()
+        guard item.platform == .xhs, item.contentType == .video,
+              id.utf8.count == 24, id.allSatisfy({ $0.isASCII && $0.isHexDigit }),
+              let url = URLSafety.contentURL(item.url, platform: .xhs),
+              ["www.xiaohongshu.com", "xiaohongshu.com"].contains(url.host?.lowercased() ?? ""),
+              var parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              ["/search_result/", "/explore/", "/discovery/item/"].contains(where: {
+                  let path = parts.percentEncodedPath.lowercased()
+                  return path == $0 + id || path == $0 + id + "/"
+              }) else { return nil }
+
+        parts.fragment = nil
+        let access = (parts.percentEncodedQueryItems ?? []).filter {
+            ($0.name == "xsec_token" || $0.name == "xsec_source") && $0.value?.isEmpty == false
+        }
+        parts.percentEncodedQueryItems = access.isEmpty ? nil : access
+        parts.path = "/explore/" + id
+        guard let desktop = parts.url else { return nil }
+        parts.path = "/discovery/item/" + id
+        guard let mobile = parts.url else { return nil }
+        self.id = id
+        self.desktop = desktop
+        self.mobile = mobile
+    }
+}
+
 struct BilibiliVideoID {
     let queryItem: URLQueryItem
 

@@ -14,7 +14,7 @@ Debug 和通过 `ios/scripts/ios.sh package` 构建的 `codex/*` 分支真机包
 |---|---|---|
 | B站 | 原生请求，按返回状态翻页 | 内嵌[官方播放器](https://player.bilibili.com/)，视频评论可分页 |
 | 知乎 | 需要本机登录状态，每页最多 20 条 | 回答和文章可阅读，优先使用平台随搜索返回的可见正文。文下评论可分页，视频及问题页在应用内打开官方页面 |
-| 小红书 | WebKit 读取搜索页中可确认的首批笔记。搜索时由 `ios/SiYe/Platform/OfficialPageBridge.swift` 的 `HiddenWebPage.webView(_:decidePolicyFor:)` 取消所有不符合官方地址校验的主框架跳转，保留原页。拦截后仅已提交且关键词匹配的搜索页可提前轮询。首次加载遇到 HTTP 跳转时，`ios/SiYeCore/Sources/SiYeCore/Adapters/Web/WebAdapters.swift` 的 `OfficialPageURLs.xhsHTTPSRetry` 只允许官方 GET 地址用 HTTPS 重试一次。反馈仅记录页面类别、重试状态、加载阶段和匹配状态 | 原生图文和可滑动图集，视频用应用内官方页面，评论限网页可见内容 |
+| 小红书 | WebKit 读取搜索页中可确认的首批笔记。搜索时由 `ios/SiYe/Platform/OfficialPageBridge.swift` 的 `HiddenWebPage.webView(_:decidePolicyFor:)` 取消所有不符合官方地址校验的主框架跳转，保留原页。拦截后仅已提交且关键词匹配的搜索页可提前轮询。首次加载遇到 HTTP 跳转时，`ios/SiYeCore/Sources/SiYeCore/Adapters/Web/WebAdapters.swift` 的 `OfficialPageURLs.xhsHTTPSRetry` 只允许官方 GET 地址用 HTTPS 重试一次。反馈仅记录页面类别、重试状态、加载阶段和匹配状态 | 原生图文和可滑动图集。视频在应用内打开同一笔记的官方桌面详情页，遇到失效页再尝试一次手机详情页。评论限网页可见内容 |
 | 抖音 | 优先原生请求（匿名 `ttwid` + `a_bogus` 签名，遇验证自动切视频接口，支持翻页），首屏失败时兜底 WebKit | 原生图集，视频用应用内官方页面，评论限网页可见内容 |
 
 默认选中 B站与知乎。每个平台请求量可在 1 至 40 之间调节，默认 20，实际数量由平台上限和网页渲染情况决定。热搜只来自抖音、B站和知乎。首页榜单独立刷新，一路失败时仍能切换到其他榜单。
@@ -33,6 +33,7 @@ Debug 和通过 `ios/scripts/ios.sh package` 构建的 `codex/*` 分支真机包
 | 会话与请求范围 | 应用 `Platform/SessionStore.swift` 的 `cookieHeader`、`scan`、`clearWebData` 与 `OfficialPageSheet` 内置实时登录探测。Core `Models/SessionProfile.swift` 的 `BrowserIdentity`、`SessionEvidence`、`Models/Platform.swift` 的 `loginURL(desktop:)`、`acceptsSessionCookie`、`Support/Transport.swift` 的 `permitsRedirect`、`Text/TextClean.swift` 的 `URLSafety` |
 | 阅读与链接 | Core `Services/ReadingService.swift` 的 `detail`、`Reading/ReadingHTMLParser.swift` 的 `parse`。应用 `Features/Reading/ReadingView.swift`、`Features/Detail/ItemDetailSheet.swift`、`Features/Detail/ItemActions.swift` |
 | 封面与媒体 | Core `Models/ItemMedia.swift` 的 `imageURL` 和 `inlinePlayerURL`。应用 `DesignSystem/ItemPhoto.swift`、`Features/Reading/MediaPreview.swift`、`Features/Reading/NoteGallery.swift` |
+| 小红书视频 | Core `Models/ItemMedia.swift` 的 `XHSVideoPages.init` 校验原地址与笔记编号，保留临时访问参数。应用 `Platform/OfficialPageBridge.swift` 的 `checkVideo` 配合 `XHSWebScripts.videoStatus` 判断播放器、登录与失效页。`Features/Reading/MediaPreview.swift` 仅切换一次入口，不提取视频地址 |
 | 评论 | Core `Services/ReadingService.swift` 的 `comments` 和 `Reading/CommentPage.swift`。应用 `Features/Reading/CommentsSheet.swift` 和 `Platform/OfficialPageBridge.swift` 的 `readComments` |
 | 收藏与历史 | Core `Services/LibraryStore.swift` 的 `mutate`、`updateFavorite`、`renameFolder`、`recordVisit`、`clearAccessParameters`。应用 `Features/Favorites/FavoritesPage.swift`、`Features/Detail/LibraryEditors.swift`、`Features/History/HistoryPage.swift` |
 | 备份互导 | Core `Services/LibraryBackupCodec.swift` 的 `encode`、`decode` 和 `merge`。应用 `FavoritesPage` 的 `prepareExport` 和 `handleImport` |

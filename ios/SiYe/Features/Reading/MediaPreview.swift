@@ -93,19 +93,22 @@ struct MediaPreview: View {
     let showOriginal: () -> Void
     @State private var state = OfficialWebView.BrowserState()
     @State private var attempt = 0
+    @State private var mobileFallback = false
 
     var body: some View {
         if let url {
+            let video = XHSVideoPages(item)
             ZStack {
                 if let failure = state.failure {
                     VStack(spacing: 10) {
                         Text(failure).font(.subheadline).multilineTextAlignment(.center)
                         HStack(spacing: 18) {
                             Button("重新载入") {
+                                mobileFallback = false
                                 state = OfficialWebView.BrowserState()
                                 attempt += 1
                             }
-                            if url != item.originalPage, item.originalPage != nil {
+                            if (video != nil || url != item.originalPage), item.originalPage != nil {
                                 Button("查看原文", action: showOriginal)
                             }
                         }
@@ -118,7 +121,9 @@ struct MediaPreview: View {
                     if state.loading, item.inlinePlayerURL != nil, let cover = item.displayCover {
                         RemoteCover(url: cover, platform: item.platform, cornerRadius: 0)
                     }
-                    OfficialWebView(platform: item.platform, url: url, forLogin: false, state: $state)
+                    OfficialWebView(platform: item.platform, url: mobileFallback ? (video?.mobile ?? url) : url,
+                                    forLogin: false, desktopMode: video != nil && !mobileFallback,
+                                    xhsVideoID: video?.id, state: $state)
                         .id(attempt)
                     if state.loading {
                         // 网页可能已经可以交互，但视频还在缓冲。保持中央播放键可见。
@@ -132,6 +137,19 @@ struct MediaPreview: View {
                             .accessibilityIdentifier("mediaLoading")
                             .allowsHitTesting(false)
                     }
+                }
+            }
+            .onChange(of: state.videoMissing) { _, missing in
+                guard missing, video != nil else { return }
+                if mobileFallback {
+                    state = OfficialWebView.BrowserState(loading: false, failure: "小红书暂时无法打开这条视频，请重新搜索或查看原文")
+                } else {
+                    #if DEBUG || SIYE_FEEDBACK
+                    FeedbackLog.record("xhs video retry mobile")
+                    #endif
+                    mobileFallback = true
+                    state = OfficialWebView.BrowserState()
+                    attempt += 1
                 }
             }
         } else {

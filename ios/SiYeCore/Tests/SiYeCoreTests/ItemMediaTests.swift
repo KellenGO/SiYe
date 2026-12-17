@@ -15,6 +15,37 @@ final class ItemMediaTests: XCTestCase {
         XCTAssertNil(makeItem(id: "123", title: "示例", type: .note).inlinePlayerURL)
     }
 
+    func testXHSVideoUsesMatchingNoteRoutesAndPreservesEncodedAccessOnly() throws {
+        let id = "0123456789abcdef01234567"
+        let query = "xsec_token=a%2Fb%2Bc%3D&xsec_source=pc_search"
+        for prefix in ["search_result", "explore", "discovery/item"] {
+            let item = makeItem(.xhs, id: id, title: "海边", url: "https://www.xiaohongshu.com/\(prefix)/\(id)/?\(query)&extra=test#other")
+            let pages = try XCTUnwrap(XHSVideoPages(item))
+            XCTAssertEqual(pages.desktop.absoluteString, "https://www.xiaohongshu.com/explore/\(id)?\(query)")
+            XCTAssertEqual(pages.mobile.absoluteString, "https://www.xiaohongshu.com/discovery/item/\(id)?\(query)")
+            XCTAssertNil(item.publicURL?.query)
+        }
+        let restored = makeItem(.xhs, id: id, title: "历史", url: "https://www.xiaohongshu.com/search_result/" + id)
+        XCTAssertNil(try XCTUnwrap(XHSVideoPages(restored)).desktop.query)
+    }
+
+    func testXHSVideoDoesNotRewriteAnUnrelatedAddress() {
+        let id = "0123456789abcdef01234567"
+        for raw in [
+            "https://www.xiaohongshu.com/search_result/111111111111111111111111",
+            "https://www.xiaohongshu.com/user/profile/" + id,
+            "https://www.xiaohongshu.com.attacker.invalid/explore/" + id,
+            "https://user@www.xiaohongshu.com/explore/" + id,
+            "http://www.xiaohongshu.com/explore/" + id,
+            "https://unrelated.xiaohongshu.com/explore/" + id,
+        ] {
+            XCTAssertNil(XHSVideoPages(makeItem(.xhs, id: id, title: "视频", url: raw)))
+        }
+        let raw = "https://www.xiaohongshu.com/explore/" + id
+        XCTAssertNil(XHSVideoPages(makeItem(.xhs, id: id, title: "图文", url: raw, type: .note)))
+        XCTAssertNil(XHSVideoPages(makeItem(.douyin, id: id, title: "视频", url: raw)))
+    }
+
     func testCDNProtocolFallbackNeverAllowsAThirdPartyOrPlaintextRequest() {
         let good = "https://i1.hdslb.com/cover.jpg?index=1"
         XCTAssertEqual(Platform.bilibili.imageURL("http://i1.hdslb.com/cover.jpg?index=1")?.absoluteString, good)

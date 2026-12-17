@@ -22,13 +22,13 @@ public enum XHSWebScripts {
     ///   是抛「需要验证」还是「需要登录」，而不是在 JS 里猜。
     public static let extractResults = #"""
     (() => {
-      const unwrap = v => v && typeof v === 'object' && Object.prototype.hasOwnProperty.call(v, 'value') ? v.value : v;
+      const unwrap = v => v && typeof v === 'object' ? (v._rawValue ?? v._value ?? v.value ?? v) : v;
       const visible = e => !!e && e.getBoundingClientRect().width > 0 && e.getBoundingClientRect().height > 0;
-      const feeds = unwrap(window.__INITIAL_STATE__?.search?.feeds);
+      const feeds = unwrap(unwrap(window.__INITIAL_STATE__?.search)?.feeds);
       const feedByID = new Map();
       for (const feed of Array.isArray(feeds) ? feeds : []) {
         const id = feed && (feed.id || feed.noteId || feed.note_id);
-        if (id) feedByID.set(String(id).toLowerCase(), unwrap(feed.noteCard || feed.note_card) || {});
+        if (id) feedByID.set(String(id).toLowerCase(), feed);
       }
       const cards = location.pathname === '/search_result'
         ? [...document.querySelectorAll('section.note-item, .note-item')].filter(visible) : [];
@@ -43,7 +43,8 @@ public enum XHSWebScripts {
         if (!match) continue;
         const id = match[1].toLowerCase();
         if (feedByID.size > 0 && !feedByID.has(id)) continue;
-        const note = feedByID.get(id) || {};
+        const feed = feedByID.get(id);
+        const note = unwrap(feed?.noteCard || feed?.note_card) || {};
         const title = (card.querySelector('.title')?.innerText || card.querySelector('.title')?.textContent || '').trim();
         if (!title) continue;
         const author = (card.querySelector('.author .name, .author-wrapper .name, .name')?.innerText || '').trim();
@@ -55,6 +56,16 @@ public enum XHSWebScripts {
           .find(raw => typeof raw === 'string' && /^(?:https?:)?\/\/(?:[\w.-]+\.)?xhscdn\.com\//i.test(raw)) || '';
         const kind = note.type === 'video' || card.querySelector('.play-icon, .video-icon, [class*=video-play], video')
           ? 'video' : 'note';
+        // 部分卡片只在同 ID 的搜索数据里附带临时访问参数。链接已有值时保持原样。
+        if (kind === 'video' && !url.searchParams.get('xsec_token')) {
+          const token = unwrap(feed?.xsecToken ?? feed?.xsec_token ?? note.xsecToken ?? note.xsec_token);
+          if (typeof token === 'string' && token.length > 0 && token.length <= 2048) {
+            url.searchParams.set('xsec_token', token);
+          }
+        }
+        if (kind === 'video' && url.searchParams.get('xsec_token') && !url.searchParams.get('xsec_source')) {
+          url.searchParams.set('xsec_source', 'pc_search');
+        }
         items.push({ id, url: url.origin + url.pathname + url.search, title, author, metric, thumbnail, kind });
       }
       const text = document.body?.innerText || '';
@@ -70,6 +81,34 @@ public enum XHSWebScripts {
         empty,
         url: location.href
       });
+    })()
+    """#
+
+    /// 只探测官方页面的状态和已显示播放器的位置，不读取或转发媒体地址。
+    public static let videoStatus = #"""
+    (() => {
+      const visible = el => !!el && el.getBoundingClientRect().width > 0 && el.getBoundingClientRect().height > 0
+        && getComputedStyle(el).visibility !== 'hidden';
+      const shown = selector => [...document.querySelectorAll(selector)].some(visible);
+      const result = (status, fields = {}) => JSON.stringify({status, ...fields});
+      const body = (document.body?.innerText || '').trim();
+      if (shown('[id*=captcha], [class*=captcha], [class*=verify-wrap], [class*=login-modal], input[placeholder*=手机], input[type=password]') ||
+          /^(?:请完成安全验证|安全验证|笔记已删除|笔记暂不支持查看|内容不可见|仅自己可见|内容因违规无法查看)/m.test(body)) {
+        return result('platform');
+      }
+      const id = location.pathname.match(/^\/(?:explore|search_result|discovery\/item)\/([a-f0-9]{24})\/?$/i)?.[1]?.toLowerCase();
+      const current = window.__INITIAL_STATE__?.note?.currentNoteId;
+      const routed = current?._rawValue ?? current?._value ?? current?.value ?? current;
+      if (id && typeof routed === 'string' && routed && routed.toLowerCase() !== id) return result('waiting');
+      const video = [...document.querySelectorAll('video')].find(el => visible(el) &&
+        !el.closest('aside, .note-item, .recommend-list, .related-notes, [data-testid=recommendations]'));
+      if (id && video) {
+        const box = video.getBoundingClientRect();
+        return result('player', {id, x:box.left + window.scrollX, y:box.top + window.scrollY,
+                                 width:box.width, height:box.height});
+      }
+      if (!video && /你访问的页面不见了|页面不存在|找不到该页面|^404\s*(?:Not Found)?$/im.test(body)) return result('missing');
+      return result('waiting');
     })()
     """#
 

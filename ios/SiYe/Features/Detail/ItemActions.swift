@@ -2,7 +2,10 @@ import SwiftUI
 import SiYeCore
 
 extension SearchItem {
-    var originalPage: URL? { URLSafety.contentURL(url, platform: platform) }
+    var originalPage: URL? {
+        if platform == .xhs, contentType == .video { return XHSVideoPages(self)?.desktop }
+        return URLSafety.contentURL(url, platform: platform)
+    }
 
     var displayCover: URL? { platform.imageURL(coverURL) }
 }

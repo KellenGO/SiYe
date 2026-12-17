@@ -358,6 +358,7 @@ struct OfficialWebView: UIViewRepresentable {
     let url: URL
     let forLogin: Bool
     var desktopMode: Bool = false
+    var xhsVideoID: String? = nil
     @Binding var state: BrowserState
     var onWebView: (@MainActor (WKWebView?) -> Void)? = nil
     var onCookiesChanged: (@MainActor () -> Void)? = nil
@@ -366,6 +367,7 @@ struct OfficialWebView: UIViewRepresentable {
         var loading = true
         var host: String?
         var failure: String?
+        var videoMissing = false
     }
 
     func makeUIView(context: Context) -> WKWebView {
@@ -373,9 +375,9 @@ struct OfficialWebView: UIViewRepresentable {
         configuration.websiteDataStore = .default()
         configuration.allowsInlineMediaPlayback = true
         configuration.mediaTypesRequiringUserActionForPlayback = .all
-        configuration.defaultWebpagePreferences.preferredContentMode = forLogin
-            ? (desktopMode ? .desktop : .mobile)
-            : .recommended
+        let desktop = desktopMode && (forLogin || platform == .xhs)
+        configuration.defaultWebpagePreferences.preferredContentMode = desktop ? .desktop
+            : (forLogin || xhsVideoID != nil ? .mobile : .recommended)
         let isPlayer = url.host == "player.bilibili.com"
         #if DEBUG
         let isSample = isPlayer && ProcessInfo.processInfo.arguments.contains("-siye.uiTestReset")
@@ -385,8 +387,10 @@ struct OfficialWebView: UIViewRepresentable {
         }
         #endif
         let view = WKWebView(frame: .zero, configuration: configuration)
+        if forLogin || desktop || xhsVideoID != nil {
+            view.customUserAgent = BrowserIdentity.webUserAgent(desktop: desktop)
+        }
         if forLogin {
-            view.customUserAgent = BrowserIdentity.webUserAgent(desktop: desktopMode)
             view.uiDelegate = context.coordinator
             configuration.websiteDataStore.httpCookieStore.add(context.coordinator)
         }
@@ -416,6 +420,7 @@ struct OfficialWebView: UIViewRepresentable {
     func updateUIView(_ uiView: WKWebView, context: Context) {}
 
     static func dismantleUIView(_ uiView: WKWebView, coordinator: Coordinator) {
+        coordinator.cancelVideoCheck()
         if coordinator.forLogin {
             uiView.configuration.websiteDataStore.httpCookieStore.remove(coordinator)
             coordinator.onWebView?(nil)
@@ -430,6 +435,7 @@ struct OfficialWebView: UIViewRepresentable {
         Coordinator(
             platform: platform,
             forLogin: forLogin,
+            xhsVideoID: xhsVideoID,
             state: $state,
             onWebView: onWebView,
             onCookiesChanged: onCookiesChanged
@@ -441,18 +447,22 @@ struct OfficialWebView: UIViewRepresentable {
         private let platform: Platform
         let forLogin: Bool
         private let state: Binding<BrowserState>
+        private let xhsVideoID: String?
+        private var videoCheck: Task<Void, Never>?
         let onWebView: (@MainActor (WKWebView?) -> Void)?
         private let onCookiesChanged: (@MainActor () -> Void)?
 
         init(
             platform: Platform,
             forLogin: Bool,
+            xhsVideoID: String? = nil,
             state: Binding<BrowserState>,
             onWebView: (@MainActor (WKWebView?) -> Void)?,
             onCookiesChanged: (@MainActor () -> Void)?
         ) {
             self.platform = platform
             self.forLogin = forLogin
+            self.xhsVideoID = xhsVideoID
             self.state = state
             self.onWebView = onWebView
             self.onCookiesChanged = onCookiesChanged
@@ -504,7 +514,20 @@ struct OfficialWebView: UIViewRepresentable {
             return .allow
         }
 
+        func webView(_ webView: WKWebView, decidePolicyFor response: WKNavigationResponse) async -> WKNavigationResponsePolicy {
+            if xhsVideoID != nil, response.isForMainFrame,
+               let http = response.response as? HTTPURLResponse, [404, 410].contains(http.statusCode) {
+                #if DEBUG || SIYE_FEEDBACK
+                FeedbackLog.record("xhs video http=\(http.statusCode)")
+                #endif
+                state.wrappedValue.videoMissing = true
+                return .cancel
+            }
+            return .allow
+        }
+
         func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+            cancelVideoCheck()
             state.wrappedValue.loading = true
         }
 
@@ -515,6 +538,59 @@ struct OfficialWebView: UIViewRepresentable {
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             state.wrappedValue = BrowserState(loading: false, host: webView.url?.host)
             if forLogin { onCookiesChanged?() }
+            if let xhsVideoID { checkVideo(webView, id: xhsVideoID) }
+        }
+
+        func cancelVideoCheck() {
+            videoCheck?.cancel()
+            videoCheck = nil
+        }
+
+        private func checkVideo(_ view: WKWebView, id: String) {
+            cancelVideoCheck()
+            videoCheck = Task { @MainActor [weak self, weak view] in
+                for delay in [0, 350, 700, 1200, 1800, 2000] {
+                    do { try await Task.sleep(for: .milliseconds(delay)) } catch { return }
+                    guard let self, let view, let url = view.url, self.isAllowed(url) else { return }
+                    let route = OfficialPageURLs.xhsPageKind(url)
+                    guard route != "login", route != "challenge" else { return }
+                    let raw: String? = await withCheckedContinuation { continuation in
+                        view.evaluateJavaScript(XHSWebScripts.videoStatus) { result, _ in
+                            continuation.resume(returning: result as? String)
+                        }
+                    }
+                    guard !Task.isCancelled, view.url == url, let raw,
+                          let data = WebScriptEnvelope.decode(scriptResult: raw)?.raw,
+                          let status = data["status"] as? String else { continue }
+                    if status == "waiting" { continue }
+                    let matches = (data["id"] as? String) == id && url.lastPathComponent.lowercased() == id
+                    #if DEBUG || SIYE_FEEDBACK
+                    let category = ["player", "missing", "platform"].contains(status) ? status : "unknown"
+                    FeedbackLog.record("xhs video status=\(category) match=\(matches)")
+                    #endif
+                    if status == "missing" || (status == "player" && !matches) {
+                        self.state.wrappedValue.videoMissing = true
+                    } else if status == "player", matches {
+                        self.fitVideo(data, in: view)
+                    }
+                    return
+                }
+                #if DEBUG || SIYE_FEEDBACK
+                if !Task.isCancelled { FeedbackLog.record("xhs video player not detected") }
+                #endif
+            }
+        }
+
+        // 只调整初始视野，保留官方播放控件、播放器和用户后续的手动缩放。
+        private func fitVideo(_ data: [String: Any], in view: WKWebView) {
+            let scroll = view.scrollView
+            guard !scroll.isDragging, !scroll.isZooming, !scroll.isDecelerating,
+                  scroll.zoomScale <= scroll.minimumZoomScale + 0.01,
+                  let x = data["x"] as? Double, let y = data["y"] as? Double,
+                  let width = data["width"] as? Double, let height = data["height"] as? Double,
+                  (0...10000).contains(x), (0...10000).contains(y),
+                  (100...5000).contains(width), (100...5000).contains(height) else { return }
+            scroll.zoom(to: CGRect(x: x, y: y, width: width, height: height), animated: false)
         }
 
         func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: any Error) {
@@ -530,12 +606,14 @@ struct OfficialWebView: UIViewRepresentable {
         }
 
         private func handle(_ error: any Error) {
+            guard !state.wrappedValue.videoMissing else { return }
             let failure = error as NSError
             if failure.domain == NSURLErrorDomain && failure.code == NSURLErrorCancelled { return }
             failed("请检查网络连接后重试")
         }
 
         private func failed(_ message: String) {
+            cancelVideoCheck()
             state.wrappedValue = BrowserState(loading: false, failure: message)
         }
     }
@@ -571,7 +649,7 @@ struct OfficialPageSheet: View {
         self.forLogin = forLogin
         self.onVerifyNative = onVerifyNative
         self.onLoginVerified = onLoginVerified
-        _desktopMode = State(initialValue: BrowserIdentity.prefersDesktopForLogin(platform))
+        _desktopMode = State(initialValue: forLogin ? BrowserIdentity.prefersDesktopForLogin(platform) : platform == .xhs)
     }
 
     private var destination: URL? {
