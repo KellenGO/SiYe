@@ -64,6 +64,24 @@ struct RootView: View {
                 .transition(.opacity)
             }
         }
+        #if DEBUG || SIYE_FEEDBACK
+        .background {
+            if !ProcessInfo.processInfo.arguments.contains("-siye.uiTestReset") {
+                FeedbackAnchor(model: model).frame(width: 0, height: 0)
+            }
+        }
+        .onChange(of: model.searchSnapshot) { old, new in
+            for platform in new.platforms {
+                guard let state = new.states[platform], old.states[platform] != state else { continue }
+                FeedbackLog.record("search " + FeedbackLog.summary(state))
+            }
+        }
+        .onChange(of: model.sessionStatuses) { old, new in
+            for platform in Platform.allCases where old[platform] != new[platform] {
+                FeedbackLog.record("session \(platform.rawValue) \((new[platform] ?? .unknown).rawValue)")
+            }
+        }
+        #endif
         .tint(palette.brand)
         .preferredColorScheme(preferredScheme)
         .animation(.easeInOut(duration: 0.2), value: preferences.licenseAccepted)

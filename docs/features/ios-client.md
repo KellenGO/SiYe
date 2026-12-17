@@ -2,6 +2,12 @@
 
 **iOS 1.0.0（1）** 支持 iPhone 和 iPad，最低系统 27.0。默认 Bundle ID 为 `com.kellengo.siye`。使用、自签和构建命令见[打包说明](../../ios/README.md)，平台选择与存储取舍见[架构记录](../decisions/2026-12-15-iOS客户端架构.md)。
 
+## 开发版反馈
+
+Debug 和通过 `ios/scripts/ios.sh package` 构建的 `codex/*` 分支真机包启用反馈，其他分支可设置 `SIYE_FEEDBACK=1`。常规 Release 默认关闭。拖动右侧瓢虫可避开控件。遇到问题立即点它，补充操作、预期和实际表现，复制文本或分享报告。截图在点击时取自当前应用窗口，仅在内存中预览，默认不附带。分享前检查私人信息。
+
+`ios/SiYe/App/DeveloperFeedback.swift` 的 `FeedbackLog.report` 汇总版本、系统、窗口尺寸、所在标签或阅读页、弹窗状态、平台会话状态和搜索结果数量。`FeedbackLog.record` 只在内存保留最近 60 条事件，重启清空。日志不写搜索词、账号标识、Cookie、原始错误和网址，不自动上传。`FeedbackAnchor.Anchor.openReport` 打开本地预览。
+
 ## 平台能力
 
 | 平台 | 搜索与分页 | 阅读或打开 |

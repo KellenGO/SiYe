@@ -44,6 +44,12 @@ struct MainTabs: View {
                 .tabItem { Label("设置", systemImage: "gearshape") }
                 .tag(Tab.settings)
         }
+        #if DEBUG || SIYE_FEEDBACK
+        .onChange(of: feedbackPage, initial: true) {
+            model.feedbackPage = feedbackPage
+            FeedbackLog.record("page " + feedbackPage)
+        }
+        #endif
         .tint(theme.brand)
         .environment(\.openAccounts, OpenAccountsAction { platform in
             accountsFocus = platform
@@ -64,6 +70,20 @@ struct MainTabs: View {
             if keyword.isEmpty { showsResults = false }
         }
     }
+
+    #if DEBUG || SIYE_FEEDBACK
+    private var feedbackPage: String {
+        switch tab {
+        case .search:
+            if let target = model.activeReading { return "阅读 " + target.item.platform.displayName }
+            return showsResults ? "搜索结果" : "搜索首页"
+        case .favorites: return "收藏"
+        case .history: return "历史"
+        case .accounts: return "账号"
+        case .settings: return "设置"
+        }
+    }
+    #endif
 
     private var searchTab: some View {
         NavigationStack {

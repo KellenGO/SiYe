@@ -131,9 +131,15 @@ private final class HiddenWebPage: NSObject, WKNavigationDelegate {
         if !frame.isMainFrame { return .allow }
         if isSearch, let url = action.request.url,
            OfficialPageURLs.cancelWithoutClosingSearch(url, platform: platform) {
+            #if DEBUG || SIYE_FEEDBACK
+            FeedbackLog.record(url.scheme == "about" ? "xhs skipped blank" : "xhs skipped app launch")
+            #endif
             return .cancel
         }
         guard let url = action.request.url, URLSafety.contentURL(url.absoluteString, platform: platform) != nil else {
+            #if DEBUG || SIYE_FEEDBACK
+            FeedbackLog.record("\(platform.rawValue) blocked non-official navigation")
+            #endif
             close(.unsupported)
             return .cancel
         }
@@ -186,6 +192,9 @@ final class OfficialPageBridge: WebReadingBridge {
         }
         let script = platform == .xhs ? XHSWebScripts.extractResults : DouyinWebScripts.extractResults
         let webPage = makePage(for: platform)
+        #if DEBUG || SIYE_FEEDBACK
+        FeedbackLog.record("\(platform.rawValue) loading search page")
+        #endif
         webPage.isSearch = true
         defer { release(webPage) }
         try await webPage.load(url)
@@ -193,6 +202,10 @@ final class OfficialPageBridge: WebReadingBridge {
             try await Task.sleep(for: .milliseconds(attempt == 0 ? 350 : 750))
             let raw = try await webPage.evaluate(script)
             if let envelope = WebScriptEnvelope.decode(scriptResult: raw), let finalURL = webPage.currentURL {
+                #if DEBUG || SIYE_FEEDBACK
+                let matched = OfficialPageURLs.matchesSearch(finalURL, platform: platform, keyword: keyword)
+                FeedbackLog.record("\(platform.rawValue) probe=\(attempt + 1) match=\(matched) cards=\(envelope.items.count) login=\(envelope.loginVisible) challenge=\(envelope.challenge) empty=\(envelope.empty)")
+                #endif
                 do {
                     if let result = try OfficialPageResponse.search(
                         envelope, at: finalURL, platform: platform, keyword: keyword, page: page

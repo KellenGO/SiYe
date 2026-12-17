@@ -14,7 +14,14 @@ xcodebuild -version
 xcrun --sdk iphoneos --show-sdk-version
 
 if [[ "$mode" == package ]]; then
+    feedback=""
+    branch="${GITHUB_REF_NAME:-$(git branch --show-current 2>/dev/null || true)}"
+    if [[ "$branch" == codex/* || "${SIYE_FEEDBACK:-0}" == 1 ]]; then
+        feedback=SIYE_FEEDBACK
+    fi
+    revision="$(git rev-parse --short HEAD 2>/dev/null || echo local)"
     xcodebuild build "${project[@]}" -configuration Release -sdk iphoneos \
+        "SWIFT_ACTIVE_COMPILATION_CONDITIONS=\$(inherited) $feedback" "SIYE_REVISION=$revision" \
         -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO \
         CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" | tee "$out/device.log"
     app="$out/DerivedData/Build/Products/Release-iphoneos/SiYe.app"

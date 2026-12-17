@@ -42,7 +42,7 @@
 | 长列表的「显示更多」与「返回顶部」 | [features/long-list-navigation.md](features/long-list-navigation.md) | `webui/src/components/search/ResultTabs.tsx`、`webui/src/components/layout/ScrollToTopButton.tsx`、`webui/src/index.css` |
 | 本机接口来源校验（只允许本机页面调用） | [features/local-api-guard.md](features/local-api-guard.md) | `api/routers/local_guard.py`、`api/routers/*.py` |
 | 平台没搜到时的原因提示（含疑似风控） | [features/platform-failure-reasons.md](features/platform-failure-reasons.md) | `webui/src/components/search/{SearchPage,PlatformStatus}.tsx`、`aggregate_search/worker.py` |
-| 四野 iOS 27.0、站内阅读、收藏互导与自签 | [features/ios-client.md](features/ios-client.md) · [打包说明](../ios/README.md) | `ios/SiYe/App/AppModel.swift`、`ios/SiYeCore/`、`ios/SiYe.xcodeproj`、`ios/scripts/ios.sh`、`.github/workflows/ios.yml` |
+| 四野 iOS 27.0、站内阅读、开发版反馈、收藏互导与自签 | [features/ios-client.md](features/ios-client.md) · [打包说明](../ios/README.md) | `ios/SiYe/App/AppModel.swift`、`ios/SiYeCore/`、`ios/SiYe.xcodeproj`、`ios/scripts/ios.sh`、`.github/workflows/ios.yml` |
 
 ## 其他文档
 

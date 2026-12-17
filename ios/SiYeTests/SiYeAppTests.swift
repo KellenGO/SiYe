@@ -10,6 +10,18 @@ import SiYeCore
 
 @MainActor
 final class SiYeAppTests: XCTestCase {
+    #if DEBUG
+    func testFeedbackExcludesRawFailureAndBoundsHistory() {
+        let state = PlatformSearchState(platform: .xhs, status: .failed,
+                                        failure: PlatformError(.parse, "secret URL and keyword"))
+        XCTAssertEqual(FeedbackLog.summary(state), "xhs failed page=0 count=0 error=parse")
+        for i in 0...60 { FeedbackLog.record("sample \(i)") }
+        XCTAssertEqual(FeedbackLog.lines.count, 60)
+        XCTAssertTrue(FeedbackLog.lines.first?.hasSuffix("sample 1") == true)
+        XCTAssertTrue(FeedbackLog.lines.last?.hasSuffix("sample 60") == true)
+    }
+    #endif
+
     func testAccentChoicesMatchDesktopPalette() {
         // 桌面端 webui/src/store/themeStore.ts 的 8 个主题色。
         XCTAssertEqual(AccentColorChoice.allCases.map(\.rawValue), [

@@ -29,6 +29,9 @@ final class AppModel: ObservableObject {
     @Published private(set) var sessionStatuses: [Platform: SessionStore.SessionStatus] = [:]
     @Published private(set) var isClearingSessions = false
     @Published private(set) var sessionChecks: [Platform: UUID] = [:]
+    #if DEBUG || SIYE_FEEDBACK
+    var feedbackPage = "使用须知"
+    #endif
     @Published var toast: ToastMessage?
     /// 当前阅读的内容（从搜索结果 / 收藏 / 历史进入）。
     @Published var activeReading: ReadingTarget?
@@ -233,8 +236,15 @@ final class AppModel: ObservableObject {
     /// 「没读到」。
     func loadReading(_ item: SearchItem) async throws -> ReadingDetail {
         do {
-            return try await reading.detail(for: item)
+            let detail = try await reading.detail(for: item)
+            #if DEBUG || SIYE_FEEDBACK
+            FeedbackLog.record("reading \(item.platform.rawValue) loaded")
+            #endif
+            return detail
         } catch let error as PlatformError {
+            #if DEBUG || SIYE_FEEDBACK
+            FeedbackLog.record("reading \(item.platform.rawValue) \(error.kind.rawValue)")
+            #endif
             throw error
         } catch {
             throw PlatformError(.network)
