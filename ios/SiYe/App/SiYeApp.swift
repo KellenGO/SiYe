@@ -66,9 +66,13 @@ struct RootView: View {
         }
         #if DEBUG || SIYE_FEEDBACK
         .background {
+            #if DEBUG
             if !ProcessInfo.processInfo.arguments.contains("-siye.uiTestReset") {
                 FeedbackAnchor(model: model).frame(width: 0, height: 0)
             }
+            #else
+            FeedbackAnchor(model: model).frame(width: 0, height: 0)
+            #endif
         }
         .onChange(of: model.searchSnapshot) { old, new in
             for platform in new.platforms {
