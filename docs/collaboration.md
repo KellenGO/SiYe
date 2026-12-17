@@ -8,6 +8,7 @@
 
 | 任务 ID | 负责人 / 会话 | worktree / 分支 / 起始 HEAD | 修改范围 | 状态 / 下一步 |
 |---|---|---|---|---|
+| IOS-V1-20261215 | Codex | C:/Users/Kellen/.codex/worktrees/ios-v1-media/MediaCrawler-main · 本地 codex/ios-v1-media · 8a22f80 | ios/、.github/workflows/ios.yml、docs/features/ios-client.md、CHANGELOG.md 及相关 iOS 文档 | 继续四野 iOS 27。补齐封面、应用内视频图文和评论查看，推送范围限远端 codex/ios-v1。保留原工作区的桌面端合并。 |
 
 ## 待接手事项
 
