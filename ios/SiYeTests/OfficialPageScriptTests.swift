@@ -5,7 +5,7 @@ import SiYeCore
 /// 在真实 WebKit 布局引擎中跑生产脚本。HTML 全部内联，禁止子资源，隔离网页登录数据。
 @MainActor
 final class OfficialPageScriptTests: XCTestCase {
-    private func run(_ script: String, html: String, at url: URL) async throws -> WebScriptEnvelope {
+    private func run(_ script: String, html: String, at url: URL, setup: String = "") async throws -> WebScriptEnvelope {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
         configuration.defaultWebpagePreferences.preferredContentMode = .desktop
@@ -24,7 +24,7 @@ final class OfficialPageScriptTests: XCTestCase {
         }
         XCTAssertFalse(page.isLoading)
         // 内存文档的地址可能是 about:blank。用传给 WebKit 的 baseURL 表示对应的平台路由。
-        let source = "((location) => \(script))(new URL(document.baseURI))"
+        let source = "((location) => { \(setup); return (\(script)); })(new URL(document.baseURI))"
         let raw: String = try await withCheckedThrowingContinuation { continuation in
             page.evaluateJavaScript(source) { result, error in
                 if let error { continuation.resume(throwing: error) }
@@ -118,9 +118,12 @@ final class OfficialPageScriptTests: XCTestCase {
     func testSessionProbeHandlesVue3RefAndDouyinProfileURL() async throws {
         let xhsURL = try XCTUnwrap(URL(string: "https://www.xiaohongshu.com/explore"))
         let xhsScript = try XCTUnwrap(SessionProbeScripts.script(for: .xhs))
-        let xhsEnvelope = try await run(xhsScript, html: """
-        <script>window.__INITIAL_STATE__ = { user: { loggedIn: { _rawValue: true } } };</script>
-        """, at: xhsURL)
+        let xhsEnvelope = try await run(
+            xhsScript,
+            html: "<main></main>",
+            at: xhsURL,
+            setup: "window.__INITIAL_STATE__ = { user: { loggedIn: { _rawValue: true } } };"
+        )
         XCTAssertEqual(JSONValue.bool(xhsEnvelope.raw["auth"]), true)
 
         let douyinURL = try XCTUnwrap(URL(string: "https://www.douyin.com/user/MS4wLjABAAAA_test_profile"))
