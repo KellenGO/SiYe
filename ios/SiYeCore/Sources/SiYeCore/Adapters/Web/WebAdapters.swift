@@ -404,10 +404,18 @@ public enum DouyinWebParser {
 
 /// 官方页面地址（搜索 / 登录跳转）。纯函数，便于测试与复用。
 public enum OfficialPageURLs {
-    /// 仅取消搜索页的唤端或空白跳转，绝不加载这些目标。
-    public static func cancelWithoutClosingSearch(_ url: URL, platform: Platform) -> Bool {
-        guard platform == .xhs else { return false }
-        return url.absoluteString == "about:blank" || ["xhsdiscover", "xiaohongshu"].contains(url.scheme?.lowercased() ?? "")
+    /// 小红书搜索遇到非官方主框架跳转时只取消跳转。只返回固定分类，不泄露目标地址。
+    public static func blockedSearchTarget(_ url: URL?, platform: Platform) -> String? {
+        guard platform == .xhs else { return nil }
+        guard let url else { return "missing" }
+        guard URLSafety.contentURL(url.absoluteString, platform: platform) == nil else { return nil }
+        switch url.scheme?.lowercased() {
+        case "https": return "rejected-https"
+        case "http": return "http"
+        case "about": return "about"
+        case "xhsdiscover", "xiaohongshu": return "app"
+        default: return "other"
+        }
     }
 
     /// 官方搜索页。小红书与抖音的网页搜索入口；B站/知乎走原生请求，返回 nil。

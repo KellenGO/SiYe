@@ -31,7 +31,9 @@ private enum HiddenWebHost {
 @MainActor
 private final class HiddenWebPage: NSObject, WKNavigationDelegate {
     let platform: Platform
-    var isSearch = false
+    var searchKeyword: String?
+    private var hasCommitted = false
+    private var blockedSearchJump = false
     private var webView: WKWebView?
     private var hostView: UIView?
     private var timeout: Task<Void, Never>?
@@ -106,6 +108,12 @@ private final class HiddenWebPage: NSObject, WKNavigationDelegate {
         timeout?.cancel()
         timeout = Task { @MainActor [weak self] in
             do { try await Task.sleep(for: .seconds(seconds)) } catch { return }
+            #if DEBUG || SIYE_FEEDBACK
+            if let self, self.searchKeyword != nil {
+                let stage = self.navigation == nil ? "script" : "load"
+                FeedbackLog.record("\(self.platform.rawValue) timeout stage=\(stage)")
+            }
+            #endif
             self?.close(.network)
         }
     }
@@ -129,11 +137,14 @@ private final class HiddenWebPage: NSObject, WKNavigationDelegate {
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
         guard let frame = action.targetFrame else { return .cancel }
         if !frame.isMainFrame { return .allow }
-        if isSearch, let url = action.request.url,
-           OfficialPageURLs.cancelWithoutClosingSearch(url, platform: platform) {
+        if searchKeyword != nil, let kind = OfficialPageURLs.blockedSearchTarget(action.request.url, platform: platform) {
+            blockedSearchJump = true
             #if DEBUG || SIYE_FEEDBACK
-            FeedbackLog.record(url.scheme == "about" ? "xhs skipped blank" : "xhs skipped app launch")
+            let phase = !hasCommitted ? "provisional" : (navigation == nil ? "loaded" : "committed")
+            FeedbackLog.record("xhs blocked target=\(kind) phase=\(phase) match=\(hasMatchingSearchPage)")
             #endif
+            // 原页面可能因新导航被打断，不再收到 didFinish。已提交的同词页可直接进入轮询。
+            if hasMatchingSearchPage { finishLoading() }
             return .cancel
         }
         guard let url = action.request.url, URLSafety.contentURL(url.absoluteString, platform: platform) != nil else {
@@ -146,19 +157,50 @@ private final class HiddenWebPage: NSObject, WKNavigationDelegate {
         return .allow
     }
 
-    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        guard webView === self.webView, let pending = self.navigation else { return }
+    private var hasMatchingSearchPage: Bool {
+        guard hasCommitted, let searchKeyword, let currentURL else { return false }
+        return OfficialPageURLs.matchesSearch(currentURL, platform: platform, keyword: searchKeyword)
+    }
+
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        guard webView === self.webView else { return }
+        hasCommitted = true
+    }
+
+    private func finishLoading() {
+        guard let pending = navigation else { return }
         timeout?.cancel()
-        self.navigation = nil
+        navigation = nil
         pending.resume()
     }
 
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        if webView === self.webView { finishLoading() }
+    }
+
+    private func navigationFailed(_ view: WKWebView, error: NSError, provisional: Bool) {
+        guard view === webView else { return }
+        let cancelled = (error.domain == NSURLErrorDomain && error.code == NSURLErrorCancelled)
+            || (error.domain == "WebKitErrorDomain" && error.code == 102)
+        let keepPage = blockedSearchJump && cancelled && hasMatchingSearchPage
+        #if DEBUG || SIYE_FEEDBACK
+        if searchKeyword != nil {
+            FeedbackLog.record("\(platform.rawValue) navigation failure provisional=\(provisional) cancelled=\(cancelled) retained=\(keepPage)")
+        }
+        #endif
+        if keepPage {
+            finishLoading()
+        } else {
+            close(.network)
+        }
+    }
+
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: any Error) {
-        if webView === self.webView { close(.network) }
+        navigationFailed(webView, error: error as NSError, provisional: false)
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: any Error) {
-        if webView === self.webView { close(.network) }
+        navigationFailed(webView, error: error as NSError, provisional: true)
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
@@ -195,7 +237,7 @@ final class OfficialPageBridge: WebReadingBridge {
         #if DEBUG || SIYE_FEEDBACK
         FeedbackLog.record("\(platform.rawValue) loading search page")
         #endif
-        webPage.isSearch = true
+        webPage.searchKeyword = keyword
         defer { release(webPage) }
         try await webPage.load(url)
         for attempt in 0..<7 {

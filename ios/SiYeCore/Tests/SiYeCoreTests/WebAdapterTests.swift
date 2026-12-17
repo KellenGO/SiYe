@@ -11,18 +11,23 @@ import XCTest
 @testable import SiYeCore
 
 final class WebAdapterTests: XCTestCase {
-    func testXHSSearchCancelsOnlyAppAndBlankNavigationsWithoutClosing() throws {
-        for raw in ["xhsdiscover://search", "xiaohongshu://open", "about:blank"] {
+    func testXHSSearchBlocksUnknownTargetsWithoutExposingAddresses() throws {
+        for (raw, kind) in [
+            ("xhsdiscover://search", "app"), ("xiaohongshu://open", "app"), ("about:blank", "about"),
+            ("unknown://open?token=private", "other"), ("http://www.xiaohongshu.com/", "http"),
+            ("https://xiaohongshu.com.example.org/?keyword=private", "rejected-https"),
+            ("https://www.xiaohongshu.com:8080/", "rejected-https")
+        ] {
             let url = try XCTUnwrap(URL(string: raw))
-            XCTAssertTrue(OfficialPageURLs.cancelWithoutClosingSearch(url, platform: .xhs))
-            XCTAssertFalse(OfficialPageURLs.cancelWithoutClosingSearch(url, platform: .douyin))
+            XCTAssertEqual(OfficialPageURLs.blockedSearchTarget(url, platform: .xhs), kind)
+            XCTAssertNil(OfficialPageURLs.blockedSearchTarget(url, platform: .douyin))
             XCTAssertNil(URLSafety.contentURL(raw, platform: .xhs))
         }
+        XCTAssertEqual(OfficialPageURLs.blockedSearchTarget(nil, platform: .xhs), "missing")
         let search = try XCTUnwrap(OfficialPageURLs.searchURL(platform: .xhs, keyword: "上饶"))
+        XCTAssertNil(OfficialPageURLs.blockedSearchTarget(search, platform: .xhs))
         XCTAssertTrue(OfficialPageURLs.matchesSearch(search, platform: .xhs, keyword: "上饶"))
-        for url in [search, try XCTUnwrap(URL(string: "https://example.org/"))] {
-            XCTAssertFalse(OfficialPageURLs.cancelWithoutClosingSearch(url, platform: .xhs))
-        }
+        XCTAssertFalse(OfficialPageURLs.matchesSearch(search, platform: .xhs, keyword: "其他"))
     }
 
     // MARK: 信封解码
