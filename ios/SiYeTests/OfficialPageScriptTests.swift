@@ -144,6 +144,76 @@ final class OfficialPageScriptTests: XCTestCase {
         XCTAssertTrue(result.visibleOnly)
     }
 
+    func testXHSCommentGroupsAndSiblingReplyContainersPreserveTargets() async throws {
+        let id = "0123456789abcdef01234567"
+        let url = try XCTUnwrap(URL(string: "https://www.xiaohongshu.com/explore/" + id))
+        let item = SearchItem(platform: .xhs, contentID: id, contentType: .video, title: "沿海", url: url.absoluteString)
+        let page = try await run(WebCommentScript.visible, html: """
+        <main class="comments-list">
+          <div class="parent-comment">
+            <div class="comment-item" id="comment-1"><b class="name">岛屿</b><div class="content">几点拍的</div></div>
+            <div class="reply-container">
+              <div class="comment-item" id="comment-2"><b class="name">长夏</b><div class="content">清晨</div></div>
+              <div class="comment-item" data-comment-id="3" data-target-comment-id="2"><div class="content">谢谢</div></div>
+            </div>
+          </div>
+          <div class="comment-item" id="comment-4"><div class="content">另一楼</div></div>
+          <div class="reply-container">
+            <div class="comment-item" id="comment-5"><div class="content">同意</div></div>
+            <div aria-hidden="true"><div class="comment-item" id="comment-6"><div class="content">已隐藏</div></div></div>
+          </div>
+        </main>
+        """, at: url)
+        let result = try XCTUnwrap(OfficialPageResponse.comments(page, at: url, item: item))
+        XCTAssertEqual(result.comments.map(\.id), ["1", "4"])
+        XCTAssertEqual(result.comments.first?.replies.map(\.text), ["清晨", "谢谢"])
+        XCTAssertEqual(result.comments.first?.replies.last?.replyToAuthor, "长夏")
+        XCTAssertEqual(result.comments.last?.replies.map(\.id), ["5"])
+    }
+
+    func testFlatXHSCommentsUseOnlyMatchingNoteRelationshipsAndVisibleText() async throws {
+        let id = "0123456789abcdef01234567"
+        let url = try XCTUnwrap(URL(string: "https://www.xiaohongshu.com/explore/" + id))
+        let item = SearchItem(platform: .xhs, contentID: id, contentType: .note, title: "山谷", url: url.absoluteString)
+        let html = """
+        <div class="comments-container">
+          <div class="comment-item" id="comment-r"><div class="content">谢谢</div></div>
+          <div class="comment-item" id="comment-p"><div class="content">地点</div></div>
+          <div class="comment-item" id="comment-q"><span class="name">云朵</span><div class="content">山脚</div></div>
+          <div class="comment-item" id="comment-a"><div class="content">独立</div></div>
+        </div>
+        """
+        let setup = """
+        window.__INITIAL_STATE__ = {note:{currentNoteId:{_rawValue:'\(id)'},noteDetailMap:{'\(id)':{
+          comments:{list:[{id:'p',subComments:[{id:'r',targetComment:{id:'q'}},{id:'q'},{id:'z',content:'未显示'}]}]}
+        }}}}
+        """
+        let page = try await run(WebCommentScript.visible, html: html, at: url, setup: setup)
+        let result = try XCTUnwrap(OfficialPageResponse.comments(page, at: url, item: item))
+        XCTAssertEqual(result.comments.map(\.id), ["p", "a"])
+        XCTAssertEqual(result.comments.first?.replies.map(\.id), ["r", "q"])
+        XCTAssertEqual(result.comments.first?.replies.first?.replyToAuthor, "云朵")
+        let switched = try await run(WebCommentScript.visible, html: html, at: url,
+                                     setup: setup + "; window.__INITIAL_STATE__.note.currentNoteId='aaaaaaaaaaaaaaaaaaaaaaaa'")
+        XCTAssertNil(try OfficialPageResponse.comments(switched, at: url, item: item))
+    }
+
+    func testNestedDouyinCommentDoesNotSupplyMissingParentText() async throws {
+        let id = "1234567890123456789"
+        let url = try XCTUnwrap(URL(string: "https://www.douyin.com/video/" + id))
+        let item = SearchItem(platform: .douyin, contentID: id, contentType: .video, title: "山谷", url: url.absoluteString)
+        let page = try await run(WebCommentScript.visible, html: """
+        <div data-e2e="comment-list">
+          <div data-e2e="comment-item" id="p">
+            <div data-e2e="comment-item" id="r"><div data-e2e="comment-text">仍可见</div></div>
+          </div>
+        </div>
+        """, at: url)
+        let result = try XCTUnwrap(OfficialPageResponse.comments(page, at: url, item: item))
+        XCTAssertEqual(result.comments.map(\.id), ["r"])
+        XCTAssertEqual(result.comments.first?.isReply, true)
+    }
+
     func testLoginPromptIsNotAnEmptySuccess() async throws {
         let url = try XCTUnwrap(OfficialPageURLs.searchURL(platform: .xhs, keyword: "日落"))
         let envelope = try await run(XHSWebScripts.extractResults, html: "<input placeholder='手机号'>", at: url)

@@ -319,11 +319,18 @@ final class OfficialPageBridge: WebReadingBridge {
         let page = makePage(for: item.platform)
         defer { release(page) }
         try await page.load(url)
+        var sawList = false
         for attempt in 0..<5 {
             try await Task.sleep(for: .milliseconds(attempt == 0 ? 250 : 650))
             let raw = try await page.evaluate(WebCommentScript.visible)
             guard let envelope = WebScriptEnvelope.decode(scriptResult: raw), let current = page.currentURL else { continue }
-            if let result = try OfficialPageResponse.comments(envelope, at: current, item: item) { return result }
+            if let result = try OfficialPageResponse.comments(envelope, at: current, item: item) {
+                // 先渲染主评、下一帧才挂载子回复时，给当前页面一次补齐机会。
+                if sawList || attempt == 4 || result.comments.contains(where: { !$0.replies.isEmpty }) {
+                    return result
+                }
+                sawList = true
+            }
         }
         throw PlatformError(.unsupported, "网页暂未显示评论，可在原文展开查看")
     }

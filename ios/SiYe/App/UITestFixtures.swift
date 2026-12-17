@@ -144,7 +144,13 @@ struct UITestFixtures: HTTPTransport, WebReadingBridge {
         }
         let data = WebScriptEnvelope(json: [
             "id": noteID, "url": item.url,
-            "items": [["id": "1", "author": "岛屿", "text": "第二张的光真好。"]]
+            "items": [
+                ["id": "1", "author": "岛屿", "text": "第二张的光真好。"],
+                ["id": "2", "author": "长夏", "text": "清晨拍的。", "threadID": "1"],
+                ["id": "3", "author": "海风", "text": "我也想去。", "threadID": "1", "parentID": "2"],
+                ["id": "4", "author": "云朵", "text": "好美。", "threadID": "1"],
+                ["id": "5", "author": "细雨", "text": "下次一起走吧。", "threadID": "1"]
+            ]
         ])
         guard let page = try OfficialPageResponse.comments(data, at: url, item: item) else { throw PlatformError(.parse) }
         return page

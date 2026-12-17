@@ -34,7 +34,7 @@ Debug 和通过 `ios/scripts/ios.sh package` 构建的 `codex/*` 分支真机包
 | 阅读与链接 | Core `Services/ReadingService.swift` 的 `detail`、`Reading/ReadingHTMLParser.swift` 的 `parse`。应用 `Features/Reading/ReadingView.swift`、`Features/Detail/ItemDetailSheet.swift`、`Features/Detail/ItemActions.swift` |
 | 封面与媒体 | Core `Models/ItemMedia.swift` 的 `imageURL` 和 `inlinePlayerURL`。应用 `DesignSystem/ItemPhoto.swift`、`Features/Reading/MediaPreview.swift`、`Features/Reading/NoteGallery.swift` |
 | 小红书视频 | Core `Models/ItemMedia.swift` 的 `XHSVideoPages.init` 校验原地址与笔记编号，保留临时访问参数。应用 `Platform/OfficialPageBridge.swift` 的 `checkVideo` 配合 `XHSWebScripts.videoStatus` 判断播放器、登录与失效页。`Features/Reading/MediaPreview.swift` 仅切换一次入口，不提取视频地址 |
-| 评论 | Core `Services/ReadingService.swift` 的 `comments` 和 `Reading/CommentPage.swift`。应用 `Features/Reading/CommentsSheet.swift` 和 `Platform/OfficialPageBridge.swift` 的 `readComments` |
+| 评论 | Core `Services/ReadingService.swift` 的 `comments`、`Adapters/Web/WebScripts.swift` 的 `WebCommentScript.visible` 和 `Reading/CommentPage.swift` 的 `CommentPage.init`。应用 `Platform/OfficialPageBridge.swift` 的 `readComments` 和 `Features/Reading/CommentsSheet.swift` 的 `thread` |
 | 收藏与历史 | Core `Services/LibraryStore.swift` 的 `mutate`、`updateFavorite`、`renameFolder`、`recordVisit`、`clearAccessParameters`。应用 `Features/Favorites/FavoritesPage.swift`、`Features/Detail/LibraryEditors.swift`、`Features/History/HistoryPage.swift` |
 | 备份互导 | Core `Services/LibraryBackupCodec.swift` 的 `encode`、`decode` 和 `merge`。应用 `FavoritesPage` 的 `prepareExport` 和 `handleImport` |
 | 外观与记录选项 | 应用 `App/AppPreferences.swift`、`DesignSystem/Theme.swift`、`DesignSystem/Landscape.swift`、`Features/Settings/SettingsPage.swift` |
@@ -44,6 +44,7 @@ Debug 和通过 `ios/scripts/ios.sh package` 构建的 `codex/*` 分支真机包
 - 跨平台任务独立进行。停止、单平台重试和加载下一页不得用迟到的旧响应覆盖其他平台的结果。筛选对组内每个来源生效，匹配次要来源时可以从该来源进入。
 - 搜索默认封面网格，可切换列表。无图时展示标题。卡片时钟只切换稍后再看，不计入浏览。搜索、其他来源、历史与收藏点开后走同一浏览页，详情面板不会重复记一次访问。
 - 仅向对应平台的 HTTPS 图片主机请求媒体，缩略图与大图分开缓存。文章配图按正文顺序显示，图集以首图确定高度。浏览页关闭后暂停播放。评论仅在展开面板时读取，游标绑定内容与会话，不跨作品拼接。窗口关闭会释放评论。
+- 评论按主评和回复显示。网页只读取已显示的正文，用同一作品内的评论容器、编号和回复目标关联。能确认对象时显示“甲 回复 乙”，无法确定所属主评时独立显示。每楼默认显示前三条回复，其余已加载回复可展开、收起。不会为每条评论再发请求。
 - 搜索词与浏览历史分别控制。停记后已有记录保留，本次未记录的搜索在离开结果页后失效。关闭本机记录不会改变平台端的行为。
 - 登录、验证码和访问限制由平台处理。登录窗口默认使用手机版 Safari 身份（右上角可切换桌面版兜底），支持页内实时识别 Cookie 与状态并在冷启动时凭 SHA-256 指纹恢复；网页不匹配所选关键词或内容编号时不展示推荐内容。没有明确的空态时，解析失败与无结果分别处理。阅读页明确区分摘要、正文和受限提示。
 - 知乎搜索随附正文最多复用 10 分钟，完整阅读结果最多缓存 2 分钟。清除网页数据会取消相关请求并使缓存失效。解除授权、平台改版或临时参数过期后，已保存的原文可能需要重新搜索。

@@ -232,6 +232,15 @@ final class SiYeUISmokeTests: XCTestCase {
         XCTAssertTrue(second.waitForExistence(timeout: 8))
         tap(app.buttons["readerComments"])
         XCTAssertTrue(app.staticTexts["第二张的光真好。"].waitForExistence(timeout: 12))
+        XCTAssertTrue(app.staticTexts["海风 回复 长夏"].waitForExistence(timeout: 8))
+        let toggle = app.buttons["toggleReplies.1"]
+        XCTAssertTrue(toggle.waitForExistence(timeout: 8))
+        if !toggle.isHittable { app.swipeUp() }
+        tap(toggle)
+        XCTAssertTrue(app.staticTexts["下次一起走吧。"].waitForExistence(timeout: 8))
+        capture("26-threaded-comments")
+        tap(toggle)
+        XCTAssertTrue(app.staticTexts["下次一起走吧。"].waitForNonExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["仅显示网页已加载的评论"].exists)
     }
 

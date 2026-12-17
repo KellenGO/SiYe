@@ -14,6 +14,8 @@ struct CommentsSheet: View {
     @State private var loading = true
     @State private var attempt = 0
     @State private var showOriginal = false
+    @State private var expandedThreads: Set<String> = []
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         NavigationStack {
@@ -78,18 +80,40 @@ struct CommentsSheet: View {
 
     private func thread(_ entry: ContentComment) -> some View {
         HStack(alignment: .top, spacing: 12) {
-            Text(String(entry.author.prefix(1)))
-                .font(.subheadline.weight(.semibold))
-                .frame(width: 34, height: 34)
-                .foregroundStyle(theme.brand)
-                .background(theme.brandSoft, in: Circle())
-                .overlay { if entry.author.isEmpty { Image(systemName: "person").foregroundStyle(theme.brand) } }
-                .accessibilityHidden(true)
+            if !typeSize.isAccessibilitySize {
+                Text(String(entry.author.prefix(1)))
+                    .font(.subheadline.weight(.semibold))
+                    .frame(width: 34, height: 34)
+                    .foregroundStyle(theme.brand)
+                    .background(theme.brandSoft, in: Circle())
+                    .overlay { if entry.author.isEmpty { Image(systemName: "person").foregroundStyle(theme.brand) } }
+                    .accessibilityHidden(true)
+            }
             VStack(alignment: .leading, spacing: 9) {
                 comment(entry)
                 if !entry.replies.isEmpty {
-                    VStack(alignment: .leading, spacing: 10) {
-                        ForEach(entry.replies) { child in comment(child) }
+                    let expanded = expandedThreads.contains(entry.id)
+                    VStack(alignment: .leading, spacing: 12) {
+                        ForEach(entry.replies.prefix(expanded ? entry.replies.count : 3)) { child in
+                            comment(child, nested: true)
+                        }
+                        if entry.replies.count > 3 {
+                            Button {
+                                if expanded { expandedThreads.remove(entry.id) }
+                                else { expandedThreads.insert(entry.id) }
+                            } label: {
+                                HStack(spacing: 5) {
+                                    Text(expanded ? "收起回复" : "展开其余 \(entry.replies.count - 3) 条回复")
+                                    Image(systemName: expanded ? "chevron.up" : "chevron.down").imageScale(.small)
+                                }
+                                .font(.footnote.weight(.medium))
+                                .foregroundStyle(theme.brand)
+                                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("toggleReplies.\(entry.id)")
+                        }
                     }
                     .font(.subheadline)
                     .padding(12)
@@ -99,12 +123,22 @@ struct CommentsSheet: View {
         }
     }
 
-    private func comment(_ row: ContentComment) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
+    private func comment(_ row: ContentComment, nested: Bool = false) -> some View {
+        let author = row.author.isEmpty ? "用户" : row.author
+        return VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 6) {
-                Text(row.author.isEmpty ? "用户" : row.author)
-                    .fontWeight(.medium)
-                    .lineLimit(2)
+                Group {
+                    if let target = row.replyToAuthor {
+                        Text("\(author) 回复 \(target)")
+                    } else if row.isReply && !nested {
+                        Text("\(author) 的回复")
+                    } else {
+                        Text(author)
+                    }
+                }
+                .fontWeight(.medium)
+                .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
+                .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
                 if let likes = row.likes, likes > 0 {
                     Label(MetricFormatter.compact(likes), systemImage: "hand.thumbsup")
@@ -129,6 +163,10 @@ struct CommentsSheet: View {
             let cursor = next
             let page = try await model.reading.comments(for: item, cursor: cursor)
             try Task.checkCancellation()
+            #if DEBUG || SIYE_FEEDBACK
+            let replies = page.comments.reduce(0) { $0 + $1.replies.count }
+            FeedbackLog.record("comments \(item.platform.rawValue) roots=\(page.comments.count) replies=\(replies)")
+            #endif
             if let cursor { visited.insert(cursor) }
             var ids = Set(comments.map(\.id))
             let incoming = page.comments.filter { ids.insert($0.id).inserted }
@@ -137,7 +175,11 @@ struct CommentsSheet: View {
             visibleOnly = page.visibleOnly
         } catch {
             guard !Task.isCancelled else { return }
-            self.error = error as? PlatformError ?? PlatformError(.network)
+            let failure = error as? PlatformError ?? PlatformError(.network)
+            self.error = failure
+            #if DEBUG || SIYE_FEEDBACK
+            FeedbackLog.record("comments \(item.platform.rawValue) error=\(failure.kind.rawValue)")
+            #endif
         }
     }
 }

@@ -46,7 +46,7 @@ final class CommentPageTests: XCTestCase {
         XCTAssertEqual(transport.requests.count, 1)
     }
 
-    func testZhihuCommentsLimitRepliesAndCursorToOriginalItemAndAccount() async throws {
+    func testZhihuCommentsKeepAttachedRepliesAndBindCursorToOriginalItemAndAccount() async throws {
         let transport = FakeTransport()
         let item = makeItem(.zhihu, id: "article:234", title: "春天", type: .article)
         let reader = makeReader(transport)
@@ -59,7 +59,7 @@ final class CommentPageTests: XCTestCase {
             #"{"data":[{"id":"12","content":"第二页"}],"paging":{"is_end":true}}"#)
         let page = try await reader.comments(for: item)
         XCTAssertEqual(page.comments.first?.text, "早春 & 柳树")
-        XCTAssertEqual(page.comments.first?.replies.map(\.text), ["一","二","三"])
+        XCTAssertEqual(page.comments.first?.replies.map(\.text), ["一","二","三","四"])
         let cursor = try XCTUnwrap(page.next)
         let other = makeItem(.zhihu, id: "answer:234", title: "另一条", type: .answer)
         do {
@@ -76,6 +76,52 @@ final class CommentPageTests: XCTestCase {
         } catch let error as PlatformError { XCTAssertEqual(error.kind, .cancelled) }
         XCTAssertEqual(transport.requests.count, 2)
         XCTAssertTrue(transport.requests.allSatisfy { $0.url.host == "www.zhihu.com" && $0.url.path.contains("/articles/234/") })
+    }
+
+    func testWebThreadsPreserveOrderAndResolveRepliesByIDNotProximity() throws {
+        let rows: [[String: Any]] = [
+            ["id": "child", "text": "我也想知道", "threadID": "first", "parentID": "answer"],
+            ["id": "first", "text": "几点出发", "author": "甲"],
+            ["id": "other", "author": "乙", "text": "另一个问题"],
+            ["id": "answer", "text": "早上", "parentID": "first", "author": "丙"],
+            ["id": "answer", "text": "重复"],
+            ["id": "orphan", "text": "找不到原评", "parentID": "absent", "replyTo": "丁"],
+            ["id": "solo", "text": "同名也不自动挂楼", "author": "甲"]
+        ]
+        let page = try CommentPage(rows: rows, visibleOnly: true)
+        XCTAssertEqual(page.comments.map(\.id), ["first", "other", "orphan", "solo"])
+        XCTAssertEqual(page.comments[0].replies.map(\.id), ["child", "answer"])
+        XCTAssertEqual(page.comments[0].replies.map(\.replyToAuthor), ["丙", "甲"])
+        XCTAssertTrue(page.comments[2].isReply)
+        XCTAssertEqual(page.comments[2].replyToAuthor, "丁")
+        XCTAssertFalse(page.comments[3].isReply)
+    }
+
+    func testNestedAndNativeTargetsRemainInTheirOwnThreads() throws {
+        let first: [String: Any] = [
+            "rpid": 1, "author": "原评", "text": "问题", "replies": [
+                ["rpid": 2, "author": "甲", "text": "回答", "replies": [
+                    ["rpid": 3, "author": "乙", "text": "赞同"]]],
+                ["rpid": 4, "parent_str": "2", "text": "追问"],
+                ["rpid": 5, "parent": 7, "text": "关联错楼"],
+                ["rpid": 6, "reply_to_author": ["name": "小舟"], "text": "补充"]
+            ]
+        ]
+        let page = try CommentPage(rows: [first, ["rpid": 7, "text": "另一楼", "author": "另一人"]])
+        XCTAssertEqual(page.comments.map(\.id), ["1", "7"])
+        XCTAssertEqual(page.comments[0].replies.map(\.replyToAuthor), ["原评", "甲", "甲", nil, "小舟"])
+        XCTAssertTrue(page.comments[1].replies.isEmpty)
+    }
+
+    func testCyclicAndMissingParentsDoNotHideVisibleComments() throws {
+        let page = try CommentPage(rows: [
+            ["id": "1", "parentID": "2", "text": "一"],
+            ["id": "2", "parentID": "1", "text": "二"],
+            ["id": "3", "parentID": "3", "text": "三"],
+            ["id": "4", "threadID": "missing", "parentID": "3", "text": "四"]
+        ], visibleOnly: true)
+        XCTAssertEqual(page.comments.map(\.id), ["1", "2", "3", "4"])
+        XCTAssertTrue(page.comments.allSatisfy { $0.replies.isEmpty })
     }
 
     func testWebCommentsVerifyBothVisiblePageAndReportedPath() throws {

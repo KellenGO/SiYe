@@ -449,29 +449,66 @@ public enum WebCommentScript {
       const rows = [];
       if (root) {
         const selector = xhs ? '.comment-item' : '[data-e2e=comment-item]';
-        const text = (el, path) => (el.querySelector(path)?.innerText || '').trim();
-        const candidates = [...root.querySelectorAll(selector)].filter(visible).slice(0,90);
-        const extract = (el, index) => {
-          const message = text(el, xhs ? '.content .note-text,.content span,.content' :
-            '[data-e2e=comment-content],[data-e2e=comment-text],.comment-content');
+        const replyList = '.reply-container,.reply-list,.replies,.sub-comments,.sub-comment-list,[data-e2e=comment-reply-list]';
+        const candidates = [...root.querySelectorAll(selector)]
+          .filter(el => visible(el) && !el.closest('[hidden],[aria-hidden=true]')).slice(0,90);
+        const key = raw => {
+          const id = String(raw ?? '').trim().replace(/^comment[-_]/, '');
+          return id.length <= 160 && id !== '0' ? id : '';
+        };
+        const ids = new Map(candidates.map((el, i) =>
+          [el, key(el.getAttribute('data-comment-id') || el.id) || 'visible-' + i]));
+
+        // 有些网页把楼中楼渲染为同级节点。只用当前笔记的编号关系，不读未展示的评论正文。
+        const links = new Map();
+        if (xhs) {
+          const unwrap = v => v?._rawValue ?? v?._value ?? v?.value ?? v;
+          const note = unwrap(window.__INITIAL_STATE__?.note);
+          const active = unwrap(note?.currentNoteId);
+          if (active && String(active).toLowerCase() !== match[1].toLowerCase()) {
+            return JSON.stringify({url:location.href,challenge,loginVisible});
+          }
+          const entry = unwrap(unwrap(note?.noteDetailMap)?.[match[1]]);
+          const list = unwrap(unwrap(entry?.comments)?.list);
+          for (const parent of Array.isArray(list) ? list.slice(0,90) : []) {
+            const threadID = key(parent?.id);
+            const children = unwrap(parent?.subComments ?? parent?.sub_comments);
+            if (!threadID || !Array.isArray(children)) continue;
+            for (const child of children.slice(0,90)) {
+              const target = child?.targetComment ?? child?.target_comment;
+              if (child?.id) links.set(key(child.id), {threadID, parentID:key(target?.id)});
+            }
+          }
+        }
+
+        // 只读该行自己的作者和正文，避免缺少正文的父节点借用第一条回复。
+        const text = (el, path) => {
+          const node = [...el.querySelectorAll(path)].find(n => n.closest(selector) === el && visible(n));
+          return (node?.innerText || '').trim();
+        };
+        for (const el of candidates) {
+          const message = xhs ? (text(el, '.content .note-text') || text(el, '.content')) :
+            text(el, '[data-e2e=comment-content],[data-e2e=comment-text],.comment-content');
+          if (!message) continue;
           const author = text(el, xhs ? '.author .name,.author a,.name' :
             '[data-e2e=comment-author],[data-e2e=comment-user-name],a[href*="/user/"]');
-          if (!message) return null;
-          const id = el.getAttribute('data-comment-id') || el.id || 'visible-'+index;
-          return {id, text:message.slice(0,8000), author:author.slice(0,100), replies:[]};
-        };
-        const entries = new Map();
-        candidates.forEach((el,i) => {
-          const comment = extract(el,i);
-          if (!comment) return;
-          const parent = el.parentElement?.closest(selector);
-          const replies = el.closest('.replies,.sub-comments,[data-e2e=comment-reply-list]');
-          const first = parent || (replies && replies.closest('.parent-comment')?.querySelector(selector));
-          const owner = first && entries.get(first);
-          if (owner && owner.replies.length < 3) owner.replies.push(comment);
-          else if (!first && !replies && rows.length < 30) rows.push(comment);
-          entries.set(el,comment);
-        });
+          const id = ids.get(el);
+          const link = links.get(id);
+          const group = el.closest('.parent-comment');
+          const replies = el.closest(replyList);
+          const previous = replies?.previousElementSibling;
+          const nested = el.parentElement?.closest(selector);
+          const head = group?.matches(selector) ? group : group?.querySelector(selector);
+          const adjacent = previous?.matches(selector) ? previous : previous?.matches('.parent-comment') ? previous.querySelector(selector) : null;
+          const owner = head && head !== el && !head.closest(replyList) ? head : adjacent;
+          const threadID = key(el.dataset.rootCommentId || el.dataset.rootId) || link?.threadID || ids.get(owner);
+          const parentID = key(el.dataset.targetCommentId || el.dataset.replyToId || el.dataset.parentCommentId || el.dataset.parentId)
+            || link?.parentID || ids.get(nested);
+          const replyTo = text(el, '.reply-to,.reply-user,.target-user,[data-e2e=reply-user-name]').replace(/^回复\s*@?/, '');
+          const isReply = !!(replies || nested || owner || el.matches('.comment-item-sub,.sub-comment'));
+          rows.push({id, text:message.slice(0,8000), author:author.slice(0,100),
+                     threadID, parentID, replyTo:replyTo.slice(0,100), isReply});
+        }
       }
       const empty = !!root && rows.length === 0 && /暂无评论|还没有评论/.test(root.innerText);
       return JSON.stringify({id:match[1],url:location.href,items:rows,empty,challenge,loginVisible});
