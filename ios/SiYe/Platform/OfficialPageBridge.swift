@@ -32,6 +32,8 @@ private enum HiddenWebHost {
 private final class HiddenWebPage: NSObject, WKNavigationDelegate {
     let platform: Platform
     var searchKeyword: String?
+    var alreadyRetried = false
+    private(set) var retryURL: URL?
     private var hasCommitted = false
     private var blockedSearchJump = false
     private var webView: WKWebView?
@@ -135,9 +137,21 @@ private final class HiddenWebPage: NSObject, WKNavigationDelegate {
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
-        guard let frame = action.targetFrame else { return .cancel }
+        guard webView === self.webView, let frame = action.targetFrame else { return .cancel }
         if !frame.isMainFrame { return .allow }
         if searchKeyword != nil, let kind = OfficialPageURLs.blockedSearchTarget(action.request.url, platform: platform) {
+            if kind == "http", !hasCommitted {
+                retryURL = OfficialPageURLs.xhsHTTPSRetry(
+                    action.request.url, method: action.request.httpMethod, alreadyRetried: alreadyRetried
+                )
+                #if DEBUG || SIYE_FEEDBACK
+                let route = retryURL.map { OfficialPageURLs.xhsPageKind($0) } ?? (alreadyRetried ? "limit" : "rejected")
+                FeedbackLog.record("xhs blocked target=http phase=provisional httpsRetry=\(route)")
+                #endif
+                // 先结束旧页面的等待，避免它的取消回调关闭新页面。
+                close(.unsupported)
+                return .cancel
+            }
             blockedSearchJump = true
             #if DEBUG || SIYE_FEEDBACK
             let phase = !hasCommitted ? "provisional" : (navigation == nil ? "loaded" : "committed")
@@ -191,7 +205,7 @@ private final class HiddenWebPage: NSObject, WKNavigationDelegate {
         if keepPage {
             finishLoading()
         } else {
-            close(.network)
+            close(blockedSearchJump && cancelled ? .unsupported : .network)
         }
     }
 
@@ -233,13 +247,29 @@ final class OfficialPageBridge: WebReadingBridge {
             throw PlatformError(.unsupported)
         }
         let script = platform == .xhs ? XHSWebScripts.extractResults : DouyinWebScripts.extractResults
-        let webPage = makePage(for: platform)
+        var webPage = makePage(for: platform)
         #if DEBUG || SIYE_FEEDBACK
         FeedbackLog.record("\(platform.rawValue) loading search page")
         #endif
         webPage.searchKeyword = keyword
         defer { release(webPage) }
-        try await webPage.load(url)
+        do {
+            try await webPage.load(url)
+        } catch let error as PlatformError where error.kind == .unsupported {
+            guard let retryURL = webPage.retryURL else { throw error }
+            try Task.checkCancellation()
+            guard pages[ObjectIdentifier(webPage)] != nil else { throw CancellationError() }
+            release(webPage)
+            webPage = makePage(for: platform)
+            webPage.searchKeyword = keyword
+            webPage.alreadyRetried = true
+            try await webPage.load(retryURL)
+        }
+        #if DEBUG || SIYE_FEEDBACK
+        if platform == .xhs, let current = webPage.currentURL {
+            FeedbackLog.record("xhs loaded route=\(OfficialPageURLs.xhsPageKind(current)) retried=\(webPage.alreadyRetried)")
+        }
+        #endif
         for attempt in 0..<7 {
             try await Task.sleep(for: .milliseconds(attempt == 0 ? 350 : 750))
             let raw = try await webPage.evaluate(script)

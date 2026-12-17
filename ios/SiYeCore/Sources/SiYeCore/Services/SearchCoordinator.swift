@@ -267,7 +267,7 @@ public final class SearchCoordinator: Sendable {
             do {
                 result = try await webBridge.search(platform: platform, keyword: keyword, page: page)
             } catch let error as PlatformError where error.kind == .unsupported {
-                throw PlatformError(.unsupported, "小红书搜索页无法打开或发生了不支持的跳转，请重试")
+                throw PlatformError(.unsupported, "小红书搜索页跳转受阻，未能安全打开，请稍后重试")
             }
             return SearchPage(items: Array(result.items.prefix(limit)), hasMore: false, page: 1, hintWords: result.hintWords)
         case .douyin:

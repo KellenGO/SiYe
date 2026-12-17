@@ -404,6 +404,28 @@ public enum DouyinWebParser {
 
 /// 官方页面地址（搜索 / 登录跳转）。纯函数，便于测试与复用。
 public enum OfficialPageURLs {
+    /// 仅重建一次官方 GET 导航。原 HTTP 请求及其请求头、正文都不发送。
+    public static func xhsHTTPSRetry(_ url: URL?, method: String?, alreadyRetried: Bool) -> URL? {
+        guard !alreadyRetried, method == "GET", let url,
+              var parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              parts.scheme?.lowercased() == "http", parts.port == nil || parts.port == 80,
+              parts.user == nil, parts.password == nil else { return nil }
+        parts.scheme = "https"
+        parts.port = nil
+        return URLSafety.contentURL(parts.url?.absoluteString, platform: .xhs)
+    }
+
+    /// 只输出固定类别，不记录主机、路径或查询参数。
+    public static func xhsPageKind(_ url: URL) -> String {
+        guard URLSafety.contentURL(url.absoluteString, platform: .xhs) != nil else { return "rejected" }
+        if isLoginRedirect(url, platform: .xhs) { return "login" }
+        let route = url.pathComponents.dropFirst().first?.lowercased()
+        if route == "search_result" { return "search" }
+        if ["verify", "captcha", "challenge"].contains(route ?? "")
+            || url.host?.lowercased() == "verify.xiaohongshu.com" { return "challenge" }
+        return "other"
+    }
+
     /// 小红书搜索遇到非官方主框架跳转时只取消跳转。只返回固定分类，不泄露目标地址。
     public static func blockedSearchTarget(_ url: URL?, platform: Platform) -> String? {
         guard platform == .xhs else { return nil }

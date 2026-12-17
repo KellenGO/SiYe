@@ -30,6 +30,29 @@ final class WebAdapterTests: XCTestCase {
         XCTAssertFalse(OfficialPageURLs.matchesSearch(search, platform: .xhs, keyword: "其他"))
     }
 
+    func testXHSUpgradesOfficialHTTPOnceAndPreservesKeyword() throws {
+        let url = try XCTUnwrap(URL(string: "http://www.xiaohongshu.com:80/search_result?keyword=%E4%B8%8A%E9%A5%B6&source=web"))
+        let secure = try XCTUnwrap(OfficialPageURLs.xhsHTTPSRetry(url, method: "GET", alreadyRetried: false))
+        XCTAssertEqual(secure.absoluteString, "https://www.xiaohongshu.com/search_result?keyword=%E4%B8%8A%E9%A5%B6&source=web")
+        XCTAssertTrue(OfficialPageURLs.matchesSearch(secure, platform: .xhs, keyword: "上饶"))
+        XCTAssertEqual(OfficialPageURLs.xhsPageKind(secure), "search")
+        XCTAssertNil(OfficialPageURLs.xhsHTTPSRetry(url, method: "GET", alreadyRetried: true))
+        XCTAssertNil(OfficialPageURLs.xhsHTTPSRetry(url, method: "POST", alreadyRetried: false))
+        XCTAssertNil(OfficialPageURLs.xhsHTTPSRetry(secure, method: "GET", alreadyRetried: false))
+    }
+
+    func testXHSRejectsUnsafeRetryAndRedactsRedirectDetails() throws {
+        for raw in ["http://xiaohongshu.com.example.org/", "http://www.xiaohongshu.com:8080/",
+                    "http://user:pass@www.xiaohongshu.com/", "http://example.org/", "file:///test"] {
+            XCTAssertNil(OfficialPageURLs.xhsHTTPSRetry(try XCTUnwrap(URL(string: raw)), method: "GET", alreadyRetried: false))
+        }
+        for (path, kind) in [("login", "login"), ("captcha", "challenge"), ("explore", "other")] {
+            let target = try XCTUnwrap(URL(string: "http://www.xiaohongshu.com/\(path)?token=secret"))
+            let secure = try XCTUnwrap(OfficialPageURLs.xhsHTTPSRetry(target, method: "GET", alreadyRetried: false))
+            XCTAssertEqual(OfficialPageURLs.xhsPageKind(secure), kind)
+        }
+    }
+
     // MARK: 信封解码
 
     func testDecodeRawJSONEnvelope() {
