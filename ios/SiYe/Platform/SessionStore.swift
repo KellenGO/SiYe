@@ -14,6 +14,7 @@ final class SessionStore {
     private let defaults: UserDefaults
     private var statuses: [Platform: SessionStatus] = [:]
     private var confirmedFingerprints: [Platform: String] = [:]
+    private var sessionGeneration = UUID()
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -38,8 +39,7 @@ final class SessionStore {
     }
 
     /// 取用于本地生成会话指纹的 Cookie 串（含小红书主站）。仅本机摘要使用，不随 HTTP 外发。
-    func evidenceCookieHeader(for platform: Platform) async -> String {
-        let cookies = await allCookies()
+    private func evidenceCookieHeader(for platform: Platform, from cookies: [HTTPCookie]) -> String {
         let now = Date()
         return Self.buildCookieHeader(from: cookies) {
             platform.acceptsEvidenceCookie(domain: $0.domain, path: $0.path, expires: $0.expiresDate, now: now)
@@ -95,21 +95,37 @@ final class SessionStore {
 
     /// 扫描当前 Cookie，结合上次确认指纹判定本地状态。
     func scan(platform: Platform) async -> ScanResult {
-        let header = await evidenceCookieHeader(for: platform)
+        let generation = sessionGeneration
+        let cookies = await allCookies()
+        guard generation == sessionGeneration, !Task.isCancelled else {
+            return ScanResult(hasCredentials: false, fingerprint: nil, status: .unknown)
+        }
+        let result = inspect(platform, cookies: cookies)
+        if result.hasCredentials { statuses[platform] = result.status }
+        else { markSignedOut(for: platform) }
+        return result
+    }
+
+    private func inspect(_ platform: Platform, cookies: [HTTPCookie]) -> ScanResult {
+        let header = evidenceCookieHeader(for: platform, from: cookies)
         guard let fingerprint = SessionEvidence.fingerprint(for: platform, cookieHeader: header) else {
-            markSignedOut(for: platform)
             return ScanResult(hasCredentials: false, fingerprint: nil, status: .signedOut)
         }
-        let status: SessionStatus = (confirmedFingerprints[platform] == fingerprint) ? .signedIn : .captured
-        statuses[platform] = status
+        let status: SessionStatus = confirmedFingerprints[platform] == fingerprint ? .signedIn : .captured
         return ScanResult(hasCredentials: true, fingerprint: fingerprint, status: status)
     }
 
     func scanAll() async -> [Platform: SessionStatus] {
-        for platform in Platform.allCases {
-            _ = await scan(platform: platform)
-        }
+        let generation = sessionGeneration
+        let cookies = await allCookies()
+        guard generation == sessionGeneration, !Task.isCancelled else { return statuses }
+        statuses = localStatuses(from: cookies)
         return statuses
+    }
+
+    /// 启动时只检查一次本地快照。暂时没有读到 Cookie 时不抹掉此前的确认记录。
+    func localStatuses(from cookies: [HTTPCookie]) -> [Platform: SessionStatus] {
+        Dictionary(uniqueKeysWithValues: Platform.allCases.map { ($0, inspect($0, cookies: cookies).status) })
     }
 
     func markVerified(for platform: Platform, fingerprint: String?) {
@@ -148,6 +164,7 @@ final class SessionStore {
     ///
     /// 只删 `WKWebsiteDataStore` 里的网站数据与确认指纹，不碰收藏库与设置。
     func clearWebData() async {
+        sessionGeneration = UUID()
         statuses.removeAll()
         confirmedFingerprints.removeAll()
         defaults.removeObject(forKey: Self.fingerprintsKey)

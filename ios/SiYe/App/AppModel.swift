@@ -284,8 +284,13 @@ final class AppModel: ObservableObject {
 
     /// 启动或进入账号页时从本地 Cookie 与上次确认指纹恢复状态，不发网络请求。
     func syncStoredSessions() async {
-        guard !isClearingSessions else { return }
-        sessionStatuses = await SessionStore.shared.scanAll()
+        guard preferences.licenseAccepted, !isClearingSessions else { return }
+        #if DEBUG
+        guard !(webBridge is UITestFixtures) else { return }
+        #endif
+        let statuses = await SessionStore.shared.scanAll()
+        guard !Task.isCancelled, !isClearingSessions else { return }
+        sessionStatuses = statuses
     }
 
     /// 用原生 HTTP 接口直接核验 B站 / 知乎登录态（无需隐藏网页）。
@@ -335,6 +340,7 @@ final class AppModel: ObservableObject {
         }
 
         let scan = await SessionStore.shared.scan(platform: platform)
+        guard scan.status != .unknown, !Task.isCancelled, !isClearingSessions else { return }
         guard scan.hasCredentials else {
             sessionStatuses[platform] = .signedOut
             return

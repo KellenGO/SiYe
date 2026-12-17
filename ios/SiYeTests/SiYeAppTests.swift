@@ -171,6 +171,27 @@ final class SiYeAppTests: XCTestCase {
         XCTAssertEqual(reloaded.entry(for: item)?.note, "测试备注")
     }
 
+    func testColdLaunchUsesOnlyMatchingLocalSessionEvidence() throws {
+        let name = "com.kellengo.siye.test.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let cookie = try XCTUnwrap(HTTPCookie(properties: [
+            .domain: ".xiaohongshu.com", .name: "web_session", .value: "sample", .path: "/"
+        ]))
+        let original = SessionStore(defaults: defaults)
+        XCTAssertEqual(original.localStatuses(from: [cookie])[.xhs], .captured)
+        original.markVerified(for: .xhs, fingerprint: SessionEvidence.fingerprint(for: .xhs, cookieHeader: "web_session=sample"))
+        let restored = SessionStore(defaults: defaults)
+        XCTAssertEqual(restored.localStatuses(from: [])[.xhs], .signedOut)
+        let statuses = restored.localStatuses(from: [cookie])
+        XCTAssertEqual(statuses[.xhs], .signedIn)
+        XCTAssertEqual(statuses[.zhihu], .signedOut)
+        let changed = try XCTUnwrap(HTTPCookie(properties: [
+            .domain: ".xiaohongshu.com", .name: "web_session", .value: "different", .path: "/"
+        ]))
+        XCTAssertEqual(restored.localStatuses(from: [changed])[.xhs], .captured)
+    }
+
     func testSessionCookieReaderNeverReturnsOtherPlatformCookies() async {
         // 真实 WKWebView cookie 在测试进程里不可用（需要 UI 主机），这里只确认
         // reader 返回的是字符串且不抛错；平台归属判定在 SiYeCore 测试里覆盖。

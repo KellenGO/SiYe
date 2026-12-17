@@ -53,6 +53,7 @@ struct RootView: View {
             if preferences.licenseAccepted {
                 MainTabs()
                     .disabled(model.isClearingSessions)
+                    .task { await model.syncStoredSessions() }
                     .task { await model.loadTrendingIfNeeded() }
                     .transition(.opacity)
             } else {
