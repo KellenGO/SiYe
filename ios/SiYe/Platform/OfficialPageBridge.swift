@@ -31,6 +31,7 @@ private enum HiddenWebHost {
 @MainActor
 private final class HiddenWebPage: NSObject, WKNavigationDelegate {
     let platform: Platform
+    var isSearch = false
     private var webView: WKWebView?
     private var hostView: UIView?
     private var timeout: Task<Void, Never>?
@@ -128,6 +129,10 @@ private final class HiddenWebPage: NSObject, WKNavigationDelegate {
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
         guard let frame = action.targetFrame else { return .cancel }
         if !frame.isMainFrame { return .allow }
+        if isSearch, let url = action.request.url,
+           OfficialPageURLs.cancelWithoutClosingSearch(url, platform: platform) {
+            return .cancel
+        }
         guard let url = action.request.url, URLSafety.contentURL(url.absoluteString, platform: platform) != nil else {
             close(.unsupported)
             return .cancel
@@ -181,6 +186,7 @@ final class OfficialPageBridge: WebReadingBridge {
         }
         let script = platform == .xhs ? XHSWebScripts.extractResults : DouyinWebScripts.extractResults
         let webPage = makePage(for: platform)
+        webPage.isSearch = true
         defer { release(webPage) }
         try await webPage.load(url)
         for attempt in 0..<7 {

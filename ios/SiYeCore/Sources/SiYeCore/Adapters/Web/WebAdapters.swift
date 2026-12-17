@@ -404,6 +404,12 @@ public enum DouyinWebParser {
 
 /// 官方页面地址（搜索 / 登录跳转）。纯函数，便于测试与复用。
 public enum OfficialPageURLs {
+    /// 仅取消搜索页的唤端或空白跳转，绝不加载这些目标。
+    public static func cancelWithoutClosingSearch(_ url: URL, platform: Platform) -> Bool {
+        guard platform == .xhs else { return false }
+        return url.absoluteString == "about:blank" || ["xhsdiscover", "xiaohongshu"].contains(url.scheme?.lowercased() ?? "")
+    }
+
     /// 官方搜索页。小红书与抖音的网页搜索入口；B站/知乎走原生请求，返回 nil。
     public static func searchURL(platform: Platform, keyword: String) -> URL? {
         let trimmed = keyword.trimmingCharacters(in: .whitespacesAndNewlines)

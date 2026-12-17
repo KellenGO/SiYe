@@ -11,6 +11,20 @@ import XCTest
 @testable import SiYeCore
 
 final class WebAdapterTests: XCTestCase {
+    func testXHSSearchCancelsOnlyAppAndBlankNavigationsWithoutClosing() throws {
+        for raw in ["xhsdiscover://search", "xiaohongshu://open", "about:blank"] {
+            let url = try XCTUnwrap(URL(string: raw))
+            XCTAssertTrue(OfficialPageURLs.cancelWithoutClosingSearch(url, platform: .xhs))
+            XCTAssertFalse(OfficialPageURLs.cancelWithoutClosingSearch(url, platform: .douyin))
+            XCTAssertNil(URLSafety.contentURL(raw, platform: .xhs))
+        }
+        let search = try XCTUnwrap(OfficialPageURLs.searchURL(platform: .xhs, keyword: "上饶"))
+        XCTAssertTrue(OfficialPageURLs.matchesSearch(search, platform: .xhs, keyword: "上饶"))
+        for url in [search, try XCTUnwrap(URL(string: "https://example.org/"))] {
+            XCTAssertFalse(OfficialPageURLs.cancelWithoutClosingSearch(url, platform: .xhs))
+        }
+    }
+
     // MARK: 信封解码
 
     func testDecodeRawJSONEnvelope() {
