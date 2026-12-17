@@ -5,6 +5,7 @@
 // iOS 运行时 / 主 actor 上验证的部分，保持精简。
 
 import XCTest
+import UIKit
 @testable import SiYe
 import SiYeCore
 
@@ -19,6 +20,31 @@ final class SiYeAppTests: XCTestCase {
         XCTAssertEqual(FeedbackLog.lines.count, 60)
         XCTAssertTrue(FeedbackLog.lines.first?.hasSuffix("sample 1") == true)
         XCTAssertTrue(FeedbackLog.lines.last?.hasSuffix("sample 60") == true)
+    }
+
+    func testFeedbackSharesReadableFilesWithOptInScreenshotAndIsolatedCleanup() throws {
+        let report = "复现步骤\n搜索 → 点视频\n四野"
+        let plain = try FeedbackExport(text: report, png: nil)
+        let text = try XCTUnwrap(plain.urls.first)
+        XCTAssertEqual(plain.urls.map(\.pathExtension), ["txt"])
+        XCTAssertEqual(try Data(contentsOf: text), Data(report.utf8))
+        let renderer = UIGraphicsImageRenderer(size: CGSize(width: 2, height: 2))
+        let png = renderer.pngData { context in
+            UIColor.blue.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 2, height: 2))
+        }
+        var attachments: FeedbackExport? = try FeedbackExport(text: report, png: png)
+        let urls = try XCTUnwrap(attachments?.urls)
+        XCTAssertEqual(urls.map(\.pathExtension), ["txt", "png"])
+        let image = try XCTUnwrap(urls.last)
+        XCTAssertEqual(try Data(contentsOf: image), png)
+        XCTAssertNotNil(UIImage(contentsOfFile: image.path))
+        XCTAssertNotEqual(text.deletingLastPathComponent(), image.deletingLastPathComponent())
+        plain.removeFiles()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: text.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: image.path))
+        attachments = nil
+        XCTAssertFalse(FileManager.default.fileExists(atPath: image.deletingLastPathComponent().path))
     }
     #endif
 

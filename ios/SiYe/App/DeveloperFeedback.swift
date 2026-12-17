@@ -133,7 +133,8 @@ private struct FeedbackForm: View {
     @State private var expected = ""
     @State private var actual = ""
     @State private var includeImage = false
-    @State private var sharing = false
+    @State private var export: FeedbackExport?
+    @State private var shareError = false
     @State private var copied = false
 
     private var text: String {
@@ -170,11 +171,24 @@ private struct FeedbackForm: View {
                         copied = true
                     }
                     Spacer()
-                    Button("分享报告", systemImage: "square.and.arrow.up") { sharing = true }
+                    Button("分享报告", systemImage: "square.and.arrow.up") {
+                        let png = includeImage ? screenshot.pngData() : nil
+                        guard !includeImage || png != nil else { shareError = true; return }
+                        do {
+                            export = try FeedbackExport(text: text, png: png)
+                        } catch {
+                            shareError = true
+                        }
+                    }
                 }
             }
-            .sheet(isPresented: $sharing) {
-                FeedbackShare(text: text, image: includeImage ? screenshot : nil)
+            .sheet(item: $export) { files in
+                FeedbackShare(files: files)
+            }
+            .alert("无法生成反馈文件", isPresented: $shareError) {
+                Button("好", role: .cancel) {}
+            } message: {
+                Text("请检查剩余空间，或直接复制文本。")
             }
         }
         .onChange(of: text) { copied = false }
@@ -182,14 +196,47 @@ private struct FeedbackForm: View {
     }
 }
 
+/// 分享文件地址，让接收方直接得到 UTF-8 文本和可选的 PNG。每次分享使用独立的临时目录。
+final class FeedbackExport: Identifiable, Sendable {
+    private let directory: URL
+    let urls: [URL]
+
+    init(text: String, png: Data?) throws {
+        let manager = FileManager.default
+        directory = manager.temporaryDirectory.appendingPathComponent("SiYe-Feedback-\(UUID().uuidString)", isDirectory: true)
+        let name = "SiYe-" + Date().ISO8601Format().replacingOccurrences(of: ":", with: "-")
+        let report = directory.appendingPathComponent(name + ".txt")
+        try manager.createDirectory(at: directory, withIntermediateDirectories: false)
+        do {
+            let options: Data.WritingOptions = [.atomic, .completeFileProtection]
+            try Data(text.utf8).write(to: report, options: options)
+            if let png {
+                let image = directory.appendingPathComponent(name + ".png")
+                try png.write(to: image, options: options)
+                urls = [report, image]
+            } else {
+                urls = [report]
+            }
+        } catch {
+            try? manager.removeItem(at: directory)
+            throw error
+        }
+    }
+
+    func removeFiles() {
+        try? FileManager.default.removeItem(at: directory)
+    }
+
+    deinit { removeFiles() }
+}
+
 private struct FeedbackShare: UIViewControllerRepresentable {
-    let text: String
-    let image: UIImage?
+    let files: FeedbackExport
 
     func makeUIViewController(context: Context) -> UIActivityViewController {
-        var items: [Any] = [text]
-        if let image { items.append(image) }
-        return UIActivityViewController(activityItems: items, applicationActivities: nil)
+        let controller = UIActivityViewController(activityItems: files.urls, applicationActivities: nil)
+        controller.completionWithItemsHandler = { [files] _, _, _, _ in files.removeFiles() }
+        return controller
     }
 
     func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
