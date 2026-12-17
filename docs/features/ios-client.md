@@ -55,6 +55,6 @@ Debug 和通过 `ios/scripts/ios.sh package` 构建的 `codex/*` 分支真机包
 ## 验收
 
 - SwiftPM 测试位于 `ios/SiYeCore/Tests/SiYeCoreTests/`。覆盖模拟网络响应、脚本结果、合并排序、分页、取消、正文、备份和存储异常。
-- 应用测试位于 `ios/SiYeTests/`。WebKit 测试加载内联 HTML 并禁用外部资源。界面流程位于 `ios/SiYeUITests/SiYeUISmokeTests.swift`。Debug 参数 `-siye.uiTestReset YES` 选择独立偏好、内存资料和离线响应。离线样片检查视频解码、播放和暂停，界面测试检查图集、评论、收藏及隐私开关。Release 排除此入口和 `SiYeDemo*` 样本，打包脚本再次检查。
+- 应用测试位于 `ios/SiYeTests/`。WebKit 测试加载内联 HTML 并禁用外部资源。界面流程位于 `ios/SiYeUITests/SiYeUISmokeTests.swift`。Debug 参数 `-siye.uiTestReset YES` 选择独立偏好、内存资料和离线响应。离线样片检查视频解码、播放和暂停。`testXHSVideoRecoversFromMissingPageAndPlaysAfterViewingComments` 从模拟失效的桌面页切到同一视频的手机入口，打开、关闭评论后点击播放并检查出帧。其余界面测试检查图集、评论、收藏及隐私开关。Release 排除此入口和 `SiYeDemo*` 样本，打包脚本再次检查。
 - 构建入口为 `ios/SiYe.xcodeproj`、`ios/scripts/ios.sh` 和 `.github/workflows/ios.yml`。主分支相关代码推送和面向主分支的相关 PR 运行构建。手动选择 `all` 额外执行界面测试和截图导出。校验脚本为 `ios/scripts/validate_project.py` 和 `ios/scripts/verify_ipa.py`。
 - 真机签名、平台登录与验证、官网跳转及媒体播放仍需实际设备和账号。离线样本不能验证当日的线上接口或网页结构。

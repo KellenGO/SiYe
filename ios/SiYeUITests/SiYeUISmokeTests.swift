@@ -213,6 +213,25 @@ final class SiYeUISmokeTests: XCTestCase {
         XCTAssertFalse(app.buttons["open.\(video)"].exists)
     }
 
+    func testXHSVideoRecoversFromMissingPageAndPlaysAfterViewingComments() {
+        let app = launch()
+        accept(app)
+        tap(app.buttons["source.xhs"])
+        tap(app.buttons["source.bilibili"])
+        tap(app.buttons["source.zhihu"])
+        tap(app.buttons["hotword.2"])
+        tap(app.buttons["open.xhs:222222222222222222222222"])
+        let player = app.webViews["inlinePlayer.ready"]
+        XCTAssertTrue(player.waitForExistence(timeout: 45), "失效页没有切换到同一笔记的手机播放器")
+        tap(app.buttons["readerComments"])
+        XCTAssertTrue(app.staticTexts["海风 回复 长夏"].waitForExistence(timeout: 12))
+        tap(app.buttons["closeComments"])
+        XCTAssertTrue(player.waitForExistence(timeout: 10))
+        player.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        XCTAssertTrue(app.webViews["inlinePlayer.playing"].waitForExistence(timeout: 35), "切换后未显示视频帧")
+        capture("27-xhs-video-fallback")
+    }
+
     func testNoteGalleryPreservesActivePhotoAndLoadsVisibleComments() {
         let app = launch()
         accept(app)

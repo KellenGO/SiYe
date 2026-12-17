@@ -116,13 +116,31 @@ struct UITestFixtures: HTTPTransport, WebReadingBridge {
     }
 
     private let noteID = "111111111111111111111111"
+    private static let videoID = "222222222222222222222222"
+
+    /// 同一笔记的桌面入口返回失效页，手机入口才有可播放的离线样片。
+    static func xhsVideoHTML(url: URL, desktop: Bool) throws -> String {
+        let path = (desktop ? "/explore/" : "/discovery/item/") + videoID
+        guard url.path == path, url.query == "xsec_token=sample" else { throw PlatformError(.parse) }
+        if desktop {
+            return """
+            <!doctype html><meta charset="utf-8">
+            <meta http-equiv="Content-Security-Policy" content="default-src 'none'">
+            <main>你访问的页面不见了，你还可以</main><button>返回上一步</button>
+            """
+        }
+        return try playerHTML(coast: true).replacingOccurrences(of: "object-fit:cover", with: "object-fit:contain")
+    }
 
     func search(platform: Platform, keyword: String, page: Int) async throws -> SearchPage {
         guard platform == .xhs, keyword == "从竹林走到海边" else { throw PlatformError(.loginRequired) }
         let data = WebScriptEnvelope(json: [
             "items": [["id": noteID, "title": "从竹林走到海边，沿途的三种绿", "author": "长夏",
                        "url": "https://www.xiaohongshu.com/explore/" + noteID, "kind": "normal",
-                       "thumbnail": "https://ci.xhscdn.com/siye-demo/bridge.jpg", "metric": "322"]],
+                       "thumbnail": "https://ci.xhscdn.com/siye-demo/bridge.jpg", "metric": "322"],
+                      ["id": Self.videoID, "title": "山谷的清晨", "author": "海风", "kind": "video",
+                       "url": "https://www.xiaohongshu.com/search_result/" + Self.videoID + "?xsec_token=sample",
+                       "thumbnail": "https://ci.xhscdn.com/siye-demo/coast.jpg", "metric": "25"]],
             "hasMore": false
         ])
         return try XHSWebParser.parseResults(data, page: page)
@@ -139,11 +157,11 @@ struct UITestFixtures: HTTPTransport, WebReadingBridge {
     }
 
     func readComments(for item: SearchItem) async throws -> CommentPage {
-        guard item.platform == .xhs, item.contentID == noteID, let url = URL(string: item.url) else {
+        guard item.platform == .xhs, [noteID, Self.videoID].contains(item.contentID), let url = URL(string: item.url) else {
             throw PlatformError(.unsupported)
         }
         let data = WebScriptEnvelope(json: [
-            "id": noteID, "url": item.url,
+            "id": item.contentID, "url": item.url,
             "items": [
                 ["id": "1", "author": "岛屿", "text": "第二张的光真好。"],
                 ["id": "2", "author": "长夏", "text": "清晨拍的。", "threadID": "1"],

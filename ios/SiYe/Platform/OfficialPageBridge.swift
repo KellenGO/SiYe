@@ -387,7 +387,7 @@ struct OfficialWebView: UIViewRepresentable {
             : (forLogin || xhsVideoID != nil ? .mobile : .recommended)
         let isPlayer = url.host == "player.bilibili.com"
         #if DEBUG
-        let isSample = isPlayer && ProcessInfo.processInfo.arguments.contains("-siye.uiTestReset")
+        let isSample = (isPlayer || xhsVideoID != nil) && ProcessInfo.processInfo.arguments.contains("-siye.uiTestReset")
         if isSample {
             configuration.websiteDataStore = .nonPersistent()
             SamplePlaybackProbe.install(in: configuration)
@@ -412,7 +412,12 @@ struct OfficialWebView: UIViewRepresentable {
         }
         #if DEBUG
         if isSample {
-            if let html = try? UITestFixtures.playerHTML(coast: url.query?.contains("BV2222222222") == true) {
+            view.accessibilityIdentifier = "inlinePlayer"
+            if xhsVideoID != nil {
+                if let html = try? UITestFixtures.xhsVideoHTML(url: url, desktop: desktop) {
+                    view.loadHTMLString(html, baseURL: url)
+                }
+            } else if let html = try? UITestFixtures.playerHTML(coast: url.query?.contains("BV2222222222") == true) {
                 view.loadHTMLString(html, baseURL: nil)
             }
             return view
