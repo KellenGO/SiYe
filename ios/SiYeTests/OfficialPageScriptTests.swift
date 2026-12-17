@@ -118,6 +118,22 @@ final class OfficialPageScriptTests: XCTestCase {
         XCTAssertEqual(loading.raw["status"] as? String, "waiting")
     }
 
+    func testXHSVideoRejectsHiddenPreloadsAndRecognizesWrongRoutes() async throws {
+        let url = try XCTUnwrap(URL(string: "https://www.xiaohongshu.com/explore/0123456789abcdef01234567"))
+        let wrong = "window.__INITIAL_STATE__={note:{currentNoteId:{_rawValue:'aaaaaaaaaaaaaaaaaaaaaaaa'}}}"
+        let missing = try await run(XHSWebScripts.videoStatus, html: """
+        <p>你访问的页面不见了，你还可以</p><div aria-hidden="true"><video></video></div>
+        """, at: url, setup: wrong)
+        XCTAssertEqual(missing.raw["status"] as? String, "missing")
+        let another = try await run(XHSWebScripts.videoStatus, html: "<video></video>", at: url, setup: wrong)
+        XCTAssertEqual(another.raw["status"] as? String, "redirected")
+        let home = try await run(XHSWebScripts.videoStatus, html: "<div class='note-item'><video></video></div>",
+                                 at: url.deletingLastPathComponent())
+        XCTAssertEqual(home.raw["status"] as? String, "redirected")
+        let restriction = try await run(XHSWebScripts.videoStatus, html: "<p>仅自己可见</p>", at: url, setup: wrong)
+        XCTAssertEqual(restriction.raw["status"] as? String, "platform")
+    }
+
     func testDouyinUsesSelectedEntryAndExcludesRecommendationsAndPlayback() async throws {
         let search = try XCTUnwrap(OfficialPageURLs.searchURL(platform: .douyin, keyword: "海边"))
         let id = "1234567890123456789"

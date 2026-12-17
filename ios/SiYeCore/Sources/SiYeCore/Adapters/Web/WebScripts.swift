@@ -88,7 +88,8 @@ public enum XHSWebScripts {
     public static let videoStatus = #"""
     (() => {
       const visible = el => !!el && el.getBoundingClientRect().width > 0 && el.getBoundingClientRect().height > 0
-        && getComputedStyle(el).visibility !== 'hidden';
+        && !el.closest('[hidden],[aria-hidden=true]') && getComputedStyle(el).visibility !== 'hidden'
+        && getComputedStyle(el).opacity !== '0';
       const shown = selector => [...document.querySelectorAll(selector)].some(visible);
       const result = (status, fields = {}) => JSON.stringify({status, ...fields});
       const body = (document.body?.innerText || '').trim();
@@ -99,15 +100,16 @@ public enum XHSWebScripts {
       const id = location.pathname.match(/^\/(?:explore|search_result|discovery\/item)\/([a-f0-9]{24})\/?$/i)?.[1]?.toLowerCase();
       const current = window.__INITIAL_STATE__?.note?.currentNoteId;
       const routed = current?._rawValue ?? current?._value ?? current?.value ?? current;
-      if (id && typeof routed === 'string' && routed && routed.toLowerCase() !== id) return result('waiting');
       const video = [...document.querySelectorAll('video')].find(el => visible(el) &&
         !el.closest('aside, .note-item, .recommend-list, .related-notes, [data-testid=recommendations]'));
+      if (!video && /你访问的页面不见了|页面不存在|找不到该页面|^404\s*(?:Not Found)?$/im.test(body)) return result('missing');
+      if ((!id && /^\/(?:(?:explore|search_result)\/?)?$/.test(location.pathname)) ||
+          (id && typeof routed === 'string' && routed && routed.toLowerCase() !== id)) return result('redirected');
       if (id && video) {
         const box = video.getBoundingClientRect();
         return result('player', {id, x:box.left + window.scrollX, y:box.top + window.scrollY,
                                  width:box.width, height:box.height});
       }
-      if (!video && /你访问的页面不见了|页面不存在|找不到该页面|^404\s*(?:Not Found)?$/im.test(body)) return result('missing');
       return result('waiting');
     })()
     """#

@@ -315,7 +315,7 @@ final class OfficialPageBridge: WebReadingBridge {
 
     func readComments(for item: SearchItem) async throws -> CommentPage {
         guard item.platform == .xhs || item.platform == .douyin,
-              let url = URLSafety.contentURL(item.url, platform: item.platform) else { throw PlatformError(.unsupported) }
+              let url = item.originalPage else { throw PlatformError(.unsupported) }
         let page = makePage(for: item.platform)
         defer { release(page) }
         try await page.load(url)
@@ -459,7 +459,7 @@ struct OfficialWebView: UIViewRepresentable {
         private let platform: Platform
         let forLogin: Bool
         private let state: Binding<BrowserState>
-        private let xhsVideoID: String?
+        private var xhsVideoID: String?
         private var videoCheck: Task<Void, Never>?
         let onWebView: (@MainActor (WKWebView?) -> Void)?
         private let onCookiesChanged: (@MainActor () -> Void)?
@@ -517,6 +517,11 @@ struct OfficialWebView: UIViewRepresentable {
                 if webView.url == nil { failed("该链接不属于平台官方网页") }
                 return .cancel
             }
+            // 自动恢复仅针对进入作品时的加载，不干预用户在网页内继续浏览。
+            if xhsVideoID != nil, action.navigationType == .linkActivated || action.navigationType == .backForward {
+                cancelVideoCheck()
+                xhsVideoID = nil
+            }
             if action.targetFrame == nil {
                 if forLogin || action.navigationType == .linkActivated {
                     webView.load(action.request)
@@ -528,7 +533,8 @@ struct OfficialWebView: UIViewRepresentable {
 
         func webView(_ webView: WKWebView, decidePolicyFor response: WKNavigationResponse) async -> WKNavigationResponsePolicy {
             if xhsVideoID != nil, response.isForMainFrame,
-               let http = response.response as? HTTPURLResponse, [404, 410].contains(http.statusCode) {
+               let http = response.response as? HTTPURLResponse, [404, 410].contains(http.statusCode),
+               let url = http.url, !["login", "challenge", "rejected"].contains(OfficialPageURLs.xhsPageKind(url)) {
                 #if DEBUG || SIYE_FEEDBACK
                 FeedbackLog.record("xhs video http=\(http.statusCode)")
                 #endif
@@ -561,7 +567,8 @@ struct OfficialWebView: UIViewRepresentable {
         private func checkVideo(_ view: WKWebView, id: String) {
             cancelVideoCheck()
             videoCheck = Task { @MainActor [weak self, weak view] in
-                for delay in [0, 350, 700, 1200, 1800, 2000] {
+                let delays = [0, 350, 700, 1200, 1800, 2000]
+                for (attempt, delay) in delays.enumerated() {
                     do { try await Task.sleep(for: .milliseconds(delay)) } catch { return }
                     guard let self, let view, let url = view.url, self.isAllowed(url) else { return }
                     let route = OfficialPageURLs.xhsPageKind(url)
@@ -574,15 +581,17 @@ struct OfficialWebView: UIViewRepresentable {
                     guard !Task.isCancelled, view.url == url, let raw,
                           let data = WebScriptEnvelope.decode(scriptResult: raw)?.raw,
                           let status = data["status"] as? String else { continue }
-                    if status == "waiting" { continue }
+                    // 站内路由可能先回首页再挂载作品。最后一次仍错页才切换入口。
+                    if status == "waiting" || (status == "redirected" && attempt < delays.count - 1) { continue }
                     let matches = (data["id"] as? String) == id && url.lastPathComponent.lowercased() == id
                     #if DEBUG || SIYE_FEEDBACK
-                    let category = ["player", "missing", "platform"].contains(status) ? status : "unknown"
+                    let category = ["player", "missing", "redirected", "platform"].contains(status) ? status : "unknown"
                     FeedbackLog.record("xhs video status=\(category) match=\(matches)")
                     #endif
-                    if status == "missing" || (status == "player" && !matches) {
+                    if status == "missing" || status == "redirected" || (status == "player" && !matches) {
                         self.state.wrappedValue.videoMissing = true
                     } else if status == "player", matches {
+                        self.xhsVideoID = nil
                         self.fitVideo(data, in: view)
                     }
                     return
