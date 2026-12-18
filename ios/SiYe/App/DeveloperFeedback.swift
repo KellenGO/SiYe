@@ -18,6 +18,24 @@ enum FeedbackLog {
         return "\(state.platform.rawValue) \(state.status.rawValue) page=\(state.page) count=\(state.resultCount)\(failure)"
     }
 
+    enum ReaderPanel: String {
+        case comments = "评论"
+        case original = "原文"
+        case details = "详情"
+        case image = "大图"
+    }
+
+    static func readingPage(_ item: SearchItem, panel: ReaderPanel?) -> String {
+        let page = "\(item.platform.displayName) · \(item.contentType.displayName)"
+        return panel.map { page + " · " + $0.rawValue } ?? page
+    }
+
+    static func commentSummary(_ page: CommentPage, platform: Platform) -> String {
+        let replies = page.comments.reduce(0) { $0 + $1.replies.count }
+        let ungrouped = page.comments.filter(\.isReply).count
+        return "comments \(platform.rawValue) roots=\(page.comments.count - ungrouped) replies=\(replies) ungrouped=\(ungrouped)"
+    }
+
     static func report(_ model: AppModel, window: UIWindow, modal: Bool) -> String {
         let info = Bundle.main.infoDictionary ?? [:]
         let version = info["CFBundleShortVersionString"] as? String ?? "?"
@@ -33,7 +51,7 @@ enum FeedbackLog {
         return """
         四野 \(version) (\(build)) \(revision) · \(Date().ISO8601Format())
         \(device.model) · \(device.systemName) \(device.systemVersion) · \(Int(size.width))×\(Int(size.height)) pt
-        页面 \(model.feedbackPage) · 弹窗 \(modal ? "有" : "无")
+        页面 \(model.feedbackReader?.page ?? model.feedbackPage) · 弹窗 \(modal ? "有" : "无")
         最近搜索与当前会话
         \(statuses.joined(separator: "\n"))
 

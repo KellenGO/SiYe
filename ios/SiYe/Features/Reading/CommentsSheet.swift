@@ -164,8 +164,7 @@ struct CommentsSheet: View {
             let page = try await model.reading.comments(for: item, cursor: cursor)
             try Task.checkCancellation()
             #if DEBUG || SIYE_FEEDBACK
-            let replies = page.comments.reduce(0) { $0 + $1.replies.count }
-            FeedbackLog.record("comments \(item.platform.rawValue) roots=\(page.comments.count) replies=\(replies)")
+            FeedbackLog.record(FeedbackLog.commentSummary(page, platform: item.platform))
             #endif
             if let cursor { visited.insert(cursor) }
             var ids = Set(comments.map(\.id))

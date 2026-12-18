@@ -31,6 +31,7 @@ final class AppModel: ObservableObject {
     @Published private(set) var sessionChecks: [Platform: UUID] = [:]
     #if DEBUG || SIYE_FEEDBACK
     var feedbackPage = "使用须知"
+    var feedbackReader: (id: UUID, page: String)?
     #endif
     @Published var toast: ToastMessage?
     /// 当前阅读的内容（从搜索结果 / 收藏 / 历史进入）。

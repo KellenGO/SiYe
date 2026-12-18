@@ -6,7 +6,7 @@
 
 Debug 和通过 `ios/scripts/ios.sh package` 构建的 `codex/*` 分支真机包启用反馈，其他分支可设置 `SIYE_FEEDBACK=1`。常规 Release 默认关闭。拖动右侧瓢虫可避开控件。遇到问题立即点它，补充操作、预期和实际表现，复制文本或分享报告。截图在点击时取自当前应用窗口，仅在内存中预览，默认不附带。分享前检查私人信息。点击分享时，`FeedbackExport.init` 会生成 UTF-8 文本和可选的 PNG 文件，分享完成或取消后清理本次临时文件。
 
-`ios/SiYe/App/DeveloperFeedback.swift` 的 `FeedbackLog.report` 汇总版本、系统、窗口尺寸、所在标签或阅读页、弹窗状态、平台会话状态和搜索结果数量。`FeedbackLog.record` 只在内存保留最近 60 条事件，重启清空。日志不写搜索词、账号标识、Cookie、原始错误和网址，不自动上传。`FeedbackAnchor.Anchor.openReport` 打开本地预览。进入首页后，`App/AppModel.swift` 的 `syncStoredSessions` 通过 `Platform/SessionStore.swift` 的 `scanAll` 从本地恢复状态，无需先打开账号页，也不发起网络核验。
+`ios/SiYe/App/DeveloperFeedback.swift` 的 `FeedbackLog.report` 汇总版本、系统、窗口尺寸、所在标签或阅读页、弹窗状态、平台会话状态和搜索结果数量。`Features/Reading/ReadingView.swift` 的 `feedbackLocation` 标明平台、内容类型和当前面板，`FeedbackLog.commentSummary` 只记录主评、已归组回复和未归组回复的数量。`FeedbackLog.record` 只在内存保留最近 60 条事件，重启清空。日志不写搜索词、账号标识、Cookie、原始错误和网址，不自动上传。`FeedbackAnchor.Anchor.openReport` 打开本地预览。进入首页后，`App/AppModel.swift` 的 `syncStoredSessions` 通过 `Platform/SessionStore.swift` 的 `scanAll` 从本地恢复状态，无需先打开账号页，也不发起网络核验。
 
 ## 平台能力
 

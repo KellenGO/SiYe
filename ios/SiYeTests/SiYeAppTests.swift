@@ -22,6 +22,22 @@ final class SiYeAppTests: XCTestCase {
         XCTAssertTrue(FeedbackLog.lines.last?.hasSuffix("sample 60") == true)
     }
 
+    func testFeedbackReaderContextAndCountsDoNotExposeContentOrURLs() throws {
+        let id = "111111111111111111111111"
+        let url = try XCTUnwrap(URL(string: "https://www.xiaohongshu.com/explore/\(id)?xsec_token=private"))
+        let item = SearchItem(platform: .xhs, contentID: id, contentType: .video, title: "不记录标题", url: url.absoluteString)
+        XCTAssertEqual(FeedbackLog.readingPage(item, panel: .comments), "小红书 · 视频 · 评论")
+        let data = WebScriptEnvelope(json: [
+            "id": id, "url": url.absoluteString, "items": [
+                ["id": "1", "text": "不记录正文", "author": "不记录名字"],
+                ["id": "2", "text": "不记录回复", "threadID": "1"],
+                ["id": "3", "text": "未归组回复", "parentID": "missing"]
+            ]
+        ])
+        let page = try XCTUnwrap(OfficialPageResponse.comments(data, at: url, item: item))
+        XCTAssertEqual(FeedbackLog.commentSummary(page, platform: .xhs), "comments xhs roots=1 replies=1 ungrouped=1")
+    }
+
     func testFeedbackSharesReadableFilesWithOptInScreenshotAndIsolatedCleanup() throws {
         let report = "复现步骤\n搜索 → 点视频\n四野"
         let plain = try FeedbackExport(text: report, png: nil)

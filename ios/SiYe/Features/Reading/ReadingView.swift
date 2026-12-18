@@ -58,7 +58,27 @@ struct ReadingView: View {
         }
         .fullScreenCover(item: $focusedImage) { photo in ReadingImageViewer(photo: photo) }
         .task(id: attempt) { await load() }
+        #if DEBUG || SIYE_FEEDBACK
+        .onChange(of: feedbackLocation, initial: true) {
+            model.feedbackReader = (target.id, feedbackLocation)
+            FeedbackLog.record("reader " + feedbackLocation)
+        }
+        .onDisappear {
+            if model.feedbackReader?.id == target.id, focusedImage == nil { model.feedbackReader = nil }
+        }
+        #endif
     }
+
+    #if DEBUG || SIYE_FEEDBACK
+    private var feedbackLocation: String {
+        let panel: FeedbackLog.ReaderPanel? = if showComments { .comments }
+            else if showDetails { .details }
+            else if showOriginal { .original }
+            else if focusedImage != nil { .image }
+            else { nil }
+        return FeedbackLog.readingPage(item, panel: panel)
+    }
+    #endif
 
     @ViewBuilder
     private var content: some View {
