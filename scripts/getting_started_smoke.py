@@ -313,9 +313,22 @@ def main():
                 xhs_button.click()
                 expect(douyin_button).to_have_attribute("aria-pressed", "true")
                 expect(xhs_button).to_have_attribute("aria-pressed", "false")
+                # 结果页有历史但未选平台时，回车应露出可点击的平台，不发起搜索。
+                douyin_button.click()
+                expect(douyin_button).to_have_attribute("aria-pressed", "false")
+                scope_y = douyin_button.bounding_box()["y"]
                 search.fill("临时关键词")
                 search.click()
                 history_pick = page.locator(".search-popover-card").get_by_role("button", name=re.compile("^剪辑入门"))
+                expect(history_pick).to_be_visible()
+                assert abs(douyin_button.bounding_box()["y"] - scope_y) < 1, "History moved platform choices"
+                search.press("Enter")
+                expect(page.locator(".search-popover-card")).to_have_count(0)
+                expect(page.locator("form .text-warn[role=status]")).to_be_visible()
+                assert len([item for item in mutations if item[1] == "/api/search/jobs"]) == 1
+                douyin_button.click()
+                expect(douyin_button).to_have_attribute("aria-pressed", "true")
+                search.click()
                 expect(history_pick).to_be_visible()
                 history_pick.click()
                 expect(search).to_have_value("剪辑入门")
