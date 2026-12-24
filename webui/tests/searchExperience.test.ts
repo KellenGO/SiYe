@@ -208,13 +208,17 @@ test("addHistoryItem: 相同关键词（大小写/空白不同）+ 相同平台�
   assert.equal(next[1].keyword, "beta");
 });
 
-test("addHistoryItem: 平台组合不同（顺序/成员不同）不算重复", () => {
-  const base: SearchHistoryItem[] = [{ keyword: "k", platforms: ["xhs"], searchedAt: "t1" }];
-  const diffOrder = addHistoryItem(base, "k", ["douyin", "xhs"], "t2");
-  assert.equal(diffOrder.length, 2); // 成员不同 → 新条目
-  const sameSet = addHistoryItem(base, "k", ["xhs", "douyin"], "t3");
-  assert.equal(sameSet.length, 2); // 排序后相同 → 去重移前
-  assert.equal(sameSet[0].searchedAt, "t3");
+test("最近搜索：同词不同平台组合分别保留，调换勾选顺序后刷新仍只有一条匹配记录", () => {
+  const storage = new MemoryStorage();
+  const first = h("k", ["xhs", "douyin"], "2026-12-24T01:00:00Z");
+  const single = h("k", ["xhs"], "2026-12-24T01:01:00Z");
+  const latest = h("k", ["douyin", "xhs"], "2026-12-24T01:02:00Z");
+
+  const history = addHistoryItem([first], single.keyword, single.platforms, single.searchedAt);
+  assert.deepEqual(history, [single, first]);
+  const updated = addHistoryItem(history, latest.keyword, latest.platforms, latest.searchedAt);
+  assert.equal(writeHistory(storage, updated), true);
+  assert.deepEqual(readHistory(storage), [latest, single]);
 });
 
 test("normalizedPlatformSet: 过滤非法并排序", () => {
