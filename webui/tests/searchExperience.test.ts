@@ -1094,6 +1094,24 @@ test("⑨b hydration 迟到响应结果变少时：保留当前结果，只更�
   assert.equal(next.display.jobResponse!.hydration_status, "completed"); // 补全状态照常更新
 });
 
+test("取消详情补全：保留搜索结果，清除请求状态，忽略迟到的补全轮询", () => {
+  const job = makeJob("job-A", "completed", "词", STATUS_OK, [
+    makeResult("xhs", "x1"), makeResult("douyin", "d1"),
+  ], { hydration_status: "running" });
+  const pending = step(startFull(initState(), "词", "job-A"),
+    { type: "job_terminal", job }, { type: "cancel_requested" });
+  assert.equal(pending.display.cancelledNotice, false);
+
+  const cancelled = makeJob("job-A", "cancelled", "词", STATUS_OK, [],
+    { hydration_status: "completed" });
+  const next = step(pending, { type: "job_terminal", job: cancelled });
+  assert.equal(next.display.cancelRequested, false);
+  assert.equal(next.display.cancelledNotice, true);
+  assert.equal(next.display.jobResponse?.overall, "cancelled");
+  assert.deepEqual(next.display.jobResponse?.results, job.results);
+  assert.equal(step(next, { type: "job_terminal", job }), next);
+});
+
 test("⑨c hydration 迟到响应结果一致时：照常整体更新（不破坏补全）", () => {
   const job = makeJob("job-A", "completed", "词", STATUS_OK, [makeResult("xhs", "x1")]);
   const state = step(startFull(initState(), "词", "job-A"), { type: "job_terminal", job });

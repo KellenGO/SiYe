@@ -304,7 +304,10 @@ export function applySearchTransition(state: ExperienceState, event: ExperienceE
       // 终态提交后，后台 hydration 仍会重复返回同一个 job_id；只替换
       // 结果文本/状态，不重复写历史或改变任务身份。
       if (d.appliedJobIds.has(job.job_id)) {
-        if (d.jobResponse && (job.hydration_status === "running" ||
+        // 补全期间仍可取消。确认取消后，迟到的轮询不能把任务改回完成态。
+        if (d.cancelledNotice) return state;
+        const cancelled = job.overall === "cancelled";
+        if (d.jobResponse && (cancelled || job.hydration_status === "running" ||
             job.hydration_status === "completed")) {
           // 同一个 job 的补全轮询：只应该多信息（摘要/指标），不应该少结果。
           // 结果变少 = 后端回归（曾因此把单平台重搜后的其它平台结果清掉），保住当前结果。
@@ -316,6 +319,7 @@ export function applySearchTransition(state: ExperienceState, event: ExperienceE
             display: {
               ...d,
               jobResponse: { ...job, results },
+              ...(cancelled && { cancelRequested: false, cancelError: null, cancelledNotice: true }),
             },
           };
         }

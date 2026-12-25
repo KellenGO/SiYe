@@ -180,6 +180,7 @@
 
 ## 已知坑 / 边界
 
+- 详情补全期间取消时，`webui/src/lib/search/state.ts` 的 `applySearchTransition` 在收到同一任务的取消终态后清除请求标记、保留已搜到的结果，忽略随后迟到的补全轮询。
 - **取消的终态必须两端一致**（2026-10-21）：搜索已经完成、只剩详情补全时点取消，以前只停掉补全任务就 `return True`，不置 `_cancelled`、不 `finalize()` —— 接口回「已取消」，`GET /jobs/{id}` 却是 `completed`，刷新后又变回完成。现在这条分支走与普通取消相同的收尾：先 `_is_hydrating` 判断是否还有活，再停补全、按需置平台状态、`finalize()`，已搜到的结果保留。
 - **结果反序列化失败要留痕**：worker 与后端字段漂移时 `UnifiedSearchResult(**rd)` 会整条失败。以前 `except Exception: pass` 静默丢弃，表现为「平台成功但条数偏少」，排查时被误判成风控。现在至少打一条 `dropped malformed <platform> result` 的 warning（只记平台、job id 和异常类型，不记内容）。
 - 首次启动、worker 回收后仍有启动成本；平台网络、风控和实际返回的有效条数决定最终耗时。离线回归可验证少开浏览器、少发请求和不重复等待，不能据此承诺所有关键词固定几秒完成。B站即使复用了成功会话，平台仍可能要求浏览器路径。
